@@ -58,6 +58,6 @@ public class AuthenticodeTests
     public void VerifyFile_WithRevocationOption_DoesNotThrowForMissingSignature()
     {
         string path = Path.Combine(FilesDir, "Unsigned/WinPe/exe_unsigned.dat");
-        Assert.Equal(WinVerifyTrustResult.TRUST_E_NOSIGNATURE, AuthenticodeVerifier.VerifyFile(path, enableRevocation: true));
+        Assert.Equal(WinVerifyTrustResult.TRUST_E_NOSIGNATURE, AuthenticodeVerifier.VerifyFile(path, true));
     }
 }
