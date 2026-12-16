@@ -8,10 +8,12 @@ public sealed class BundleTestCase : XUnitTest, IDisposable
 {
     private readonly string _bundlePath;
     private readonly string _bundlePathZip;
+    private readonly string _rootPath;
 
     public BundleTestCase()
     {
         _bundlePathZip = string.Empty;
+        _rootPath = string.Empty;
         _bundlePath = string.Empty;
         ProviderFactory = _ => throw new InvalidOperationException("This test case was not initialized.");
     }
@@ -24,8 +26,9 @@ public sealed class BundleTestCase : XUnitTest, IDisposable
         IsSigned = isSigned;
         SignatureComponents = signatureComponents;
 
-        string fullPath = Path.Combine(Constants.FilesDir, bundlePathZip);
-        _bundlePath = Path.Combine(Path.GetTempPath(), Path.GetFileNameWithoutExtension(fullPath), testMethod);
+        // A unique root per instance, so concurrent test runs never extract into or delete each other's bundles
+        _rootPath = Path.Combine(Path.GetTempPath(), $"FastCodeSign-{Guid.NewGuid():N}");
+        _bundlePath = Path.Combine(_rootPath, Path.GetFileNameWithoutExtension(bundlePathZip), testMethod);
     }
 
     public Func<string, CodeSignBundleProvider> ProviderFactory { get; }
@@ -35,8 +38,8 @@ public sealed class BundleTestCase : XUnitTest, IDisposable
 
     public void Dispose()
     {
-        if (_bundlePath.Length != 0 && Directory.Exists(_bundlePath))
-            Directory.Delete(_bundlePath, true);
+        if (_rootPath.Length != 0 && Directory.Exists(_rootPath))
+            Directory.Delete(_rootPath, true);
     }
 
     public string UnpackBundle()
