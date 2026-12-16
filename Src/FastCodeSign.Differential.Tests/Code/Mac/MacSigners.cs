@@ -1,0 +1,124 @@
+using System.Runtime.Versioning;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using Genbox.FastCodeSign.Enums;
+using Genbox.FastCodeSign.Handlers;
+using Genbox.FastCodeSign.MachObjects;
+using Genbox.FastCodeSign.Models;
+
+namespace Genbox.FastCodeSign.Differential.Tests.Code.Mac;
+
+/// <summary>Signs and verifies Mach-O files with codesign and with FastCodeSign.</summary>
+[SupportedOSPlatform("macos")]
+internal static class MacSigners
+{
+    internal static byte[] SignWithCodesign(byte[] input, MachCase tc)
+    {
+        string path = Workspace.NewFile("");
+        File.WriteAllBytes(path, input);
+
+        try
+        {
+            List<string> args = ["--sign", MacKeychain.GetIdentity(tc.Key), "--keychain", MacKeychain.KeychainPath, "--timestamp=none", "--force", "--identifier", tc.Identifier, $"--digest-algorithm={DigestName(tc.Hash)}"];
+
+            if (tc.Runtime)
+                args.Add("--options=runtime");
+
+            if (tc.Entitlements != null)
+            {
+                string entitlements = Path.Combine(Path.GetDirectoryName(path)!, "entitlements.plist");
+                File.WriteAllText(entitlements, EntitlementsPlist(tc.Entitlements));
+                args.AddRange(["--entitlements", entitlements]);
+            }
+
+            args.Add(path);
+            MacTools.RunChecked(MacTools.Codesign, [.. args]);
+            return File.ReadAllBytes(path);
+        }
+        finally
+        {
+            Workspace.Delete(path);
+        }
+    }
+
+    internal static byte[] SignWithFastCodeSign(byte[] input, MachCase tc)
+    {
+        X509Certificate2 certificate = SigningKeys.Get(tc.Key);
+
+        SignOptions options = new SignOptions
+        {
+            Certificate = certificate,
+            HashAlgorithm = tc.Hash,
+            ExistingSignatureBehavior = ExistingSignatureBehavior.Replace
+        };
+
+        Entitlements? entitlements = null;
+        if (tc.Entitlements != null)
+        {
+            entitlements = new Entitlements();
+            foreach (string key in tc.Entitlements)
+                entitlements.Add(key, true);
+        }
+
+        MachObjectFormatOptions format = new MachObjectFormatOptions
+        {
+            Identifier = tc.Identifier,
+            SigningFlags = tc.Runtime ? MachObjectSigningFlags.HardenedRuntime : MachObjectSigningFlags.None,
+            Entitlements = entitlements
+        };
+
+        return CodeSign.SignData(input.ToArray(), options, format, "file", true).ToArray();
+    }
+
+    /// <summary>codesign --verify --strict on every architecture, which also checks the designated requirement.</summary>
+    internal static bool CodesignAccepts(byte[] data, out string output)
+    {
+        string path = Workspace.NewFile("");
+        File.WriteAllBytes(path, data);
+
+        try
+        {
+            (int exitCode, output) = MacTools.Run(MacTools.Codesign, "--verify", "--strict", "--all-architectures", "-vvvv", path);
+            output = output.Replace(path, "file", StringComparison.Ordinal);
+            return exitCode == 0;
+        }
+        finally
+        {
+            Workspace.Delete(path);
+        }
+    }
+
+    internal static CodeSignVerificationResult VerifyWithFastCodeSign(byte[] data, X509Certificate2 certificate)
+    {
+        CodeSignVerificationOptions options = new CodeSignVerificationOptions
+        {
+            TrustMode = X509ChainTrustMode.CustomRootTrust,
+            CustomTrustRoots = [certificate],
+            RevocationMode = X509RevocationMode.NoCheck
+        };
+
+        return CodeSignProvider.FromData(data.ToArray(), null, "file", true).VerifySignature(options);
+    }
+
+    internal static string DigestName(HashAlgorithmName hash) => hash.Name switch
+    {
+        "SHA1" => "sha1",
+        "SHA256" => "sha256",
+        "SHA384" => "sha384",
+        _ => throw new NotSupportedException(hash.Name)
+    };
+
+    /// <summary>The entitlements as codesign writes them from Xcode's template: a plist dictionary of keys set to true.</summary>
+    internal static string EntitlementsPlist(IEnumerable<string> keys)
+    {
+        StringBuilder sb = new StringBuilder();
+        sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n");
+
+        foreach (string key in keys)
+            sb.Append("\t<key>").Append(key).Append("</key>\n\t<true/>\n");
+
+        sb.Append("</dict>\n</plist>\n");
+        return sb.ToString();
+    }
+}

@@ -343,14 +343,21 @@ internal static class CmsComparer
             while (set.HasData)
                 digestAlgorithms.Add(AlgorithmId.Read(set));
 
-            // EncapsulatedContentInfo: PKCS #7 puts the content directly in [0], CMS wraps it in an OCTET STRING
+            // EncapsulatedContentInfo: PKCS #7 puts the content directly in [0], CMS wraps it in an OCTET STRING, and a detached signature (Apple's) has none
             AsnReader encap = sd.ReadSequence();
             string contentType = encap.ReadObjectIdentifier();
-            AsnReader explicitContent = encap.ReadSequence(new Asn1Tag(TagClass.ContextSpecific, 0, true));
+            bool wrapped = false;
+            byte[] content = [];
+
+            if (encap.HasData)
+            {
+                AsnReader explicitContent = encap.ReadSequence(new Asn1Tag(TagClass.ContextSpecific, 0, true));
+                wrapped = explicitContent.PeekTag().HasSameClassAndValue(Asn1Tag.PrimitiveOctetString);
+                content = wrapped ? explicitContent.ReadOctetString() : explicitContent.ReadEncodedValue().ToArray();
+                explicitContent.ThrowIfNotEmpty();
+            }
+
             encap.ThrowIfNotEmpty();
-            bool wrapped = explicitContent.PeekTag().HasSameClassAndValue(Asn1Tag.PrimitiveOctetString);
-            byte[] content = wrapped ? explicitContent.ReadOctetString() : explicitContent.ReadEncodedValue().ToArray();
-            explicitContent.ThrowIfNotEmpty();
 
             byte[]? certificates = null;
             byte[]? crls = null;

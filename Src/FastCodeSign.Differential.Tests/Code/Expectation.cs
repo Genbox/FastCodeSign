@@ -12,6 +12,9 @@ internal enum Expectation
     /// <summary>The verdicts must be the same, whatever they are.</summary>
     Agree,
 
-    /// <summary>FastCodeSign must reject the file. Windows' verdict is not checked: by default it ignores data the signature does not cover in the certificate table (CVE-2013-3900).</summary>
+    /// <summary>
+    /// FastCodeSign must reject the file, and the other verifier's verdict is not checked, for a reason the mutation gives. Windows, for one,
+    /// ignores data the signature does not cover in the certificate table by default (CVE-2013-3900).
+    /// </summary>
     FastCodeSignRejects
 }
