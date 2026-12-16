@@ -140,7 +140,7 @@ public class CodeSignProvider
         }
 
         if (!_handler.ExtractHashFromSignedCms(signedCms, out byte[]? expectedDigest, out HashAlgorithmName hashAlgorithm))
-            throw new InvalidOperationException("The CMS does not contain a valid hash.");
+            return false;
 
         int signatureIndex = 0;
         byte[] encoded = signedCms.Encode();

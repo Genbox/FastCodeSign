@@ -186,12 +186,7 @@ public sealed class PeFormatHandler : IFormatHandler
     }
 
     bool IFormatHandler.ExtractHashFromSignedCms(SignedCms signedCms, [NotNullWhen(true)]out byte[]? digest, out HashAlgorithmName algo)
-    {
-        SpcIndirectDataContent indirect = SpcIndirectDataContent.Decode(signedCms.ContentInfo.Content);
-        digest = indirect.Digest;
-        algo = OidHelper.OidToHashAlgorithm(indirect.DigestAlgorithm.Value!);
-        return true;
-    }
+        => SpcIndirectDataContent.TryGetDigest(signedCms, out digest, out algo);
 
     private static void ZeroSignature(Span<byte> data, WinPeContext context)
     {

@@ -1,6 +1,8 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Formats.Asn1;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Security.Cryptography.Pkcs;
 using Genbox.FastCodeSign.Internal.Helpers;
 
 namespace Genbox.FastCodeSign.Internal.WinPe.Spc;
@@ -39,6 +41,30 @@ internal readonly record struct SpcIndirectDataContent(byte[]? Data, Oid DataTyp
 {
     private const AsnEncodingRules RuleSet = AsnEncodingRules.DER;
     internal static readonly Oid ObjectIdentifier = new Oid("1.3.6.1.4.1.311.2.1.4", "SPC_INDIRECT_DATA_OBJID");
+
+    /// <summary>Reads the file digest from an Authenticode CMS. Returns false if the content is not a supported SpcIndirectDataContent.</summary>
+    internal static bool TryGetDigest(SignedCms signedCms, [NotNullWhen(true)]out byte[]? digest, out HashAlgorithmName algo)
+    {
+        digest = null;
+        algo = default;
+
+        // Docs/authenticode_pe.pdf, "contentInfo": contentType must be SPC_INDIRECT_DATA_OBJID
+        if (signedCms.ContentInfo.ContentType.Value != ObjectIdentifier.Value)
+            return false;
+
+        try
+        {
+            SpcIndirectDataContent indirect = Decode(signedCms.ContentInfo.Content);
+            algo = OidHelper.OidToHashAlgorithm(indirect.DigestAlgorithm.Value!);
+            digest = indirect.Digest;
+            return true;
+        }
+        catch (Exception ex) when (ex is AsnContentException or NotSupportedException)
+        {
+            algo = default;
+            return false;
+        }
+    }
 
     internal static SpcIndirectDataContent Decode(ReadOnlySpan<byte> span)
     {

@@ -131,12 +131,7 @@ public abstract class TextFormatHandler(string commentStart, string commentEnd, 
     }
 
     bool IFormatHandler.ExtractHashFromSignedCms(SignedCms signedCms, [NotNullWhen(true)]out byte[]? digest, out HashAlgorithmName algo)
-    {
-        SpcIndirectDataContent indirect = SpcIndirectDataContent.Decode(signedCms.ContentInfo.Content);
-        digest = indirect.Digest;
-        algo = OidHelper.OidToHashAlgorithm(indirect.DigestAlgorithm.Value!);
-        return true;
-    }
+        => SpcIndirectDataContent.TryGetDigest(signedCms, out digest, out algo);
 
     Signature IFormatHandler.CreateSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, IFormatOptions? formatOptions, Action<CmsSigner>? configureSigner)
     {

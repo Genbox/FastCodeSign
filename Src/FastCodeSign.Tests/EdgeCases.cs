@@ -1,9 +1,11 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
+using System.Security.Cryptography.X509Certificates;
 using Genbox.FastCodeSign.Abstracts;
 using Genbox.FastCodeSign.Handlers;
 using Genbox.FastCodeSign.Helpers;
+using Genbox.FastCodeSign.Internal.WinPe.Spc;
 using Genbox.FastCodeSign.Misc;
 using Genbox.FastCodeSign.Models;
 using Genbox.FastCodeSign.Tests.Code;
@@ -180,6 +182,29 @@ public class EdgeCases
 
         CodeSignProvider provider = CodeSignProvider.FromData(data, new PeFormatHandler());
         Assert.Equal(SignatureIntegrityStatus.Invalid, provider.VerifySignature().IntegrityStatus);
+    }
+
+    [Theory]
+    [InlineData("1.2.840.113549.1.7.1", false)] // id-data instead of SPC_INDIRECT_DATA_OBJID
+    [InlineData("1.3.6.1.4.1.311.2.1.4", false)] // SPC_INDIRECT_DATA_OBJID, but the content is not an SpcIndirectDataContent
+    [InlineData("1.3.6.1.4.1.311.2.1.4", true)] // SpcIndirectDataContent with an unsupported digest algorithm (SHA3-256)
+    public void PeSignature_WithMalformedIndirectData_IsInvalid(string contentType, bool unsupportedDigest)
+    {
+        byte[] content = unsupportedDigest
+            ? new SpcIndirectDataContent(null, SpcPeImageData.ObjectIdentifier, new Oid("2.16.840.1.101.3.4.2.8"), new byte[32], null).Encode()
+            : "hello"u8.ToArray();
+
+        // The CMS signature itself is valid, so only the content is malformed
+        using X509Certificate2 certificate = Constants.GetCert();
+        SignedCms signedCms = new SignedCms(new ContentInfo(new Oid(contentType), content), false);
+        signedCms.ComputeSignature(new CmsSigner(certificate));
+
+        byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/WinPe/exe_unsigned.dat"));
+        CodeSignProvider provider = CodeSignProvider.FromData(data, new PeFormatHandler());
+        provider.WriteSignature(new Signature(signedCms, null));
+
+        Assert.Equal(SignatureIntegrityStatus.Invalid, provider.VerifySignature().IntegrityStatus);
+        Assert.False(provider.HasValidSignature(provider.GetSignature()!));
     }
 
     private static int GetSecurityDirectoryOffset(ReadOnlySpan<byte> data)
