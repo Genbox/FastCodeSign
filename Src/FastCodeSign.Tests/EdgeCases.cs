@@ -4,6 +4,7 @@ using System.Security.Cryptography.Pkcs;
 using Genbox.FastCodeSign.Abstracts;
 using Genbox.FastCodeSign.Handlers;
 using Genbox.FastCodeSign.Helpers;
+using Genbox.FastCodeSign.Misc;
 using Genbox.FastCodeSign.Models;
 using Genbox.FastCodeSign.Tests.Code;
 
@@ -89,5 +90,71 @@ public class EdgeCases
         // Independent digests from the Windows CryptCATAdmin APIs.
         Assert.Equal("6d9e7776eea60269552e8f97ea9eaa5184527805", Convert.ToHexStringLower(handler.ComputeHash(context, data, HashAlgorithmName.SHA1)));
         Assert.Equal("de6f4264bfe994b9c22e4e5d50588cf3454498a88b446647c0f6eeda84afe805", Convert.ToHexStringLower(handler.ComputeHash(context, data, HashAlgorithmName.SHA256)));
+    }
+
+    [Theory]
+    [InlineData(0x10b, 136, 5)]
+    [InlineData(0x20b, 152, 5)]
+    public void PeHeader_WithExactlyFiveDirectories_IsAccepted(int magic, int optionalSize, int directories)
+    {
+        byte[] data = CreatePeHeader(magic, optionalSize, directories);
+        IFormatHandler handler = new PeFormatHandler();
+        Assert.False(handler.GetContext(data).IsSigned);
+    }
+
+    [Theory]
+    [InlineData(0x107, 152, 5)]
+    [InlineData(0x10b, 1, 0)]
+    [InlineData(0x10b, 135, 5)]
+    [InlineData(0x20b, 151, 5)]
+    [InlineData(0x10b, 136, 4)]
+    [InlineData(0x20b, 152, 0)]
+    [InlineData(0x20b, 152, 6)]
+    public void PeHeader_WithInvalidOptionalHeader_IsRejected(int magic, int optionalSize, int directories)
+    {
+        byte[] data = CreatePeHeader(magic, optionalSize, directories);
+        IFormatHandler handler = new PeFormatHandler();
+        Assert.Throws<InvalidFileException>(() => handler.GetContext(data));
+    }
+
+    [Fact]
+    public void PeHeader_WithTruncatedSectionTable_IsRejected()
+    {
+        byte[] data = CreatePeHeader(0x10b, 136, 5);
+        BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(64 + 6), 8);
+        IFormatHandler handler = new PeFormatHandler();
+        Assert.Throws<InvalidFileException>(() => handler.GetContext(data));
+    }
+
+    [Theory]
+    [InlineData(0, 16)]
+    [InlineData(496, 0)]
+    [InlineData(216, 296)]
+    [InlineData(497, 15)]
+    [InlineData(496, 24)]
+    [InlineData(480, 16)]
+    [InlineData(504, 8)]
+    public void PeHeader_WithInvalidCertificateTable_IsRejected(int offset, int size)
+    {
+        byte[] data = CreatePeHeader(0x10b, 136, 5);
+        const int entry = 64 + 24 + 128;
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(entry), offset);
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(entry + 4), size);
+        IFormatHandler handler = new PeFormatHandler();
+        Assert.Throws<InvalidFileException>(() => handler.GetContext(data));
+    }
+
+    private static byte[] CreatePeHeader(int magic, int optionalSize, int directories)
+    {
+        const int pe = 64;
+        const int optional = pe + 24;
+        byte[] data = new byte[512];
+        "MZ"u8.CopyTo(data);
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(60), pe);
+        "PE"u8.CopyTo(data.AsSpan(pe));
+        BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(pe + 20), (ushort)optionalSize);
+        BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(optional), (ushort)magic);
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(optional + (magic == 0x10b ? 92 : 108)), directories);
+        return data;
     }
 }
