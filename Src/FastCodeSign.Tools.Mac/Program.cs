@@ -18,8 +18,8 @@ internal static class Program
 
     private static void SignFile(string unsigned, string signed, byte[] certBytes)
     {
-        Console.WriteLine($"Signing {unsigned}");
+        Console.WriteLine($"Signing {signed}");
         File.Copy(unsigned, signed, true);
-        MacCodeSigner.SignFile(unsigned, certBytes, "password");
+        MacCodeSigner.SignFile(signed, certBytes, "password");
     }
 }
