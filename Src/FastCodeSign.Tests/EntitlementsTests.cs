@@ -19,6 +19,47 @@ public class EntitlementsTests
         Assert.Equal((uint)blob.Length, BinaryPrimitives.ReadUInt32BigEndian(blob.AsSpan(4)));
     }
 
+    [Fact]
+    public void EncodeAsDer_WritesCoreEntitlementsFormatWithSortedKeys()
+    {
+        Entitlements entitlements = new Entitlements();
+        entitlements.Add("key3", 42);
+        entitlements.Add("key", false);
+        entitlements.Add("key2", true);
+
+        byte[] blob = entitlements.EncodeAsDer();
+
+        // [APPLICATION 16] { INTEGER 1, [CONTEXT 16] { SEQUENCE { "key", false }, SEQUENCE { "key2", true }, SEQUENCE { "key3", 42 } } }
+        byte[] expected =
+        [
+            0x70, 0x25, 0x02, 0x01, 0x01, 0xB0, 0x20,
+            0x30, 0x08, 0x0C, 0x03, (byte)'k', (byte)'e', (byte)'y', 0x01, 0x01, 0x00,
+            0x30, 0x09, 0x0C, 0x04, (byte)'k', (byte)'e', (byte)'y', (byte)'2', 0x01, 0x01, 0xFF,
+            0x30, 0x09, 0x0C, 0x04, (byte)'k', (byte)'e', (byte)'y', (byte)'3', 0x02, 0x01, 0x2A
+        ];
+
+        Assert.Equal(0xFADE7172u, BinaryPrimitives.ReadUInt32BigEndian(blob));
+        Assert.Equal(expected, blob.AsSpan(8).ToArray());
+    }
+
+    [Fact]
+    public void EncodeAsDer_EncodesStringArrayAsSequence()
+    {
+        Entitlements entitlements = new Entitlements();
+        string[] values = ["a", "b"];
+        entitlements.Add("key", values);
+
+        byte[] blob = entitlements.EncodeAsDer();
+
+        byte[] expected =
+        [
+            0x70, 0x14, 0x02, 0x01, 0x01, 0xB0, 0x0F,
+            0x30, 0x0D, 0x0C, 0x03, (byte)'k', (byte)'e', (byte)'y', 0x30, 0x06, 0x0C, 0x01, (byte)'a', 0x0C, 0x01, (byte)'b'
+        ];
+
+        Assert.Equal(expected, blob.AsSpan(8).ToArray());
+    }
+
     private static Entitlements CreateEntitlements()
     {
         Entitlements entitlements = new Entitlements();

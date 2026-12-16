@@ -1,4 +1,5 @@
 using System.Formats.Asn1;
+using System.Text;
 using Genbox.FastCodeSign.Internal.MachObject;
 using Genbox.FastCodeSign.Internal.MachObject.Headers.Enums;
 
@@ -51,37 +52,44 @@ public class Entitlements
         if (_values.Count == 0)
             return [];
 
+        // CoreEntitlements format: [APPLICATION 16] { INTEGER 1, [CONTEXT 16] { SEQUENCE { UTF8String key, value }, ... } }
+        // Dictionary entries are sorted by the UTF-8 bytes of their key, as CoreEntitlements looks keys up with a binary search.
         AsnWriter writer = new AsnWriter(AsnEncodingRules.DER);
 
-        using (writer.PushSetOf())
+        using (writer.PushSequence(new Asn1Tag(TagClass.Application, 16, true)))
         {
-            foreach (KeyValuePair<string, object> pair in _values)
+            writer.WriteInteger(1);
+
+            using (writer.PushSequence(new Asn1Tag(TagClass.ContextSpecific, 16, true)))
             {
-                using (writer.PushSequence())
+                foreach (KeyValuePair<string, object> pair in _values.OrderBy(x => Encoding.UTF8.GetBytes(x.Key), Utf8KeyComparer.Instance))
                 {
-                    writer.WriteCharacterString(UniversalTagNumber.UTF8String, pair.Key);
-
-                    switch (pair.Value)
+                    using (writer.PushSequence())
                     {
-                        case int number:
-                            writer.WriteInteger(number);
-                            break;
-                        case string str:
-                            writer.WriteCharacterString(UniversalTagNumber.UTF8String, str);
-                            break;
-                        case string[] array:
-                            using (writer.PushSequence())
-                            {
-                                foreach (string item in array)
-                                    writer.WriteCharacterString(UniversalTagNumber.UTF8String, item);
-                            }
+                        writer.WriteCharacterString(UniversalTagNumber.UTF8String, pair.Key);
 
-                            break;
-                        case bool boolean:
-                            writer.WriteBoolean(boolean);
-                            break;
-                        default:
-                            throw new InvalidOperationException("Unsupported entitlement type: " + pair.Value.GetType().Name);
+                        switch (pair.Value)
+                        {
+                            case int number:
+                                writer.WriteInteger(number);
+                                break;
+                            case string str:
+                                writer.WriteCharacterString(UniversalTagNumber.UTF8String, str);
+                                break;
+                            case string[] array:
+                                using (writer.PushSequence())
+                                {
+                                    foreach (string item in array)
+                                        writer.WriteCharacterString(UniversalTagNumber.UTF8String, item);
+                                }
+
+                                break;
+                            case bool boolean:
+                                writer.WriteBoolean(boolean);
+                                break;
+                            default:
+                                throw new InvalidOperationException("Unsupported entitlement type: " + pair.Value.GetType().Name);
+                        }
                     }
                 }
             }
@@ -95,5 +103,12 @@ public class Entitlements
         asn1Bytes.CopyTo(buffer.AsSpan(8, asn1Bytes.Length));
 
         return buffer;
+    }
+
+    private sealed class Utf8KeyComparer : IComparer<byte[]>
+    {
+        internal static readonly Utf8KeyComparer Instance = new Utf8KeyComparer();
+
+        public int Compare(byte[]? x, byte[]? y) => x.AsSpan().SequenceCompareTo(y);
     }
 }
