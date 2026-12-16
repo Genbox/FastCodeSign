@@ -830,7 +830,7 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         span = span[(idBytes.Length + 1)..]; //+1 for null byte
 
         //Then write the team id (if any)
-        if (UseVersion >= Supports.SupportsTeamId && teamId != null)
+        if (UseVersion >= Supports.SupportsTeamId && !string.IsNullOrEmpty(teamId)) //Must match GetCodeDirectorySize. An empty team id is omitted, like Apple's CodeDirectory builder does.
         {
             byte[] teamIdBytes = Encoding.UTF8.GetBytes(teamId);
             teamIdBytes.CopyTo(span);

@@ -188,6 +188,19 @@ public class MachObjectSecurityTests
         Assert.Equal(expectedFlags, BinaryPrimitives.ReadUInt64BigEndian(codeDirectory.AsSpan(80))); // execSegFlags
     }
 
+    [Fact]
+    public void EmptyTeamIdIsOmitted()
+    {
+        byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"));
+        using X509Certificate2 certificate = Constants.GetCert();
+
+        byte[] withEmpty = CodeSignProvider.FromData(data, new MachObjectFormatHandler()).CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho_unsigned", TeamId = "" }).SignedCms.ContentInfo.Content;
+        byte[] withNull = CodeSignProvider.FromData(data, new MachObjectFormatHandler()).CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho_unsigned", TeamId = null }).SignedCms.ContentInfo.Content;
+
+        Assert.Equal(0U, BinaryPrimitives.ReadUInt32BigEndian(withEmpty.AsSpan(48))); // teamOffset
+        Assert.Equal(withNull, withEmpty);
+    }
+
     private static void WriteFatArch(Span<byte> data, int offset, uint sliceOffset)
     {
         BinaryPrimitives.WriteUInt32BigEndian(data[offset..], (uint)CpuType.X86_64);
