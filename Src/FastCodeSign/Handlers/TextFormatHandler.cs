@@ -52,6 +52,10 @@ public abstract class TextFormatHandler(string commentStart, string commentEnd, 
     {
         TextContext obj = (TextContext)context;
 
+        //The PowerShell SIP refuses to sign UTF-16 big-endian files ("The data is invalid") and WinVerifyTrust reports them as unsigned
+        if (obj.Encoding.CodePage == 1201)
+            throw new InvalidDataException("Windows does not support Authenticode signatures in UTF-16 big-endian files. Save the file as UTF-16 little-endian or UTF-8.");
+
         //If the data is signed, we omit the signature
         if (context.IsSigned)
             data = data[..obj.HeaderIdx];

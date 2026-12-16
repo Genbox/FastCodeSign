@@ -16,12 +16,6 @@ internal enum KnownDifference
     EcdsaSignatureAlgorithmOid = 8,
 
     /// <summary>
-    /// Windows' PowerShell SIP refuses to sign UTF-16 big-endian scripts ("The data is invalid") and WinVerifyTrust reports TRUST_E_NOSIGNATURE for them,
-    /// but FastCodeSign signs them and verifies its own signature.
-    /// </summary>
-    Utf16BigEndianScripts = 16,
-
-    /// <summary>
     /// FastCodeSign omits the parameters of digest AlgorithmIdentifiers, Windows writes NULL. RFC 3370 section 2.1 and RFC 5754 section 2 prefer absent parameters
     /// and require verifiers to accept both, so this is not a FastCodeSign defect, but it changes the bytes.
     /// </summary>

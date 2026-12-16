@@ -41,6 +41,16 @@ public class FormatAndBundleSecurityTests
     }
 
     [Fact]
+    public void Utf16BigEndianPowerShellIsRejected()
+    {
+        //Windows refuses to sign UTF-16 big-endian scripts and reports them as unsigned
+        byte[] data = [.. Encoding.BigEndianUnicode.GetPreamble(), .. Encoding.BigEndianUnicode.GetBytes("Write-Output 'UTF-16'\r\n")];
+
+        Assert.Throws<InvalidDataException>(() => CodeSignProvider.FromData(data, fileName: "script.ps1").ComputeHash());
+        Assert.Throws<InvalidDataException>(() => CodeSignProvider.FromData(data, new PowerShellScriptFormatHandler(Encoding.BigEndianUnicode)).ComputeHash());
+    }
+
+    [Fact]
     public void PowerShellSignatureBlockRejectsExtraLinesInsideBase64()
     {
         const string begin = "\r\n# SIG # Begin signature block\r\n";

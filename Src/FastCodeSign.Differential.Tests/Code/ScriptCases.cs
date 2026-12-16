@@ -46,27 +46,28 @@ internal static class ScriptCases
 
     private static IEnumerable<SigningCase> Build()
     {
-        (string Name, Func<string, byte[]> Encode, bool NonAscii, bool Refused)[] encodings =
+        (string Name, Func<string, byte[]> Encode, bool NonAscii, bool BothRefuse)[] encodings =
         [
             ("utf8-bom", s => [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(s)], false, false),
             ("utf8-bom-nonascii", s => [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(s)], true, false),
             ("utf8-nobom-ascii", Encoding.UTF8.GetBytes, false, false),
             ("utf16le-bom", s => [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes(s)], false, false),
             ("utf16le-bom-nonascii", s => [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes(s)], true, false),
-            ("utf16be-bom", s => [.. Encoding.BigEndianUnicode.GetPreamble(), .. Encoding.BigEndianUnicode.GetBytes(s)], false, false),
-            ("utf16be-bom-nonascii", s => [.. Encoding.BigEndianUnicode.GetPreamble(), .. Encoding.BigEndianUnicode.GetBytes(s)], true, false)
+            ("utf16be-bom", s => [.. Encoding.BigEndianUnicode.GetPreamble(), .. Encoding.BigEndianUnicode.GetBytes(s)], false, true),
+            ("utf16be-bom-nonascii", s => [.. Encoding.BigEndianUnicode.GetPreamble(), .. Encoding.BigEndianUnicode.GetBytes(s)], true, true),
+            ("utf16le-nobom", Encoding.Unicode.GetBytes, false, false)
         ];
 
         foreach (string ext in Templates.Keys)
         {
-            foreach ((string name, Func<string, byte[]> encode, bool nonAscii, bool refused) in encodings)
+            foreach ((string name, Func<string, byte[]> encode, bool nonAscii, bool bothRefuse) in encodings)
             {
                 foreach ((string nlName, string newline) in new[] { ("crlf", "\r\n"), ("lf", "\n") })
                 {
                     foreach (bool finalNewline in new[] { true, false })
                     {
                         string text = Text(ext, nonAscii, newline, finalNewline);
-                        yield return new SigningCase($"{ext[1..]}/{name}/{nlName}{(finalNewline ? "" : "-no-final-newline")}", ext, () => encode(text), KeyKind.Rsa2048, HashAlgorithmName.SHA256, refused);
+                        yield return new SigningCase($"{ext[1..]}/{name}/{nlName}{(finalNewline ? "" : "-no-final-newline")}", ext, () => encode(text), KeyKind.Rsa2048, HashAlgorithmName.SHA256, BothRefuse: bothRefuse);
                     }
                 }
             }

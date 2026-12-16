@@ -1,3 +1,4 @@
+using System.Formats.Asn1;
 using System.Globalization;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
@@ -54,15 +55,31 @@ internal static class DifferentialRunner
             if (windowsError != null)
                 failures.Add($"The case expects Windows to sign this input, but it refused: {windowsError.Message}");
         }
+        else if (tc.BothRefuse)
+        {
+            if (windowsError == null)
+                failures.Add("The case expects Windows to refuse this input, but it signed it.");
+
+            if (oursError is not InvalidDataException)
+                failures.Add($"FastCodeSign was expected to refuse this input with InvalidDataException, but {(oursError == null ? "it signed it" : "threw " + oursError.GetType().Name + ": " + oursError.Message)}.");
+        }
         else if (windowsError != null && oursError != null)
             failures.Add($"Both signers refused the input, so nothing was compared. Windows: {windowsError.Message} FastCodeSign threw {oursError.GetType().Name}: {oursError.Message}");
         else if (windowsError != null)
-            CheckWindowsRefusal(input, ours!, tc, certificate, windowsError, failures, ref observed);
+            failures.Add($"Windows refused to sign, but FastCodeSign signed it. Windows: {windowsError.Message}");
         else if (oursError != null)
             failures.Add($"FastCodeSign refused to sign, but Windows signed it. FastCodeSign threw {oursError.GetType().Name}: {oursError.Message}");
         else
         {
-            CompareOutputs(windows!, ours!, tc, format, failures, ref observed);
+            try
+            {
+                CompareOutputs(windows!, ours!, tc, format, failures, ref observed);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or AsnContentException or ArgumentException)
+            {
+                failures.Add($"The outputs could not be compared: {ex.GetType().Name}: {ex.Message}");
+            }
+
             CrossVerify(windows!, ours!, tc, certificate, failures);
         }
 
@@ -75,34 +92,6 @@ internal static class DifferentialRunner
         string artifacts = Workspace.SaveArtifacts(tc.Id, tc.Extension, ("input", input), ("windows", windows), ("fastcodesign", ours));
         Assert.Fail($"{tc.Id}:{Environment.NewLine}- {string.Join(Environment.NewLine + "- ", failures)}{Environment.NewLine}Files: {artifacts}");
         return observed;
-    }
-
-    /// <summary>Windows refused to sign. Only UTF-16 big-endian scripts are known to do that; FastCodeSign's output must still be a correct signature of the unchanged script.</summary>
-    private static void CheckWindowsRefusal(byte[] input, byte[] ours, SigningCase tc, X509Certificate2 certificate, Exception windowsError, List<string> failures, ref KnownDifference observed)
-    {
-        bool windowsVerifies = Signers.WindowsAcceptsIntegrity(ours, tc.Extension, out WinVerifyTrustResult result);
-
-        if (!IsUtf16BigEndian(input) || windowsVerifies || result != WinVerifyTrustResult.TRUST_E_NOSIGNATURE)
-        {
-            failures.Add($"Windows refused to sign ({windowsError.Message}), and WinVerifyTrust {(windowsVerifies ? "accepts" : "rejects")} FastCodeSign's output ({result}).");
-            return;
-        }
-
-        if (!Tolerate(KnownDifference.Utf16BigEndianScripts, ref observed))
-            failures.Add($"Windows refuses to sign UTF-16 big-endian scripts ({windowsError.Message}), but FastCodeSign signs them.");
-
-        int start = FindSignatureBlock(ours, tc.Extension);
-        if (!ours.AsSpan(0, start).StartsWith(input))
-            failures.Add("FastCodeSign changed the script text before the signature block.");
-
-        if (!Signers.FastCodeSignAcceptsIntegrity(ours, tc.Extension, certificate, out string detail))
-            failures.Add($"FastCodeSign rejects its own signature: {detail}");
-    }
-
-    private static bool Tolerate(KnownDifference difference, ref KnownDifference observed)
-    {
-        observed |= difference;
-        return KnownDifferences.IsTolerated(difference);
     }
 
     private static void CompareOutputs(byte[] windows, byte[] ours, SigningCase tc, FileFormat format, List<string> failures, ref KnownDifference observed)
@@ -284,8 +273,6 @@ internal static class DifferentialRunner
         return Convert.FromBase64String(base64.ToString());
     }
 
-    private static bool IsUtf16BigEndian(byte[] data) => data is [0xFE, 0xFF, ..];
-
     private static Encoding DetectEncoding(byte[] data)
     {
         if (data is [0xFF, 0xFE, ..])
@@ -294,6 +281,12 @@ internal static class DifferentialRunner
             return new UnicodeEncoding(true, true);
         if (data is [0xEF, 0xBB, 0xBF, ..])
             return new UTF8Encoding(true);
+
+        // BOM-less UTF-16: the scripts start with ASCII, so one byte of the first character is zero
+        if (data is [not 0, 0, ..])
+            return new UnicodeEncoding(false, false);
+        if (data is [0, not 0, ..])
+            return new UnicodeEncoding(true, false);
 
         // The markers are ASCII, so Latin1 finds them in UTF-8 and ANSI text alike, and keeps byte offsets one to one
         return Encoding.Latin1;
