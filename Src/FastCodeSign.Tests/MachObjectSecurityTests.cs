@@ -1,10 +1,17 @@
 using System.Buffers.Binary;
+using System.Formats.Asn1;
+using System.Security.Cryptography;
+using System.Security.Cryptography.Pkcs;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Genbox.FastCodeSign.Abstracts;
 using Genbox.FastCodeSign.Enums;
 using Genbox.FastCodeSign.Handlers;
 using Genbox.FastCodeSign.Helpers;
+using Genbox.FastCodeSign.Internal.MachObject;
 using Genbox.FastCodeSign.MachObjects;
+using Genbox.FastCodeSign.Models;
+using Genbox.FastCodeSign.Tests.Code;
 
 namespace Genbox.FastCodeSign.Tests;
 
@@ -70,6 +77,80 @@ public class MachObjectSecurityTests
         IContext context = handler.GetContext(data);
 
         Assert.Throws<InvalidDataException>(() => handler.ExtractSignature(context, data));
+    }
+
+    [Theory]
+    [InlineData(null)] // Not a SEQUENCE { digestAlgorithm, digest }
+    [InlineData("2.16.840.1.101.3.4.2.8")] // SHA3-256
+    [InlineData("2.16.840.1.101.3.4.2.3")] // SHA512 is not a CodeDirectory hash type
+    [InlineData("1.3.14.3.2.26")] // SHA1 does not match the SHA256 CodeDirectory
+    public void MalformedHashAgilityAttributeIsInvalid(string? digestAlgorithm)
+    {
+        byte[] value;
+
+        if (digestAlgorithm == null)
+            value = [0x04, 0x00];
+        else
+        {
+            AsnWriter writer = new AsnWriter(AsnEncodingRules.DER);
+            using (writer.PushSequence())
+            {
+                writer.WriteObjectIdentifier(digestAlgorithm);
+                writer.WriteOctetString(new byte[32]);
+            }
+            value = writer.Encode();
+        }
+
+        // The CMS signature is valid, only the CodeDirectory hash attribute is malformed
+        byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"));
+        CodeSignProvider provider = CodeSignProvider.FromData(data, new MachObjectFormatHandler());
+        using X509Certificate2 certificate = Constants.GetCert();
+        provider.WriteSignature(provider.CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho_unsigned" }, signer =>
+        {
+            CryptographicAttributeObject attribute = signer.SignedAttributes.Cast<CryptographicAttributeObject>().Single(x => x.Oid.Value == "1.2.840.113635.100.9.2");
+            signer.SignedAttributes.Remove(attribute);
+            signer.SignedAttributes.Add(new AsnEncodedData("1.2.840.113635.100.9.2", value));
+        }));
+
+        Assert.Equal(SignatureIntegrityStatus.Invalid, provider.VerifySignature().IntegrityStatus);
+        Assert.False(provider.HasValidSignature(provider.GetSignature()!));
+    }
+
+    [Fact]
+    public void MissingCodeDirectoryIsInvalid()
+    {
+        byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Signed/MachO/macho_signed.dat"));
+        IFormatHandler handler = new MachObjectFormatHandler();
+        MachOContext context = (MachOContext)handler.GetContext(data);
+
+        // Retype the CodeDirectory entry in the superblob index to an unused slot
+        Span<byte> superBlob = data.AsSpan((int)context.CodeSignature!.DataOffset);
+        uint count = BinaryPrimitives.ReadUInt32BigEndian(superBlob[8..]);
+        for (int i = 0; i < count; i++)
+        {
+            Span<byte> type = superBlob.Slice(12 + (i * 8), 4);
+            if (BinaryPrimitives.ReadUInt32BigEndian(type) == 0)
+                BinaryPrimitives.WriteUInt32BigEndian(type, 7);
+        }
+
+        CodeSignProvider provider = CodeSignProvider.FromData(data, handler);
+        Assert.Equal(SignatureIntegrityStatus.Invalid, provider.VerifySignature().IntegrityStatus);
+
+        // GetSignature rejects the CMS, so decode it directly
+        SignedCms signedCms = new SignedCms();
+        signedCms.Decode(handler.ExtractSignature(handler.GetContext(data), data));
+        Assert.False(provider.HasValidSignature(signedCms));
+    }
+
+    [Fact]
+    public void NonSequenceScriptSignatureIsInvalid()
+    {
+        // The signature block decodes to an empty OCTET STRING (04 00)
+        byte[] data = Encoding.UTF8.GetBytes("Write-Output 1\r\n# SIG # Begin signature block\r\n# BAA=\r\n# SIG # End signature block\r\n");
+        CodeSignProvider provider = CodeSignProvider.FromData(data, new PowerShellScriptFormatHandler(Encoding.UTF8));
+
+        Assert.True(provider.HasSignature());
+        Assert.Equal(SignatureIntegrityStatus.Invalid, provider.VerifySignature().IntegrityStatus);
     }
 
     private static void WriteFatArch(Span<byte> data, int offset, uint sliceOffset)

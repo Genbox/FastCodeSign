@@ -117,7 +117,7 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         if (!obj.IsSigned)
             throw new InvalidOperationException("Mach Object does not support stable hashing");
 
-        ReadOnlySpan<byte> cdSpan = GetEmbeddedBlob(obj, data, CsSlot.CodeDirectory);
+        ReadOnlySpan<byte> cdSpan = GetCodeDirectory(obj, data);
         if (cdSpan.Length < CodeDirectoryHeader.StructSize)
             throw new InvalidDataException("The CodeDirectory is truncated.");
 
@@ -131,7 +131,7 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         byte pageSizeLg2 = cdSpan[39];
 
         if (GetHashType(hashAlgorithm) != hashType)
-            throw new InvalidOperationException("Mismatch hash algorithm");
+            throw new InvalidDataException("The CodeDirectory hash type does not match the hash algorithm.");
 
         //The CodeDirectory hash is of the entire blob. It consists of:
         //- The CodeDirectory header (static length)
@@ -417,16 +417,34 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         if (attr is null || attr.Values.Count == 0)
             return false;
 
-        AsnReader reader = new AsnReader(attr.Values[0].RawData, AsnEncodingRules.DER);
-        AsnReader seq = reader.ReadSequence();
-        algo = OidHelper.OidToHashAlgorithm(seq.ReadObjectIdentifier());
-        digest = seq.ReadOctetString();
+        try
+        {
+            AsnReader reader = new AsnReader(attr.Values[0].RawData, AsnEncodingRules.DER);
+            AsnReader seq = reader.ReadSequence();
+            algo = OidHelper.OidToHashAlgorithm(seq.ReadObjectIdentifier());
+            digest = seq.ReadOctetString();
+        }
+        catch (Exception ex) when (ex is AsnContentException or NotSupportedException)
+        {
+            digest = null;
+            algo = default;
+            return false;
+        }
+
+        // A CodeDirectory can only be hashed with the CS_HASHTYPE_* algorithms in xnu's cs_blobs.h
+        if (algo != HashAlgorithmName.SHA1 && algo != HashAlgorithmName.SHA256 && algo != HashAlgorithmName.SHA384)
+        {
+            digest = null;
+            algo = default;
+            return false;
+        }
+
         return true;
     }
 
     void IFormatHandler.CheckSignature(IContext context, ReadOnlySpan<byte> data, SignedCms signedCms)
     {
-        ReadOnlySpan<byte> codeDirectory = GetEmbeddedBlob((MachOContext)context, data, CsSlot.CodeDirectory);
+        ReadOnlySpan<byte> codeDirectory = GetCodeDirectory((MachOContext)context, data);
         SignedCms detachedCms = new SignedCms(new ContentInfo(codeDirectory.ToArray()), true);
         detachedCms.Decode(signedCms.Encode());
 
@@ -451,9 +469,17 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         }
     }
 
+    private static ReadOnlySpan<byte> GetCodeDirectory(MachOContext context, ReadOnlySpan<byte> data)
+    {
+        if (!TryExtractSpecialSlot(context, data, CsSlot.CodeDirectory, out ReadOnlySpan<byte> codeDirectory))
+            throw new InvalidDataException("The Mach-O signature does not contain a CodeDirectory.");
+
+        return codeDirectory;
+    }
+
     internal static bool VerifySpecialSlot(MachOContext context, ReadOnlySpan<byte> data, CsSlot slot, ReadOnlySpan<byte> value)
     {
-        ReadOnlySpan<byte> codeDirectory = GetEmbeddedBlob(context, data, CsSlot.CodeDirectory);
+        ReadOnlySpan<byte> codeDirectory = GetCodeDirectory(context, data);
         if (codeDirectory.Length < CodeDirectoryHeader.StructSize)
             throw new InvalidDataException("The CodeDirectory is truncated.");
 

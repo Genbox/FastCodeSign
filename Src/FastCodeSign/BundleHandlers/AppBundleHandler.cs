@@ -221,7 +221,7 @@ public sealed class AppBundleHandler : IBundleHandler
                 if (AsnDecoder.TryReadEncodedValue(signatureBytes, AsnEncodingRules.BER, out Asn1Tag tag, out _, out _, out int bytesConsumed))
                 {
                     if (!tag.HasSameClassAndValue(Asn1Tag.Sequence))
-                        throw new InvalidOperationException("The ASN.1 structure is invalid");
+                        throw new InvalidDataException("The ASN.1 structure is invalid");
 
                     if (signatureBytes.Length != bytesConsumed)
                         throw new InvalidDataException("There is trailing data after the ASN.1 structure");
@@ -241,7 +241,7 @@ public sealed class AppBundleHandler : IBundleHandler
                 }
 
                 if (!handler.ExtractHashFromSignedCms(signedCms, out byte[]? expectedDigest, out HashAlgorithmName hashAlgorithm))
-                    throw new InvalidOperationException("The CMS does not contain a valid hash.");
+                    return false;
 
                 byte[] actualDigest = handler.ComputeHash(objContext, objSpan, hashAlgorithm);
                 if (!expectedDigest.SequenceEqual(actualDigest))

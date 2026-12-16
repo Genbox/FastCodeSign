@@ -133,30 +133,30 @@ public class CodeSignProvider
         {
             // FCS-001: Digest equality cannot substitute for verification of every CMS signer.
             _handler.CheckSignature(context, span, signedCms);
-        }
-        catch (CryptographicException)
-        {
-            return false;
-        }
 
-        if (!_handler.ExtractHashFromSignedCms(signedCms, out byte[]? expectedDigest, out HashAlgorithmName hashAlgorithm))
-            return false;
+            if (!_handler.ExtractHashFromSignedCms(signedCms, out byte[]? expectedDigest, out HashAlgorithmName hashAlgorithm))
+                return false;
 
-        int signatureIndex = 0;
-        byte[] encoded = signedCms.Encode();
-        IReadOnlyList<byte[]> signatures = _handler.ExtractSignatures(context, span);
+            int signatureIndex = 0;
+            byte[] encoded = signedCms.Encode();
+            IReadOnlyList<byte[]> signatures = _handler.ExtractSignatures(context, span);
 
-        for (int i = 0; i < signatures.Count; i++)
-        {
-            if (signatures[i].AsSpan().SequenceEqual(encoded))
+            for (int i = 0; i < signatures.Count; i++)
             {
-                signatureIndex = i;
-                break;
+                if (signatures[i].AsSpan().SequenceEqual(encoded))
+                {
+                    signatureIndex = i;
+                    break;
+                }
             }
-        }
 
-        byte[] actualDigest = _handler.ComputeHash(context, span, hashAlgorithm, signatureIndex);
-        return expectedDigest.SequenceEqual(actualDigest);
+            byte[] actualDigest = _handler.ComputeHash(context, span, hashAlgorithm, signatureIndex);
+            return expectedDigest.SequenceEqual(actualDigest);
+        }
+        catch (Exception ex) when (ex is CryptographicException or InvalidDataException or ArgumentException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -490,7 +490,7 @@ public class CodeSignProvider
         if (AsnDecoder.TryReadEncodedValue(signatureBytes, AsnEncodingRules.BER, out Asn1Tag tag, out _, out _, out int bytesConsumed))
         {
             if (!tag.HasSameClassAndValue(Asn1Tag.Sequence))
-                throw new InvalidOperationException("The ASN.1 structure is invalid");
+                throw new InvalidDataException("The ASN.1 structure is invalid");
             if (signatureBytes.Length != bytesConsumed)
                 throw new InvalidDataException("There is trailing data after the ASN.1 structure");
         }
