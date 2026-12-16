@@ -19,6 +19,29 @@ internal sealed class SignatureVerification(IFormatHandler handler, IContext con
 
     internal List<SignerVerificationResult> Results { get; } = new List<SignerVerificationResult>();
 
+    internal static int FindSignatureIndex(IReadOnlyList<byte[]> signatures, SignedCms cms)
+    {
+        byte[] encoded = cms.Encode();
+        for (int i = 0; i < signatures.Count; i++)
+        {
+            if (MatchesSignature(signatures[i], encoded))
+                return i;
+        }
+
+        return -1;
+    }
+
+    private static bool MatchesSignature(byte[] embedded, byte[] encoded)
+    {
+        if (embedded.AsSpan().SequenceEqual(encoded))
+            return true;
+
+        // A BER-encoded CMS (including Apple's indefinite-length encoding) may change on re-encoding.
+        SignedCms candidate = new SignedCms();
+        candidate.Decode(embedded);
+        return candidate.Encode().AsSpan().SequenceEqual(encoded);
+    }
+
     internal void VerifyCms(ReadOnlySpan<byte> data, SignedCms signedCms, int signatureIndex, int depth, bool nested)
     {
         if (depth > MaximumVerificationDepth)

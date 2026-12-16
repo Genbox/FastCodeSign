@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using Genbox.FastCodeSign.Abstracts;
 using Genbox.FastCodeSign.Helpers;
+using Genbox.FastCodeSign.Internal;
 using Genbox.FastCodeSign.Internal.MachObject;
 using Genbox.FastCodeSign.Internal.MachObject.Headers.Enums;
 using Genbox.FastCodeSign.Models;
@@ -99,7 +100,7 @@ internal sealed class FatMachObjectFormatHandler : IFormatHandler
         MachObjectSignatureHelper.WriteSignatures(allocation, fatContext.Slices, info.Signatures);
     }
 
-    void IFormatHandler.CheckEmbeddedSignature(IContext context, ReadOnlySpan<byte> data, SignedCms signedCms, int index)
+    public void CheckEmbeddedSignature(IContext context, ReadOnlySpan<byte> data, SignedCms signedCms, int index)
     {
         FatMachObjectContext fat = (FatMachObjectContext)context;
         fat.EnsureUniformSignatureState();
@@ -108,22 +109,11 @@ internal sealed class FatMachObjectFormatHandler : IFormatHandler
 
     public void CheckSignature(IContext context, ReadOnlySpan<byte> data, SignedCms signedCms)
     {
-        FatMachObjectContext fatContext = (FatMachObjectContext)context;
-        fatContext.EnsureUniformSignatureState();
-        byte[] encoded = signedCms.Encode();
+        int index = SignatureVerification.FindSignatureIndex(ExtractSignatures(context, data), signedCms);
+        if (index < 0)
+            throw new CryptographicException("The CMS does not belong to this universal Mach-O file.");
 
-        for (int i = 0; i < fatContext.Slices.Length; i++)
-        {
-            ReadOnlySpan<byte> signature = SliceHandler.ExtractSignature(fatContext.SliceContexts[i], fatContext.Slices[i].GetSpan(data));
-
-            if (signature.SequenceEqual(encoded))
-            {
-                SliceHandler.CheckSignature(fatContext.SliceContexts[i], fatContext.Slices[i].GetSpan(data), signedCms);
-                return;
-            }
-        }
-
-        throw new CryptographicException("The CMS does not belong to this universal Mach-O file.");
+        CheckEmbeddedSignature(context, data, signedCms, index);
     }
 
     public bool ExtractHashFromSignedCms(SignedCms signedCms, [NotNullWhen(true)]out byte[]? digest, out HashAlgorithmName algo)

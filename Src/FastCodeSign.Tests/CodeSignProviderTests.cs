@@ -13,6 +13,17 @@ namespace Genbox.FastCodeSign.Tests;
 
 public class CodeSignProviderTests
 {
+    [Fact]
+    public void HasValidSignatureRejectsCmsThatIsNotEmbedded()
+    {
+        byte[] image = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Signed/WinPe/exe_signed.dat"));
+        CodeSignProvider provider = CodeSignProvider.FromData(image, fileName: "test.exe");
+        SignedCms signature = Assert.Single(provider.GetSignatures());
+        signature.SignerInfos[0].AddUnsignedAttribute(new Pkcs9SigningTime(DateTime.UtcNow));
+        signature.CheckSignature(true);
+        Assert.False(provider.HasValidSignature(signature));
+    }
+
     [Theory]
     [InlineData(".env")]
     [InlineData(".bashrc")]

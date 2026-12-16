@@ -123,13 +123,8 @@ public class CodeSignProvider
         try
         {
             // Only the public overload accepting a caller-supplied CMS needs to resolve its origin.
-            byte[] encoded = signedCms.Encode();
-            IReadOnlyList<byte[]> signatures = _handler.ExtractSignatures(context, span);
-            int signatureIndex = 0;
-            while (signatureIndex < signatures.Count && !MatchesSignature(signatures[signatureIndex], encoded))
-                signatureIndex++;
-
-            if (signatureIndex == signatures.Count)
+            int signatureIndex = SignatureVerification.FindSignatureIndex(_handler.ExtractSignatures(context, span), signedCms);
+            if (signatureIndex < 0)
                 return false;
 
             _handler.CheckEmbeddedSignature(context, span, signedCms, signatureIndex);
@@ -143,17 +138,6 @@ public class CodeSignProvider
         {
             return false;
         }
-    }
-
-    private static bool MatchesSignature(byte[] embedded, byte[] encoded)
-    {
-        if (embedded.AsSpan().SequenceEqual(encoded))
-            return true;
-
-        // A BER-encoded CMS (including Apple's indefinite-length encoding) may change on re-encoding.
-        SignedCms candidate = new SignedCms();
-        candidate.Decode(embedded);
-        return candidate.Encode().AsSpan().SequenceEqual(encoded);
     }
 
     /// <summary>
