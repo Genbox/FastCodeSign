@@ -21,7 +21,7 @@ public class CodeSignBundleProvider
         _path = path;
     }
 
-    /// <summary>Creates a bundle signature and may re-sign nested code immediately.</summary>
+    /// <summary>Prepares the bundle and its nested signatures. The app bundle handler defers filesystem changes until WriteSignature.</summary>
     public BundleSignature CreateSignature(SignOptions options)
         => CreateSignature(options, (IBundleOptions?)null);
 
@@ -38,7 +38,7 @@ public class CodeSignBundleProvider
     public BundleSignature CreateSignature(SignOptions options, AppBundleOptions bundleOptions)
         => CreateSignature(options, (IBundleOptions)bundleOptions);
 
-    /// <summary>Writes a signature immediately. This low-level operation mutates the bundle.</summary>
+    /// <summary>Writes the prepared nested signatures and the enclosing bundle. Use SignAsync for staged replacement.</summary>
     public void WriteSignature(BundleSignature signature)
     {
         IContext context = _handler.GetContext(_path);
