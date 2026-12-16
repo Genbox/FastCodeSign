@@ -18,6 +18,7 @@ namespace Genbox.FastCodeSign.Handlers;
 public abstract class TextFormatHandler(string commentStart, string commentEnd, Encoding? encoding) : IFormatHandler
 {
     private const int PerLineChars = 64;
+    private static readonly SearchValues<byte> Base64Chars = SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/="u8);
 
     public abstract int MinValidSize { get; }
     public abstract string[] ValidExt { get; }
@@ -286,8 +287,16 @@ public abstract class TextFormatHandler(string commentStart, string commentEnd, 
             idx += segment.Length;
 
             //Read 64 bytes of base64
-            int toRead = Math.Min(span.Length - idx - endComment.Length, 64);
+            int toRead = Math.Min(span.Length - idx - endComment.Length, PerLineChars);
+            if (toRead <= 0)
+                throw new InvalidDataException("Invalid Base64 data.");
+
             segment = span.Slice(idx, toRead);
+
+            //Base64.DecodeFromUtf8 skips whitespace (including CR/LF), so we must reject anything outside the Base64 alphabet first.
+            //Otherwise a line inside the signature block (which is not covered by the hash) could carry script code.
+            if (segment.IndexOfAnyExcept(Base64Chars) >= 0)
+                throw new InvalidDataException("Invalid Base64 data.");
 
             if (Base64.DecodeFromUtf8(segment, decoded[totalWritten..], out _, out int bytesWritten) == OperationStatus.Done)
                 totalWritten += bytesWritten;

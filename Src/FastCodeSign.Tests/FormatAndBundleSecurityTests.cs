@@ -1,6 +1,7 @@
 using System.Text;
 using Genbox.FastCodeSign.Allocations;
 using Genbox.FastCodeSign.BundleHandlers;
+using Genbox.FastCodeSign.Tests.Code;
 
 namespace Genbox.FastCodeSign.Tests;
 
@@ -32,6 +33,38 @@ public class FormatAndBundleSecurityTests
         CodeSignProvider provider = CodeSignProvider.FromData(data, fileName: "script.ps1");
 
         Assert.NotEmpty(provider.ComputeHash());
+    }
+
+    [Fact]
+    public void PowerShellSignatureBlockRejectsExtraLinesInsideBase64()
+    {
+        const string begin = "\r\n# SIG # Begin signature block\r\n";
+        const string end = "\r\n# SIG # End signature block\r\n";
+
+        string script = File.ReadAllText(Path.Combine(Constants.FilesDir, "TestVectors/PowerShell/normal_utf8_crlf_RSA_SHA256.dat"));
+        int beginIdx = script.IndexOf(begin, StringComparison.Ordinal);
+        int endIdx = script.IndexOf(end, StringComparison.Ordinal);
+        string base64 = script[(beginIdx + begin.Length)..endIdx].Replace("# ", "", StringComparison.Ordinal).Replace("\r\n", "", StringComparison.Ordinal);
+
+        //Each 64 byte window holds 60 Base64 chars followed by a CRLF and a line that is not part of the signature
+        StringBuilder sb = new StringBuilder(script[..beginIdx]).Append(begin);
+
+        for (int i = 0; i < base64.Length; i += 60)
+        {
+            if (i > 0)
+                sb.Append("\r\n");
+
+            sb.Append("# ").Append(base64.AsSpan(i, Math.Min(60, base64.Length - i)));
+
+            if (i + 60 < base64.Length)
+                sb.Append("\r\n  ");
+        }
+
+        sb.Append(end);
+
+        CodeSignProvider provider = CodeSignProvider.FromData(Encoding.UTF8.GetBytes(sb.ToString()), fileName: "script.ps1");
+
+        Assert.Throws<InvalidDataException>(() => provider.GetSignature());
     }
 
     [Fact]
