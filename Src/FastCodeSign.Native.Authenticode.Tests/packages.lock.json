@@ -66,19 +66,6 @@
         "resolved": "10.38.0.16364",
         "contentHash": "lbXCnpHwv0jJ0eqmkQ4IPxdS3ZQg82m0lTTLA3KZlds+m2rwziTBYwnjGAbM+nrmq/vdZoHV6dY52PeT2kJhOw=="
       },
-      "Verify.XunitV3": {
-        "type": "Direct",
-        "requested": "[33.9.0, )",
-        "resolved": "33.9.0",
-        "contentHash": "OXdbcxnpUOYrpU7/3cMzsgmbmfUgg2otTwTEVA+4RId9FAXS+ZwxaIg8exZa5fihMsXfxYcGjR2Z8nYQphrDgw==",
-        "dependencies": {
-          "Argon": "0.38.2",
-          "DiffEngine": "21.2.2",
-          "SimpleInfoName": "3.2.1",
-          "Verify": "33.9.0",
-          "xunit.v3.extensibility.core": "4.0.4"
-        }
-      },
       "xunit.v3.mtp-v2": {
         "type": "Direct",
         "requested": "[4.0.4, )",
@@ -89,24 +76,6 @@
           "xunit.v3.assert": "[4.0.4]",
           "xunit.v3.core.mtp-v2": "[4.0.4]"
         }
-      },
-      "Argon": {
-        "type": "Transitive",
-        "resolved": "0.38.2",
-        "contentHash": "9VbAuN/j1KX0E2OVibwK1kZCIBul6Oa2K7VFE2UNVBLHD290HTpiF9T3sbEUH0u+iBipK/6VQE8lpGDC6g8cWA=="
-      },
-      "DiffEngine": {
-        "type": "Transitive",
-        "resolved": "21.2.2",
-        "contentHash": "+CDFdqMQ1bSowQ7d8Voi0aOvA6+9R1EIFSqrfzUvMvG/DXijFZW1mtFXnnrShEJ8Q29ER5jyG+j7S/WBaj3e2Q==",
-        "dependencies": {
-          "EmptyFiles": "8.20.1"
-        }
-      },
-      "EmptyFiles": {
-        "type": "Transitive",
-        "resolved": "8.20.1",
-        "contentHash": "0YgQ3Tg88fwTk+5hqouvTEb4L4ca8wdeCXfC+e1dMtjH6V2lQERi3M54XeDTApfzHXE50re7jTyUP3yBZBVSoA=="
       },
       "Microsoft.ApplicationInsights": {
         "type": "Transitive",
@@ -168,25 +137,10 @@
         "resolved": "0.11.6",
         "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
       },
-      "SimpleInfoName": {
-        "type": "Transitive",
-        "resolved": "3.2.1",
-        "contentHash": "s6wdkw1k6PlFVLU3tNI1z1N7pljbUSQ6bB8RY4WYzdkVSx3w32uFhuRdbxuEcbqgSjf3FZwAlhy/zdfH5NWKrg=="
-      },
       "System.Security.AccessControl": {
         "type": "Transitive",
         "resolved": "6.0.1",
         "contentHash": "IQ4NXP/B3Ayzvw0rDQzVTYsCKyy0Jp9KI6aYcK7UnGVlR9+Awz++TIPCQtPYfLJfOpm8ajowMR09V7quD3sEHw=="
-      },
-      "Verify": {
-        "type": "Transitive",
-        "resolved": "33.9.0",
-        "contentHash": "na7ddFBmDy0mJPSXoqjRmfIRg7JbyqUcWN3QtmS3mXSFt/ROKan/eEeSjUkcGr3dt83U0FS/+W7gSkUXhyXd3g==",
-        "dependencies": {
-          "Argon": "0.38.2",
-          "DiffEngine": "21.2.2",
-          "SimpleInfoName": "3.2.1"
-        }
       },
       "xunit.analyzers": {
         "type": "Transitive",
