@@ -23,12 +23,40 @@ public abstract class Expr
     public static Expr Notarized { get; } = new SimpleExpr(ExprOp.Notarized);
     public static Expr LegacyDevId { get; } = new SimpleExpr(ExprOp.LegacyDevId);
     public static Expr Ident(string identifier) => new StringExpr(ExprOp.Ident, identifier);
-    public static Expr AnchorHash(int certificateIndex, byte[] anchorHash) => new AnchorHashExpr(certificateIndex, anchorHash);
+    public static Expr AnchorHash(int certificateIndex, byte[] anchorHash)
+    {
+        ArgumentNullException.ThrowIfNull(anchorHash);
+        return new AnchorHashExpr(certificateIndex, anchorHash);
+    }
+
     public static Expr InfoKeyValue(string field, string matchValue) => new InfoKeyValueExpr(field, Encoding.ASCII.GetBytes(matchValue));
-    public static Expr And(Expr left, Expr right) => new BinaryOperatorExpr(ExprOp.And, left, right);
-    public static Expr Or(Expr left, Expr right) => new BinaryOperatorExpr(ExprOp.Or, left, right);
-    public static Expr CdHash(byte[] codeDirectoryHash) => new CdHashExpr(codeDirectoryHash);
-    public static Expr Not(Expr inner) => new UnaryOperatorExpr(ExprOp.Not, inner);
+
+    public static Expr And(Expr left, Expr right)
+    {
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+        return new BinaryOperatorExpr(ExprOp.And, left, right);
+    }
+
+    public static Expr Or(Expr left, Expr right)
+    {
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+        return new BinaryOperatorExpr(ExprOp.Or, left, right);
+    }
+
+    public static Expr CdHash(byte[] codeDirectoryHash)
+    {
+        ArgumentNullException.ThrowIfNull(codeDirectoryHash);
+        return new CdHashExpr(codeDirectoryHash);
+    }
+
+    public static Expr Not(Expr inner)
+    {
+        ArgumentNullException.ThrowIfNull(inner);
+        return new UnaryOperatorExpr(ExprOp.Not, inner);
+    }
+
     public static Expr InfoKeyField(string field, MatchOperation matchOperation, string? matchValue = null) => new FieldMatchExpr(ExprOp.InfoKeyField, field, matchOperation, matchValue != null ? Encoding.ASCII.GetBytes(matchValue) : null);
     public static Expr CertField(int certificateIndex, string certificateField, MatchOperation matchOperation, string? matchValue = null) => new CertExpr(ExprOp.CertField, certificateIndex, Encoding.ASCII.GetBytes(certificateField), matchOperation, matchValue != null ? Encoding.ASCII.GetBytes(matchValue) : null);
     public static Expr TrustedCert(int certificateIndex) => new TrustedCertExpr(certificateIndex);

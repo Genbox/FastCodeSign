@@ -1,13 +1,15 @@
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Genbox.FastCodeSign.Native.Authenticode;
 
-namespace Genbox.Tools.Win.CreateFiles.Generators;
+namespace Genbox.FastCodeSign.Tools.Win.Generators;
 
 // This tool is able to create a set of test vectors used for checking the correctness of the PowerShell handler
 // It also creates an unsigned and signed version of a simple powershell script.
 
+[SupportedOSPlatform("windows")]
 internal static class PowerShellVectors
 {
     private const string BeginMarker = "# SIG # Begin signature block";

@@ -12,6 +12,20 @@ public static class SignedCmsExtensions
     /// <exception cref="InvalidOperationException">If the file contains invalid counter-signatures</exception>
     public static IEnumerable<CounterSignature> GetCounterSignatures(this SignedCms signedCms)
     {
+        ArgumentNullException.ThrowIfNull(signedCms);
+        return GetCounterSignaturesIterator(signedCms);
+    }
+
+    /// <summary>Extracts nested signatures from all SignerInfos in the SignedCms</summary>
+    /// <returns>Nested signatures</returns>
+    public static IEnumerable<SignedCms> GetNestedSignatures(this SignedCms signedCms)
+    {
+        ArgumentNullException.ThrowIfNull(signedCms);
+        return GetNestedSignaturesIterator(signedCms);
+    }
+
+    private static IEnumerable<CounterSignature> GetCounterSignaturesIterator(SignedCms signedCms)
+    {
         // There are no signer infos at all, so there are no counter-signatures
         if (signedCms.SignerInfos.Count == 0)
             yield break;
@@ -24,9 +38,7 @@ public static class SignedCmsExtensions
         }
     }
 
-    /// <summary>Extracts nested signatures from all SignerInfos in the SignedCms</summary>
-    /// <returns>Nested signatures</returns>
-    public static IEnumerable<SignedCms> GetNestedSignatures(this SignedCms signedCms)
+    private static IEnumerable<SignedCms> GetNestedSignaturesIterator(SignedCms signedCms)
     {
         if (signedCms.SignerInfos.Count == 0)
             yield break;

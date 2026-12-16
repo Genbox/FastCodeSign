@@ -16,7 +16,7 @@ public class Requirements
     public void Add(RequirementType type, Expr expr)
     {
         if (!Enum.IsDefined(type))
-            throw new ArgumentException("Invalid requirement type: " + type);
+            throw new ArgumentException("Invalid requirement type: " + type, nameof(type));
 
         ArgumentNullException.ThrowIfNull(expr);
 
@@ -102,6 +102,7 @@ public class Requirements
     public static Requirements CreateAppleDevDefault(string identifier, X509Certificate2 cert)
     {
         ArgumentException.ThrowIfNullOrEmpty(identifier);
+        ArgumentNullException.ThrowIfNull(cert);
 
         string profile = cert.GetAppleCertificateProfile() ?? throw new ArgumentException("The certificate is not an Apple developer certificate.", nameof(cert));
 
@@ -127,6 +128,7 @@ public class Requirements
     public static Requirements CreateDefault(string identifier, X509Certificate2 cert)
     {
         ArgumentException.ThrowIfNullOrEmpty(identifier);
+        ArgumentNullException.ThrowIfNull(cert);
 
         // identifier "<ident>"
         // and certificate leaf = H"<hash>"

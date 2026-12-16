@@ -1,7 +1,7 @@
 using System.Security.Cryptography.X509Certificates;
-using Genbox.Tools.Win.CreateFiles.Generators;
+using Genbox.FastCodeSign.Tools.Win.Generators;
 
-namespace Genbox.Tools.Win.CreateFiles;
+namespace Genbox.FastCodeSign.Tools.Win;
 
 internal static class Program
 {

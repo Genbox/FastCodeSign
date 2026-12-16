@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
@@ -20,6 +21,10 @@ public static class AuthenticodeSigner
     [SupportedOSPlatform("windows")]
     public static unsafe void SignFile(string path, X509Certificate2 signingCertificate, AsymmetricAlgorithm signingAlgorithm, HashAlgorithmName fileDigestAlgorithm, TimeStampConfiguration? timeStampConfig)
     {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(signingCertificate);
+        ArgumentNullException.ThrowIfNull(signingAlgorithm);
+
         if (!OperatingSystem.IsWindows())
             throw new PlatformNotSupportedException("Authenticode native signing is only supported on Windows.");
 
@@ -39,12 +44,12 @@ public static class AuthenticodeSigner
                 case TimeStampType.Authenticode:
                     timeStampFlags = SIGNER_TIMESTAMP.SIGNER_TIMESTAMP_AUTHENTICODE;
                     timestampAlgorithmOid = default;
-                    timestampUrl = timeStampConfig.Url;
+                    timestampUrl = timeStampConfig.Url.OriginalString;
                     break;
                 case TimeStampType.Rfc3161:
                     timeStampFlags = SIGNER_TIMESTAMP.SIGNER_TIMESTAMP_RFC3161;
                     timestampAlgorithmOid = OidHelper.HashAlgorithmToOidAsciiTerminated(timeStampConfig.DigestAlgorithm);
-                    timestampUrl = timeStampConfig.Url;
+                    timestampUrl = timeStampConfig.Url.OriginalString;
                     break;
                 default:
                     throw new InvalidOperationException("Invalid timestamp type.");
@@ -133,6 +138,7 @@ public static class AuthenticodeSigner
         return SipKind.None;
     }
 
+    [SuppressMessage("Security", "S5542:Encryption algorithms should be used with secure mode and padding scheme", Justification = "Authenticode RSA signatures use PKCS#1 v1.5 padding by specification.")]
     private static uint SignCallback(IntPtr pCertContext, IntPtr pvExtra, uint algId, byte[] pDigestToSign, uint dwDigestToSign, ref CRYPT_BLOB_ARRAY blob)
     {
         GCHandle handle = GCHandle.FromIntPtr(pvExtra);

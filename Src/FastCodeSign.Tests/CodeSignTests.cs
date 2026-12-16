@@ -21,7 +21,7 @@ public class CodeSignTests
     private readonly string _srcFile = Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat");
 
     [Fact]
-    private void SignFileTest()
+    public void SignFileTest()
     {
         string dstFile = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
         File.Copy(_srcFile, dstFile, true);
@@ -43,7 +43,7 @@ public class CodeSignTests
     }
 
     [Fact]
-    private void SignDataTest()
+    public void SignDataTest()
     {
         using X509Certificate2 certificate = Constants.GetCert();
         byte[] signed = CodeSign.SignData(File.ReadAllBytes(_srcFile), certificate, "macho_unsigned").ToArray();
@@ -55,7 +55,7 @@ public class CodeSignTests
     }
 
     [Fact]
-    private void SignBundleTest()
+    public void SignBundleTest()
     {
         string bundlePath = Path.Combine(Path.GetTempPath(), "FastCodeSign-" + Path.GetRandomFileName());
 

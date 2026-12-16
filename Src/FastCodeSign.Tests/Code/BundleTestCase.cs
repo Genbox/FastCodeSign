@@ -1,10 +1,12 @@
+using System.Diagnostics.CodeAnalysis;
 using System.IO.Compression;
 using Genbox.FastCodeSign.Abstracts;
 using Genbox.FastCodeSign.Enums;
 
 namespace Genbox.FastCodeSign.Tests.Code;
 
-internal sealed class BundleTestCase : XUnitTest, IDisposable
+[SuppressMessage("Maintainability", "CA1515:Consider making public types internal", Justification = "Theory parameter type of public test methods (SS020), so it must be public.")]
+public sealed class BundleTestCase : XUnitTest, IDisposable
 {
     private readonly string _bundlePath;
     private readonly string _bundlePathZip;

@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
@@ -19,6 +20,20 @@ public static class SignerInfoExtensions
     /// <returns>A list of counter-signatures</returns>
     /// <exception cref="InvalidOperationException">If the file contains invalid counter-signatures</exception>
     public static IEnumerable<CounterSignature> GetCounterSignatures(this SignerInfo signerInfo)
+    {
+        ArgumentNullException.ThrowIfNull(signerInfo);
+        return GetCounterSignaturesIterator(signerInfo);
+    }
+
+    /// <summary>Extracts nested signatures from a SignerInfo</summary>
+    /// <returns>Nested signatures</returns>
+    public static IEnumerable<SignedCms> GetNestedSignatures(this SignerInfo signerInfo)
+    {
+        ArgumentNullException.ThrowIfNull(signerInfo);
+        return GetNestedSignaturesIterator(signerInfo);
+    }
+
+    private static IEnumerable<CounterSignature> GetCounterSignaturesIterator(SignerInfo signerInfo)
     {
         // PKCS#9 counter signatures
         foreach (SignerInfo info in signerInfo.CounterSignerInfos)
@@ -75,9 +90,7 @@ public static class SignerInfoExtensions
         }
     }
 
-    /// <summary>Extracts nested signatures from a SignerInfo</summary>
-    /// <returns>Nested signatures</returns>
-    public static IEnumerable<SignedCms> GetNestedSignatures(this SignerInfo signerInfo)
+    private static IEnumerable<SignedCms> GetNestedSignaturesIterator(SignerInfo signerInfo)
     {
         foreach (CryptographicAttributeObject attr in signerInfo.UnsignedAttributes)
         {
@@ -99,6 +112,7 @@ public static class SignerInfoExtensions
     /// <param name="signerInfo">The signer info</param>
     /// <param name="url">The URL of the timestamp server</param>
     /// <param name="hashAlgorithm">The hashing algorithm to use</param>
+    [SuppressMessage("Design", "CA1054:URI-like parameters should not be strings", Justification = "Convenience overload; CounterSignAsync(SignerInfo, Uri, ...) is the Uri-based overload.")]
     public static Task CounterSignAsync(this SignerInfo signerInfo, string url, HashAlgorithmName hashAlgorithm)
     {
         ArgumentNullException.ThrowIfNull(url);

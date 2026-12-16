@@ -13,7 +13,7 @@ namespace Genbox.FastCodeSign.Tests;
 public class EdgeCases
 {
     [Fact]
-    private void DiscordFailedValidationTest()
+    public void DiscordFailedValidationTest()
     {
         // During development of app bundle handling I came across a signed assembly that failed validation.
         // This test replicates the issue. Note that codesign on Mac only checks the part of the FAT assembly that pertains to the platform you run on.
@@ -46,7 +46,7 @@ public class EdgeCases
     }
 
     [Fact]
-    private void PeGapBetweenHeadersAndSectionsTest()
+    public void PeGapBetweenHeadersAndSectionsTest()
     {
         // Lower SizeOfHeaders from 0x400 to 0x300, so there is a gap before the first section (PointerToRawData 0x400).
         // Windows hashes the gap; the per-section algorithm in the Authenticode specification skips it.

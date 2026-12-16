@@ -10,7 +10,7 @@ namespace Genbox.FastCodeSign.Tests;
 public class VectorTests
 {
     [Theory][MemberData(nameof(GetPowerShellTestVectors))]
-    private void PowerShellTestVectors(TestCase tc)
+    public void PowerShellTestVectors(TestCase tc)
     {
         CodeSignProvider provider = tc.ProviderFactory(new MemoryAllocation(File.ReadAllBytes(tc.Signed)));
 
@@ -45,14 +45,14 @@ public class VectorTests
             Assert.Fail($"There was a test vector type that was not handled: {filename}");
     }
 
-    private static TheoryData<TestCase> GetPowerShellTestVectors()
+    public static TheoryData<TestCase> GetPowerShellTestVectors()
     {
         TheoryData<TestCase> data = new TheoryData<TestCase>();
         string[] files = Directory.GetFiles(Path.Combine(Constants.FilesDir, "TestVectors/PowerShell"));
 
         foreach (string file in files)
         {
-            Encoding enc = file.Contains("utf16") ? Encoding.Unicode : Encoding.UTF8;
+            Encoding enc = file.Contains("utf16", StringComparison.Ordinal) ? Encoding.Unicode : Encoding.UTF8;
 
             data.Add(TestCase.Create(new PowerShellScriptFormatHandler(enc), Path.Combine("TestVectors/PowerShell", Path.GetFileName(file)), "", ""));
         }

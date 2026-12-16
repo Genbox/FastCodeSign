@@ -29,6 +29,8 @@ public static class X509Certificate2Extensions
 
     public static string? GetTeamId(this X509Certificate2 certificate)
     {
+        ArgumentNullException.ThrowIfNull(certificate);
+
         AsnReader rdr = new AsnReader(certificate.SubjectName.RawData, AsnEncodingRules.DER);
         AsnReader rdrSeq = rdr.ReadSequence();
 
@@ -50,7 +52,10 @@ public static class X509Certificate2Extensions
     }
 
     public static bool IsAppleDeveloperCertificate(this X509Certificate2 certificate)
-        => certificate.GetAppleCertificateProfile() != null;
+    {
+        ArgumentNullException.ThrowIfNull(certificate);
+        return certificate.GetAppleCertificateProfile() != null;
+    }
 
     internal static string? GetAppleCertificateProfile(this X509Certificate2 certificate)
     {

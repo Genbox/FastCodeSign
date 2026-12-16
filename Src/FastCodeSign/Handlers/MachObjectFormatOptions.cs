@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Genbox.FastCodeSign.Abstracts;
 using Genbox.FastCodeSign.MachObjects;
 
@@ -23,11 +24,15 @@ public class MachObjectFormatOptions : IFormatOptions
     /// <summary>
     /// The resource seal to embed into the signature.
     /// </summary>
+    [SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Null selects the default; the option must be replaceable as a whole.")]
+    [SuppressMessage("Design", "MA0016:Prefer using collection abstraction instead of implementation", Justification = "The plist serializer and the rules evaluation handle nested values only as Dictionary<string, object>.")]
     public Dictionary<string, object>? ResourcesPropertyList { get; set; }
 
     /// <summary>
     /// The property list to embed into the signature.
     /// </summary>
+    [SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Null selects the default; the option must be replaceable as a whole.")]
+    [SuppressMessage("Design", "MA0016:Prefer using collection abstraction instead of implementation", Justification = "The plist serializer and the rules evaluation handle nested values only as Dictionary<string, object>.")]
     public Dictionary<string, object>? InfoPropertyList { get; set; }
 
     /// <summary>

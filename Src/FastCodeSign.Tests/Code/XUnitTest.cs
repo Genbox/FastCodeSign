@@ -1,8 +1,10 @@
+using System.Diagnostics.CodeAnalysis;
 using Xunit.Sdk;
 
 namespace Genbox.FastCodeSign.Tests.Code;
 
-internal abstract class XUnitTest : IXunitSerializable
+[SuppressMessage("Maintainability", "CA1515:Consider making public types internal", Justification = "Theory parameter type of public test methods (SS020), so it must be public.")]
+public abstract class XUnitTest : IXunitSerializable
 {
     private const string IdKey = "id";
     private string _id;

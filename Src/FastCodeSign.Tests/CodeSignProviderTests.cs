@@ -26,7 +26,7 @@ public class CodeSignProviderTests
     }
 
     [Theory][MemberData(nameof(GetTestCases))]
-    private void HasSignature(TestCase tc)
+    public void HasSignature(TestCase tc)
     {
         CodeSignProvider provider = tc.ProviderFactory(new MemoryAllocation(File.ReadAllBytes(tc.Signed)));
         Assert.True(provider.HasSignature());
@@ -36,7 +36,7 @@ public class CodeSignProviderTests
     }
 
     [Theory][MemberData(nameof(GetTestCases))]
-    private async Task GetSignature(TestCase tc)
+    public async Task GetSignature(TestCase tc)
     {
         CodeSignProvider provider = tc.ProviderFactory(new MemoryAllocation(await File.ReadAllBytesAsync(tc.Signed, TestContext.Current.CancellationToken)));
         SignedCms? info = provider.GetSignature();
@@ -50,14 +50,14 @@ public class CodeSignProviderTests
     }
 
     [Theory][MemberData(nameof(GetTestCases))]
-    private void GetSignature_UnsignedFileShouldReturnNull(TestCase tc)
+    public void GetSignature_UnsignedFileShouldReturnNull(TestCase tc)
     {
         CodeSignProvider provider = tc.ProviderFactory(new MemoryAllocation(File.ReadAllBytes(tc.Unsigned)));
         Assert.Null(provider.GetSignature());
     }
 
     [Theory][MemberData(nameof(GetTestCases))]
-    private void HasValidSignature(TestCase tc)
+    public void HasValidSignature(TestCase tc)
     {
         byte[] signed = File.ReadAllBytes(tc.Signed);
         CodeSignProvider provider = tc.ProviderFactory(new MemoryAllocation(signed));
@@ -74,7 +74,7 @@ public class CodeSignProviderTests
     }
 
     [Theory][MemberData(nameof(GetTestCases))]
-    private void TryRemoveSignature(TestCase tc)
+    public void TryRemoveSignature(TestCase tc)
     {
         MemoryAllocation allocation = new MemoryAllocation(File.ReadAllBytes(tc.Signed));
         CodeSignProvider provider = tc.ProviderFactory(allocation);
@@ -101,14 +101,14 @@ public class CodeSignProviderTests
     }
 
     [Theory][MemberData(nameof(GetTestCases))]
-    private void TryRemoveSignature_FileWithoutSignatureShouldReturnFalse(TestCase tc)
+    public void TryRemoveSignature_FileWithoutSignatureShouldReturnFalse(TestCase tc)
     {
         CodeSignProvider provider = tc.ProviderFactory(new MemoryAllocation(File.ReadAllBytes(tc.Unsigned)));
         Assert.False(provider.TryRemoveSignature(true));
     }
 
     [Theory][MemberData(nameof(GetTestCases))]
-    private void ComputeHash(TestCase tc)
+    public void ComputeHash(TestCase tc)
     {
         //MachObject does not support stable hashing, so we skip it.
         if (tc.Signed.Contains("macho_unsigned.dat", StringComparison.Ordinal))
@@ -120,7 +120,7 @@ public class CodeSignProviderTests
     }
 
     [Theory][MemberData(nameof(GetTestCases))]
-    private async Task CreateSignature(TestCase tc)
+    public async Task CreateSignature(TestCase tc)
     {
         CodeSignProvider provider = tc.ProviderFactory(new MemoryAllocation(await File.ReadAllBytesAsync(tc.Unsigned, TestContext.Current.CancellationToken)));
         using X509Certificate2 certificate = Constants.GetCert();
@@ -134,7 +134,7 @@ public class CodeSignProviderTests
     }
 
     [Theory][MemberData(nameof(GetTestCases))]
-    private void CreateSignature_FileWithSignatureShouldThrow(TestCase tc)
+    public void CreateSignature_FileWithSignatureShouldThrow(TestCase tc)
     {
         CodeSignProvider provider = tc.ProviderFactory(new MemoryAllocation(File.ReadAllBytes(tc.Signed)));
         using X509Certificate2 certificate = Constants.GetCert();
@@ -142,7 +142,7 @@ public class CodeSignProviderTests
     }
 
     [Theory][MemberData(nameof(GetTestCases))]
-    private async Task WriteSignature(TestCase tc)
+    public async Task WriteSignature(TestCase tc)
     {
         byte[] unsigned = await File.ReadAllBytesAsync(tc.Unsigned, TestContext.Current.CancellationToken);
         MemoryAllocation allocation = new MemoryAllocation(unsigned);
@@ -177,7 +177,7 @@ public class CodeSignProviderTests
     }
 
     [Theory][MemberData(nameof(GetTestCases))]
-    private void WriteSignature_SignedFileShouldThrow(TestCase tc)
+    public void WriteSignature_SignedFileShouldThrow(TestCase tc)
     {
         MemoryAllocation allocation = new MemoryAllocation(File.ReadAllBytes(tc.Signed));
         CodeSignProvider provider = tc.ProviderFactory(allocation);
@@ -185,7 +185,7 @@ public class CodeSignProviderTests
     }
 
     [Fact]
-    private void WriteSignature_UpdatesPeChecksum()
+    public void WriteSignature_UpdatesPeChecksum()
     {
         byte[] unsigned = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/WinPe/exe_unsigned.dat"));
         MemoryAllocation allocation = new MemoryAllocation(unsigned);
@@ -204,7 +204,7 @@ public class CodeSignProviderTests
     }
 
     [Fact]
-    private void CreateProvider_FromFileAllowsUppercaseExtensions()
+    public void CreateProvider_FromFileAllowsUppercaseExtensions()
     {
         byte[] exe = new byte[255];
         exe[0] = (byte)'M';
@@ -214,7 +214,7 @@ public class CodeSignProviderTests
         Assert.NotNull(provider);
     }
 
-    private static TheoryData<TestCase> GetTestCases() =>
+    public static TheoryData<TestCase> GetTestCases() =>
     [
         //MachO
         TestCase.Create(new MachObjectFormatHandler(), "Signed/MachO/macho_signed.dat", "Unsigned/MachO/macho_unsigned.dat", "37fcc449bdbf230e99432cf1cd2375ecf873b48c18c72a4e9123df18938244d6", new MachObjectFormatOptions { Identifier = "macho_unsigned" }, PatchMachO),

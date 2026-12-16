@@ -8,6 +8,8 @@ public static class MacCodeSigner
 {
     public static unsafe void SignFile(string path, byte[] pkcs12Bytes, string password)
     {
+        ArgumentNullException.ThrowIfNull(pkcs12Bytes);
+
         if (!File.Exists(path))
             throw new FileNotFoundException(path);
 

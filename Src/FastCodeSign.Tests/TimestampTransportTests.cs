@@ -14,7 +14,7 @@ public class TimestampTransportTests
     private const string NestedSignatureOid = "1.3.6.1.4.1.311.2.4.1";
 
     [Fact]
-    private async Task ApplyTimestampAsync_RejectsUnexpectedResponseContentType()
+    public async Task ApplyTimestampAsync_RejectsUnexpectedResponseContentType()
     {
         using X509Certificate2 certificate = CreateCertificate();
         TimestampResponseHandler handler = new TimestampResponseHandler(Array.Empty<byte>(), "text/plain");
@@ -28,7 +28,7 @@ public class TimestampTransportTests
     }
 
     [Fact]
-    private async Task ApplyTimestampAsync_RejectsResponseLargerThanConfiguredLimit()
+    public async Task ApplyTimestampAsync_RejectsResponseLargerThanConfiguredLimit()
     {
         using X509Certificate2 certificate = CreateCertificate();
         TimestampResponseHandler handler = new TimestampResponseHandler(new byte[5], "application/timestamp-reply");
@@ -43,7 +43,7 @@ public class TimestampTransportTests
     }
 
     [Fact]
-    private void VerifySignature_IncludesNestedAndConventionalCounterSigners()
+    public void VerifySignature_IncludesNestedAndConventionalCounterSigners()
     {
         using X509Certificate2 certificate = CreateCertificate();
         CodeSignProvider provider = CreateProvider();
@@ -69,7 +69,7 @@ public class TimestampTransportTests
     }
 
     [Fact]
-    private void VerifySignature_RejectsMalformedNestedCms()
+    public void VerifySignature_RejectsMalformedNestedCms()
     {
         using X509Certificate2 certificate = CreateCertificate();
         CodeSignProvider provider = CreateProvider();

@@ -21,8 +21,8 @@
     <File Path="Scripts/CreatePfx.ps1" />
   </Folder>
   <Folder Name="/Tools/">
-    <Project Path="Src/Tools.Mac.CreateFiles/Tools.Mac.CreateFiles.csproj" />
-    <Project Path="Src/Tools.Win.CreateFiles/Tools.Win.CreateFiles.csproj" />
+    <Project Path="Src/FastCodeSign.Tools.Mac/FastCodeSign.Tools.Mac.csproj" />
+    <Project Path="Src/FastCodeSign.Tools.Win/FastCodeSign.Tools.Win.csproj" />
   </Folder>
   <Project Path="Src/FastCodeSign/FastCodeSign.csproj" />
   <Project Path="Src/FastCodeSign.Benchmarks/FastCodeSign.Benchmarks.csproj" />

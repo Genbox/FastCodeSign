@@ -1,6 +1,6 @@
 using Genbox.FastCodeSign.Native.MacCodeSign;
 
-namespace Genbox.Tools.Mac.CreateFiles;
+namespace Genbox.FastCodeSign.Tools.Mac;
 
 // This tool creates signed executables files for iOS.
 

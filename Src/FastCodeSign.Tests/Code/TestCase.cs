@@ -1,8 +1,10 @@
+using System.Diagnostics.CodeAnalysis;
 using Genbox.FastCodeSign.Abstracts;
 
 namespace Genbox.FastCodeSign.Tests.Code;
 
-internal sealed class TestCase : XUnitTest
+[SuppressMessage("Maintainability", "CA1515:Consider making public types internal", Justification = "Theory parameter type of public test methods (SS020), so it must be public.")]
+public sealed class TestCase : XUnitTest
 {
     public TestCase()
     {
@@ -45,7 +47,7 @@ internal sealed class TestCase : XUnitTest
         string fileName = Path.GetFileName(Signed);
 
         //If there is one underscore, we show the entire filename
-        if (fileName.IndexOf('_') >= 0 && fileName.IndexOf('_') == fileName.LastIndexOf('_'))
+        if (fileName.Contains('_', StringComparison.Ordinal) && fileName.IndexOf('_', StringComparison.Ordinal) == fileName.LastIndexOf('_'))
             return fileName;
 
         return fileName[..fileName.LastIndexOf('_')];

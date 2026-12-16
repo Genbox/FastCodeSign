@@ -10,7 +10,7 @@ public class PListSerializerTests
     [InlineData("Discord-PList-CodeResources.dat")]
     [InlineData("Discord-PList-CodeResources-Empty.dat")]
     [InlineData("Discord-PList-Info.dat")]
-    private async Task Deserialize(string resourceName)
+    public async Task Deserialize(string resourceName)
     {
         string fullPath = Path.Combine(Constants.FilesDir, "Misc", "Plists", resourceName);
 
@@ -23,8 +23,10 @@ public class PListSerializerTests
               .DisableDiff();
     }
 
+    private static readonly string[] _stringArray = ["string1", "string2"];
+
     [Fact]
-    private async Task SerializeAndDeserialize()
+    public async Task SerializeAndDeserialize()
     {
         await using MemoryStream ms = new MemoryStream();
         PListSerializer.Serialize(new Dictionary<string, object>
@@ -34,7 +36,7 @@ public class PListSerializerTests
             { "float-test", 1.0f },
             { "double-test", 1.0d },
             { "byte-array-test", new byte[] { 1, 2, 3, 4 } },
-            { "string-array-test", new[] { "string1", "string2" } },
+            { "string-array-test", _stringArray },
             {
                 "dict-test", new Dictionary<string, object>
                 {

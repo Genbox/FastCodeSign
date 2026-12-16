@@ -11,7 +11,7 @@ namespace Genbox.FastCodeSign.Tests;
 public class MachObjectSecurityTests
 {
     [Fact]
-    private void HugeFatArchCountThrowsBeforeAllocation()
+    public void HugeFatArchCountThrowsBeforeAllocation()
     {
         byte[] data = new byte[8];
         BinaryPrimitives.WriteUInt32BigEndian(data, 0xcafebabe);
@@ -21,7 +21,7 @@ public class MachObjectSecurityTests
     }
 
     [Fact]
-    private void I386SubtypeUsesI386Enum()
+    public void I386SubtypeUsesI386Enum()
     {
         byte[] data = new byte[28];
         BinaryPrimitives.WriteUInt32BigEndian(data, 0xcafebabe);
@@ -34,7 +34,7 @@ public class MachObjectSecurityTests
     }
 
     [Fact]
-    private void AnchorHashWritesCertificateIndex()
+    public void AnchorHashWritesCertificateIndex()
     {
         Expr expression = Expr.AnchorHash(-1, [1, 2, 3]);
         byte[] buffer = new byte[expression.Size];
@@ -45,7 +45,7 @@ public class MachObjectSecurityTests
     }
 
     [Fact]
-    private void RemovalRejectsNonTailSignatureWithoutMutatingData()
+    public void RemovalRejectsNonTailSignatureWithoutMutatingData()
     {
         byte[] data = CreateThinMachO(true, 240, 8, 248);
         byte[] original = data.ToArray();
@@ -57,7 +57,7 @@ public class MachObjectSecurityTests
     }
 
     [Fact]
-    private void PartialFatSignatureExtractionThrowsInvalidDataException()
+    public void PartialFatSignatureExtractionThrowsInvalidDataException()
     {
         byte[] data = new byte[560];
         BinaryPrimitives.WriteUInt32BigEndian(data, 0xcafebabe);
@@ -66,7 +66,7 @@ public class MachObjectSecurityTests
         WriteFatArch(data, 28, 304);
         CreateThinMachO(true, 240, 16, 256).CopyTo(data.AsSpan(48));
         CreateThinMachO(false, 0, 0, 256).CopyTo(data.AsSpan(304));
-        IFormatHandler handler = new FatMachObjectFormatHandler();
+        FatMachObjectFormatHandler handler = new FatMachObjectFormatHandler();
         IContext context = handler.GetContext(data);
 
         Assert.Throws<InvalidDataException>(() => handler.ExtractSignature(context, data));

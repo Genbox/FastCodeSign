@@ -10,7 +10,7 @@ namespace Genbox.FastCodeSign.Tests;
 public class MachObjectHelperTests
 {
     [Fact]
-    private void ThinFileReturnsSelf()
+    public void ThinFileReturnsSelf()
     {
         byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Signed/MachO/macho_signed.dat"));
         MachObject[] slices = MachObjectHelper.GetMachObjects(data);
@@ -23,7 +23,7 @@ public class MachObjectHelperTests
     }
 
     [Fact]
-    private void GetMachObjects32()
+    public void GetMachObjects32()
     {
         MachObject[] slices = MachObjectHelper.GetMachObjects(File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Misc/fat32_3slices.dat")));
         Assert.Equal(3, slices.Length);
@@ -75,7 +75,7 @@ public class MachObjectHelperTests
     }
 
     [Fact]
-    private void FatSliceOutsideFileThrowsInvalidDataException()
+    public void FatSliceOutsideFileThrowsInvalidDataException()
     {
         byte[] data = new byte[28];
         BinaryPrimitives.WriteUInt32BigEndian(data, 0xcafebabe); // FAT magic
@@ -89,7 +89,7 @@ public class MachObjectHelperTests
     }
 
     [Fact]
-    private void MachObjectSliceOutsideBufferThrowsInvalidDataException()
+    public void MachObjectSliceOutsideBufferThrowsInvalidDataException()
     {
         MachObject slice = new MachObject(CpuType.X86_64, X8664CpuSubType.All, 8, 8, 0);
 
@@ -97,7 +97,7 @@ public class MachObjectHelperTests
     }
 
     [Fact]
-    private void TruncatedLoadCommandThrowsInvalidDataException()
+    public void TruncatedLoadCommandThrowsInvalidDataException()
     {
         byte[] data = new byte[64];
         BinaryPrimitives.WriteUInt32BigEndian(data, 0xcffaedfe); // 64-bit little-endian Mach-O magic

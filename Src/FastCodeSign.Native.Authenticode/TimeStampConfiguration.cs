@@ -3,10 +3,10 @@ using Genbox.FastCodeSign.Native.Authenticode.Internal.Enums;
 
 namespace Genbox.FastCodeSign.Native.Authenticode;
 
-public class TimeStampConfiguration(string url, HashAlgorithmName digestAlgorithm, TimeStampType type)
+public class TimeStampConfiguration(Uri url, HashAlgorithmName digestAlgorithm, TimeStampType type)
 {
     /// <summary>The URL to the timestamp authority.</summary>
-    public string? Url { get; } = url;
+    public Uri Url { get; } = url ?? throw new ArgumentNullException(nameof(url));
 
     /// <summary>The digest algorithm the timestamp service authority should use on timestamp signatures.</summary>
     public HashAlgorithmName DigestAlgorithm { get; } = digestAlgorithm;

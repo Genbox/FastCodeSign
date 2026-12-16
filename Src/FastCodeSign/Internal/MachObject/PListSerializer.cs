@@ -23,10 +23,13 @@ internal static class PListSerializer
         });
 
         writer.WriteStartDocument(); // <?xml version="1.0" encoding="UTF-8"?>
+        // The DTD system identifier is a fixed identifier defined by Apple's plist format, not a URL that is fetched.
+#pragma warning disable S5332
         writer.WriteDocType("plist",
             "-//Apple//DTD PLIST 1.0//EN",
             "http://www.apple.com/DTDs/PropertyList-1.0.dtd",
             null);
+#pragma warning restore S5332
 
         writer.WriteStartElement("plist");
         writer.WriteAttributeString("version", "1.0");

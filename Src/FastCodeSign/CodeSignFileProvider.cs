@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Genbox.FastCodeSign.Abstracts;
 using Genbox.FastCodeSign.Allocations;
 
@@ -12,5 +13,6 @@ public sealed class CodeSignFileProvider : CodeSignProvider, IDisposable
         _allocation = allocation;
     }
 
+    [SuppressMessage("IDisposableAnalyzers.Correctness", "IDISP007:Don't dispose injected", Justification = "CodeSignProvider.FromFile() transfers ownership of the allocation to this provider.")]
     public void Dispose() => _allocation.Dispose();
 }

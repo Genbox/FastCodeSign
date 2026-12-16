@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Formats.Asn1;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
@@ -30,6 +31,9 @@ public sealed class AppBundleHandler : IBundleHandler
 
     public BundleSignature CreateSignature(IContext context, SignOptions signOptions, IBundleOptions? bundleOptions = null)
     {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(signOptions);
+
         AppBundleContext obj = (AppBundleContext)context;
         AppBundleOptions opt = bundleOptions == null ? new AppBundleOptions() : (AppBundleOptions)bundleOptions;
 
@@ -120,6 +124,8 @@ public sealed class AppBundleHandler : IBundleHandler
 
     public SignatureComponent RemoveSignature(IContext context)
     {
+        ArgumentNullException.ThrowIfNull(context);
+
         AppBundleContext obj = (AppBundleContext)context;
         SignatureComponent removed = SignatureComponent.None;
 
@@ -180,6 +186,8 @@ public sealed class AppBundleHandler : IBundleHandler
 
     public bool HasValidSignature(IContext context)
     {
+        ArgumentNullException.ThrowIfNull(context);
+
         AppBundleContext obj = (AppBundleContext)context;
 
         if (!obj.IsSigned)
@@ -332,6 +340,8 @@ public sealed class AppBundleHandler : IBundleHandler
         return false;
     }
 
+    [SuppressMessage("Security", "CA5350:Do Not Use Weak Cryptographic Algorithms", Justification = "The legacy CodeResources 'files' seal is defined by Apple to use SHA-1.")]
+    [SuppressMessage("Security", "S4790:Using weak hashing algorithms is security-sensitive", Justification = "The legacy CodeResources 'files' seal is defined by Apple to use SHA-1.")]
     private static bool ValidateFileHash(string fullPath, byte[] expectedHash, HashAlgorithmName algo)
     {
         if (!File.Exists(fullPath))
@@ -461,6 +471,8 @@ public sealed class AppBundleHandler : IBundleHandler
         }
     }
 
+    [SuppressMessage("Security", "CA5350:Do Not Use Weak Cryptographic Algorithms", Justification = "The legacy CodeResources 'files' seal is defined by Apple to use SHA-1.")]
+    [SuppressMessage("Security", "S4790:Using weak hashing algorithms is security-sensitive", Justification = "The legacy CodeResources 'files' seal is defined by Apple to use SHA-1.")]
     private static Dictionary<string, object> BuildPList(AppBundleContext obj, X509Certificate2 certificate)
     {
         Dictionary<string, object> files = new Dictionary<string, object>(StringComparer.Ordinal);
@@ -482,7 +494,7 @@ public sealed class AppBundleHandler : IBundleHandler
                     ? Requirements.CreateAppleDevDefault(nested.Identifier, certificate)
                     : Requirements.CreateDefault(nested.Identifier, certificate);
 
-                files2.Add(relative, new Dictionary<string, object>
+                files2.Add(relative, new Dictionary<string, object>(StringComparer.Ordinal)
                 {
                     { "cdhash", GetExecutableCdHash(nested.ExecutablePath) },
 
@@ -495,7 +507,7 @@ public sealed class AppBundleHandler : IBundleHandler
             FileAttributes attrs = File.GetAttributes(entry);
             bool isDir = (attrs & FileAttributes.Directory) != FileAttributes.None;
             bool isReparse = (attrs & FileAttributes.ReparsePoint) != FileAttributes.None;
-            Dictionary<string, object> files2Value = new Dictionary<string, object>(1);
+            Dictionary<string, object> files2Value = new Dictionary<string, object>(1, StringComparer.Ordinal);
 
             if (isReparse)
             {
@@ -518,7 +530,7 @@ public sealed class AppBundleHandler : IBundleHandler
         }
 
         // FCS-002: A v2 CodeResources envelope carries both legacy and modern seals plus their evaluation rules.
-        return new Dictionary<string, object>
+        return new Dictionary<string, object>(StringComparer.Ordinal)
         {
             { "files", files },
             { "files2", files2 },
@@ -759,27 +771,27 @@ public sealed class AppBundleHandler : IBundleHandler
     private static Dictionary<string, object> BuildRules() => new Dictionary<string, object>(StringComparer.Ordinal)
     {
         { @"^Resources/", true },
-        { @"^Resources/.*\.lproj/", new Dictionary<string, object> { { "optional", true }, { "weight", 1000.0 } } },
-        { @"^Resources/.*\.lproj/locversion\.plist$", new Dictionary<string, object> { { "omit", true }, { "weight", 1100.0 } } },
-        { @"^Resources/Base\.lproj/", new Dictionary<string, object> { { "weight", 1010.0 } } },
+        { @"^Resources/.*\.lproj/", new Dictionary<string, object>(StringComparer.Ordinal) { { "optional", true }, { "weight", 1000.0 } } },
+        { @"^Resources/.*\.lproj/locversion\.plist$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 1100.0 } } },
+        { @"^Resources/Base\.lproj/", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 1010.0 } } },
         { @"^version\.plist$", true }
     };
 
     private static Dictionary<string, object> BuildRules2() => new Dictionary<string, object>(StringComparer.Ordinal)
     {
         { @"^.*", true },
-        { @".*\.dSYM($|/)", new Dictionary<string, object> { { "weight", 11.0 } } },
-        { @"^(.*/)?\.DS_Store$", new Dictionary<string, object> { { "omit", true }, { "weight", 2000.0 } } },
-        { @"^(Frameworks|SharedFrameworks|PlugIns|Plug-ins|XPCServices|Helpers|MacOS|Library/(Automator|Spotlight|LoginItems))/", new Dictionary<string, object> { { "nested", true }, { "weight", 10.0 } } },
-        { @"^[^/]+$", new Dictionary<string, object> { { "nested", true }, { "weight", 10.0 } } },
-        { @"^embedded\.provisionprofile$", new Dictionary<string, object> { { "weight", 20.0 } } },
-        { @"^Info\.plist$", new Dictionary<string, object> { { "omit", true }, { "weight", 20.0 } } },
-        { @"^PkgInfo$", new Dictionary<string, object> { { "omit", true }, { "weight", 20.0 } } },
-        { @"^Resources/", new Dictionary<string, object> { { "weight", 20.0 } } },
-        { @"^Resources/.*\.lproj/", new Dictionary<string, object> { { "optional", true }, { "weight", 1000.0 } } },
-        { @"^Resources/.*\.lproj/locversion\.plist$", new Dictionary<string, object> { { "omit", true }, { "weight", 1100.0 } } },
-        { @"^Resources/Base\.lproj/", new Dictionary<string, object> { { "weight", 1010.0 } } },
-        { @"^version\.plist$", new Dictionary<string, object> { { "weight", 20.0 } } }
+        { @".*\.dSYM($|/)", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 11.0 } } },
+        { @"^(.*/)?\.DS_Store$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 2000.0 } } },
+        { @"^(Frameworks|SharedFrameworks|PlugIns|Plug-ins|XPCServices|Helpers|MacOS|Library/(Automator|Spotlight|LoginItems))/", new Dictionary<string, object>(StringComparer.Ordinal) { { "nested", true }, { "weight", 10.0 } } },
+        { @"^[^/]+$", new Dictionary<string, object>(StringComparer.Ordinal) { { "nested", true }, { "weight", 10.0 } } },
+        { @"^embedded\.provisionprofile$", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 20.0 } } },
+        { @"^Info\.plist$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 20.0 } } },
+        { @"^PkgInfo$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 20.0 } } },
+        { @"^Resources/", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 20.0 } } },
+        { @"^Resources/.*\.lproj/", new Dictionary<string, object>(StringComparer.Ordinal) { { "optional", true }, { "weight", 1000.0 } } },
+        { @"^Resources/.*\.lproj/locversion\.plist$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 1100.0 } } },
+        { @"^Resources/Base\.lproj/", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 1010.0 } } },
+        { @"^version\.plist$", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 20.0 } } }
     };
 
     private static RuleDecision EvaluateRule(Dictionary<string, object> rules, string relativePath)
@@ -804,7 +816,7 @@ public sealed class AppBundleHandler : IBundleHandler
                 continue;
 
             Dictionary<string, object>? options = value as Dictionary<string, object>;
-            double weight = options != null && options.TryGetValue("weight", out object? weightValue) ? Convert.ToDouble(weightValue) : 0;
+            double weight = options != null && options.TryGetValue("weight", out object? weightValue) ? Convert.ToDouble(weightValue, CultureInfo.InvariantCulture) : 0;
             if (weight < selectedWeight)
                 continue;
 

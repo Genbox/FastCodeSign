@@ -1,22 +1,21 @@
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Genbox.FastCodeSign.Native.Authenticode;
 
-namespace Genbox.Tools.Win.CreateFiles.Generators;
+namespace Genbox.FastCodeSign.Tools.Win.Generators;
 
-// This tool is able to create a set of test vectors used for checking the correctness of the PowerShell handler
-// It also creates an unsigned and signed version of a simple powershell script.
+// This tool creates signed executables files for Windows.
 
-internal static class PowerShell
+[SupportedOSPlatform("windows")]
+internal static class WinPe
 {
     internal static void Generate(X509Certificate2 cert)
     {
-        //The default PS1 file is UTF8 without BOM, and CRLF newlines.
         using RSA rsa = cert.GetRSAPrivateKey()!;
-        HashAlgorithmName hash = HashAlgorithmName.SHA256;
 
-        foreach (string file in Directory.GetFiles("PowerShell", "*_unsigned.dat", SearchOption.TopDirectoryOnly))
-            SignFile(file, cert, rsa, hash);
+        foreach (string file in Directory.GetFiles("WinPe", "*_unsigned.dat", SearchOption.TopDirectoryOnly))
+            SignFile(file, cert, rsa, HashAlgorithmName.SHA256);
     }
 
     private static void SignFile(string unsigned, X509Certificate2 cert, RSA rsa, HashAlgorithmName hash, TimeStampConfiguration? timeConfig = null)

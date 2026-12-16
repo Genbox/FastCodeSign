@@ -40,6 +40,8 @@ public interface IFormatHandler
     /// </summary>
     long RemoveSignature(IContext context, IAllocation allocation)
     {
+        ArgumentNullException.ThrowIfNull(allocation);
+
         Span<byte> data = allocation.GetSpan();
         long delta = RemoveSignature(context, data);
         allocation.SetLength(checked((uint)(data.Length - delta)));
@@ -61,6 +63,8 @@ public interface IFormatHandler
     /// <summary>Verifies the CMS signature bytes independently of certificate trust.</summary>
     void CheckSignature(IContext context, ReadOnlySpan<byte> data, SignedCms signedCms)
     {
+        ArgumentNullException.ThrowIfNull(signedCms);
+
         if (signedCms.SignerInfos.Count == 0)
             throw new CryptographicException("The CMS does not contain a signer.");
 

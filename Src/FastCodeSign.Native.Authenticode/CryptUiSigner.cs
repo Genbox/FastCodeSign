@@ -12,6 +12,8 @@ public static class CryptUiSigner
 
     public static void SignFile(string pathToFile, X509Certificate2 cert)
     {
+        ArgumentNullException.ThrowIfNull(cert);
+
         CRYPTUI_WIZ_DIGITAL_SIGN_INFO info = new CRYPTUI_WIZ_DIGITAL_SIGN_INFO
         {
             dwSize = (uint)Marshal.SizeOf<CRYPTUI_WIZ_DIGITAL_SIGN_INFO>(),

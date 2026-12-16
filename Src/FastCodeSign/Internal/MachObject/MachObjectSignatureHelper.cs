@@ -1,3 +1,4 @@
+using System.Globalization;
 using Genbox.FastCodeSign.Abstracts;
 using Genbox.FastCodeSign.Allocations;
 using Genbox.FastCodeSign.Handlers;
@@ -57,7 +58,7 @@ internal static class MachObjectSignatureHelper
 
             int archOffset = 8 + (i * archHeaderSize);
             WriteU32(rebuilt.AsSpan(archOffset), (uint)machObjects[i].CpuType, littleEndian);
-            WriteU32(rebuilt.AsSpan(archOffset + 4), Convert.ToUInt32(machObjects[i].CpuSubType), littleEndian);
+            WriteU32(rebuilt.AsSpan(archOffset + 4), Convert.ToUInt32(machObjects[i].CpuSubType, CultureInfo.InvariantCulture), littleEndian);
 
             if (is64Bit)
             {
@@ -125,7 +126,7 @@ internal static class MachObjectSignatureHelper
             slice.CopyTo(rebuilt.AsSpan(checked((int)offset)));
             int archOffset = 8 + (i * archHeaderSize);
             WriteU32(rebuilt.AsSpan(archOffset), (uint)machObjects[i].CpuType, littleEndian);
-            WriteU32(rebuilt.AsSpan(archOffset + 4), Convert.ToUInt32(machObjects[i].CpuSubType), littleEndian);
+            WriteU32(rebuilt.AsSpan(archOffset + 4), Convert.ToUInt32(machObjects[i].CpuSubType, CultureInfo.InvariantCulture), littleEndian);
 
             if (is64Bit)
             {

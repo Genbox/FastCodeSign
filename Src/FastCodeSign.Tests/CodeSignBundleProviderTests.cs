@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Collections.ObjectModel;
 using System.Reflection;
 using System.Security.Cryptography.X509Certificates;
@@ -10,10 +11,11 @@ using Xunit.v3;
 
 namespace Genbox.FastCodeSign.Tests;
 
+[SuppressMessage("IDisposableAnalyzers.Correctness", "IDISP007:Don't dispose injected", Justification = "Each test owns the BundleTestCase xUnit passes in and disposes it to delete its unpacked bundle.")]
 public class CodeSignBundleProviderTests
 {
     [Theory][TestNameData]
-    private void Sign(BundleTestCase tc)
+    public void Sign(BundleTestCase tc)
     {
         using (tc)
         {
@@ -33,7 +35,7 @@ public class CodeSignBundleProviderTests
     }
 
     [Theory][TestNameData]
-    private void WriteSignature(BundleTestCase tc)
+    public void WriteSignature(BundleTestCase tc)
     {
         using (tc)
         {
@@ -54,7 +56,7 @@ public class CodeSignBundleProviderTests
     }
 
     [Theory][TestNameData]
-    private void RemoveSignatures(BundleTestCase tc)
+    public void RemoveSignatures(BundleTestCase tc)
     {
         using (tc)
         {
@@ -67,7 +69,7 @@ public class CodeSignBundleProviderTests
     }
 
     [Theory][TestNameData]
-    private void HasValidSignature(BundleTestCase tc)
+    public void HasValidSignature(BundleTestCase tc)
     {
         using (tc)
         {

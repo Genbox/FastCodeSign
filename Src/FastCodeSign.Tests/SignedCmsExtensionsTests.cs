@@ -11,7 +11,7 @@ namespace Genbox.FastCodeSign.Tests;
 public class SignedCmsExtensionsTests
 {
     [Fact]
-    private void GetCounterSignaturesTest()
+    public void GetCounterSignaturesTest()
     {
         string path = Path.Combine(Constants.FilesDir, "Misc/ps1_countersigned.dat");
 
@@ -23,7 +23,7 @@ public class SignedCmsExtensionsTests
     }
 
     [Fact]
-    private async Task CounterSignAsyncTest()
+    public async Task CounterSignAsyncTest()
     {
         //We copy the file, as other tests use the same file, and the MMF do not like sharing
         string src = Path.Combine(Constants.FilesDir, "Signed/PowerShell/ps1_signed.dat");

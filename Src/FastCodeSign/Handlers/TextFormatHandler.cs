@@ -27,6 +27,8 @@ public abstract class TextFormatHandler(string commentStart, string commentEnd, 
 
     public ReadOnlySpan<byte> ExtractSignature(IContext context, ReadOnlySpan<byte> data)
     {
+        ArgumentNullException.ThrowIfNull(context);
+
         TextContext obj = (TextContext)context;
 
         //Get the base64 content of the signature (includes comments)

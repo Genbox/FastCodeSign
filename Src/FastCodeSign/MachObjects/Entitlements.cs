@@ -18,7 +18,7 @@ public class Entitlements
         ArgumentNullException.ThrowIfNull(value);
 
         if (value is not (bool or string or string[] or int))
-            throw new ArgumentException("Invalid entitlement value type: " + value.GetType().Name);
+            throw new ArgumentException("Invalid entitlement value type: " + value.GetType().Name, nameof(value));
 
         _values.Add(identifier, value);
     }

@@ -7,7 +7,7 @@ namespace Genbox.FastCodeSign.Tests;
 public class FormatAndBundleSecurityTests
 {
     [Fact]
-    private void PowerShellModuleWithoutFunctionIsDetected()
+    public void PowerShellModuleWithoutFunctionIsDetected()
     {
         byte[] data = Encoding.UTF8.GetBytes(new string('#', 9000) + "\r\n$Value = 42\r\n");
 
@@ -17,7 +17,7 @@ public class FormatAndBundleSecurityTests
     }
 
     [Fact]
-    private void EmptyPowerShellModuleIsDetected()
+    public void EmptyPowerShellModuleIsDetected()
     {
         CodeSignProvider provider = CodeSignProvider.FromData([], fileName: "module.psm1");
 
@@ -25,7 +25,7 @@ public class FormatAndBundleSecurityTests
     }
 
     [Fact]
-    private void BomlessUtf16PowerShellIsDetected()
+    public void BomlessUtf16PowerShellIsDetected()
     {
         byte[] data = Encoding.Unicode.GetBytes("Write-Output 'UTF-16'\r\n");
 
@@ -35,7 +35,7 @@ public class FormatAndBundleSecurityTests
     }
 
     [Fact]
-    private void EmptyFileAllocationCanBeResized()
+    public void EmptyFileAllocationCanBeResized()
     {
         string path = Path.GetTempFileName();
 
@@ -55,7 +55,7 @@ public class FormatAndBundleSecurityTests
     }
 
     [Fact]
-    private void AppBundleRejectsExecutablePathTraversal()
+    public void AppBundleRejectsExecutablePathTraversal()
     {
         string bundle = CreateBundle("../Outside");
 
@@ -71,7 +71,7 @@ public class FormatAndBundleSecurityTests
     }
 
     [Fact]
-    private void AppBundleRejectsExternalExecutableSymlink()
+    public void AppBundleRejectsExternalExecutableSymlink()
     {
         string bundle = CreateBundle("App");
         string external = Path.GetTempFileName();

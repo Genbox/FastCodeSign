@@ -75,6 +75,8 @@ public class CodeSignProvider
 
     public static CodeSignProvider FromAllocation(IAllocation allocation, IFormatHandler? handler = null, string? fileName = null, bool skipExtCheck = false)
     {
+        ArgumentNullException.ThrowIfNull(allocation);
+
         ReadOnlySpan<byte> span = allocation.GetSpan();
         string? ext = fileName == null ? null : PathHelper.GetExt(fileName);
 
@@ -118,6 +120,8 @@ public class CodeSignProvider
 
     public bool HasValidSignature(SignedCms signedCms)
     {
+        ArgumentNullException.ThrowIfNull(signedCms);
+
         Span<byte> span = Allocation.GetSpan();
 
         IContext context = _handler.GetContext(span);

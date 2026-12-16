@@ -19,7 +19,7 @@ namespace Genbox.FastCodeSign.Tests;
 public class SigningWorkflowTests
 {
     [Fact]
-    private async Task UniversalMachO_SignsVerifiesAndRemovesAllSlices()
+    public async Task UniversalMachO_SignsVerifiesAndRemovesAllSlices()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         byte[] thin = await File.ReadAllBytesAsync(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"), cancellationToken);
@@ -67,7 +67,7 @@ public class SigningWorkflowTests
     }
 
     [Fact]
-    private async Task TimestampFailure_DoesNotReplaceExistingSignature()
+    public async Task TimestampFailure_DoesNotReplaceExistingSignature()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         byte[] unsigned = await File.ReadAllBytesAsync(Path.Combine(Constants.FilesDir, "Unsigned/PowerShell/ps1_unsigned.dat"), cancellationToken);
