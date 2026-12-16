@@ -1,9 +1,7 @@
-using System.Diagnostics.CodeAnalysis;
 using Genbox.FastCodeSign.Abstracts;
 
 namespace Genbox.FastCodeSign.Tests.Code;
 
-[SuppressMessage("Maintainability", "CA1515:Consider making public types internal", Justification = "Theory parameter type of public test methods (SS020), so it must be public.")]
 public sealed class TestCase : XUnitTest
 {
     public TestCase()
