@@ -12,8 +12,8 @@ internal static class Program
 
         using X509Certificate2 cert = X509CertificateLoader.LoadPkcs12FromFile("FastCodeSign.pfx", "password");
 
-        PowerShell.Generate(cert);
+        FixtureSigner.Generate("PowerShell", cert);
         PowerShellVectors.Generate(cert);
-        WinPe.Generate(cert);
+        FixtureSigner.Generate("WinPe", cert);
     }
 }

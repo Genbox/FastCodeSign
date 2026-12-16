@@ -5,23 +5,20 @@ using Genbox.FastCodeSign.Native.Authenticode;
 
 namespace Genbox.FastCodeSign.Tools.Win.Generators;
 
-// This tool is able to create a set of test vectors used for checking the correctness of the PowerShell handler
-// It also creates an unsigned and signed version of a simple powershell script.
+// This tool creates signed executables files for Windows.
 
 [SupportedOSPlatform("windows")]
-internal static class PowerShell
+internal static class FixtureSigner
 {
-    internal static void Generate(X509Certificate2 cert)
+    internal static void Generate(string directory, X509Certificate2 cert)
     {
-        //The default PS1 file is UTF8 without BOM, and CRLF newlines.
         using RSA rsa = cert.GetRSAPrivateKey()!;
-        HashAlgorithmName hash = HashAlgorithmName.SHA256;
 
-        foreach (string file in Directory.GetFiles("PowerShell", "*_unsigned.dat", SearchOption.TopDirectoryOnly))
-            SignFile(file, cert, rsa, hash);
+        foreach (string file in Directory.GetFiles(directory, "*_unsigned.dat", SearchOption.TopDirectoryOnly))
+            SignFile(file, cert, rsa);
     }
 
-    private static void SignFile(string unsigned, X509Certificate2 cert, RSA rsa, HashAlgorithmName hash, TimeStampConfiguration? timeConfig = null)
+    private static void SignFile(string unsigned, X509Certificate2 cert, RSA rsa)
     {
         Console.WriteLine($"Signing {unsigned}");
 
@@ -31,7 +28,7 @@ internal static class PowerShell
 
         string signed = $"{unsigned.Replace("unsigned", "signed", StringComparison.Ordinal)}.{ext}";
         File.Copy(unsigned, signed, true);
-        AuthenticodeSigner.SignFile(signed, cert, rsa, hash, timeConfig);
+        AuthenticodeSigner.SignFile(signed, cert, rsa, HashAlgorithmName.SHA256, null);
 
         //Rename the file back to .dat now that it is signed
         string newName = signed[..signed.LastIndexOf('.')];
