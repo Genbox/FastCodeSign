@@ -22,7 +22,7 @@ internal static class MachLayout
     internal const uint MhExecute = 2;
 
     /// <summary>A slice of the file: the whole file when it is thin.</summary>
-    internal sealed record Slice(int Offset, int Size, uint CpuType, uint CpuSubType, uint FileType, int CommandsEnd, Signature? Signature, Segment? LinkEdit, Section? InfoPlist)
+    internal sealed record Slice(int Offset, int Size, uint CpuType, uint CpuSubType, uint FileType, int CommandsEnd, Signature? Signature, Segment? LinkEdit)
     {
         internal string Name => $"{CpuName(CpuType, CpuSubType)}@{Offset}";
     }
@@ -42,8 +42,6 @@ internal static class MachLayout
         /// <summary>The offsets in the slice of the vmsize and filesize fields, which a signer rewrites, and their width.</summary>
         internal (int VmSize, int FileSize, int Width) SizeFields => Is64 ? (CommandOffset + 32, CommandOffset + 48, 8) : (CommandOffset + 28, CommandOffset + 36, 4);
     }
-
-    internal sealed record Section(int Offset, int Size);
 
     /// <summary>An entry of the fat header.</summary>
     internal sealed record FatEntry(uint CpuType, uint CpuSubType, long Offset, long Size, uint Align);
@@ -97,7 +95,6 @@ internal static class MachLayout
 
         Signature? signature = null;
         Segment? linkEdit = null;
-        Section? infoPlist = null;
 
         for (uint i = 0; i < commandCount; i++)
         {
@@ -119,33 +116,10 @@ internal static class MachLayout
                 ulong fileSize = segment64 ? ReadUInt64LittleEndian(data[(position + 48)..]) : ReadUInt32LittleEndian(data[(position + 36)..]);
                 linkEdit = new Segment(position, segment64, fileOffset, fileSize);
             }
-            else if (segment && segmentName.SequenceEqual("__TEXT"u8))
-                infoPlist = FindSection(data, position, segment64, "__info_plist"u8);
-
             position += commandSize;
         }
 
-        return new Slice(offset, size, cpuType, cpuSubType, fileType, commandsEnd, signature, linkEdit, infoPlist);
-    }
-
-    /// <summary>Finds a section of the segment command at <paramref name="position" />.</summary>
-    private static Section? FindSection(ReadOnlySpan<byte> data, int position, bool is64, ReadOnlySpan<byte> name)
-    {
-        int count = checked((int)ReadUInt32LittleEndian(data[(position + (is64 ? 64 : 48))..]));
-        int section = position + (is64 ? 72 : 56);
-        int sectionSize = is64 ? 80 : 68;
-
-        for (int i = 0; i < count; i++, section += sectionSize)
-        {
-            if (!data.Slice(section, 16).TrimEnd((byte)0).SequenceEqual(name))
-                continue;
-
-            int size = checked((int)(is64 ? ReadUInt64LittleEndian(data[(section + 40)..]) : ReadUInt32LittleEndian(data[(section + 36)..])));
-            int fileOffset = checked((int)ReadUInt32LittleEndian(data[(section + (is64 ? 48 : 40))..]));
-            return new Section(fileOffset, size);
-        }
-
-        return null;
+        return new Slice(offset, size, cpuType, cpuSubType, fileType, commandsEnd, signature, linkEdit);
     }
 
     private static Signature ReadSignature(ReadOnlySpan<byte> data, int commandOffset, int dataOffset, int dataSize)

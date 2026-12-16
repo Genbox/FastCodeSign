@@ -30,12 +30,6 @@ internal enum MacKnownDifference
     FatSliceAlignment = 64,
 
     /// <summary>
-    /// codesign binds an Info.plist embedded in the __TEXT,__info_plist section by its hash in special slot 1. FastCodeSign leaves the slot empty.
-    /// The section is in __TEXT, so the code slots cover it either way, but the binding is missing.
-    /// </summary>
-    EmbeddedInfoPlist = 128,
-
-    /// <summary>
     /// Both signers reserve 16-byte-aligned space for the SuperBlob: its header, one index entry per blob, the blobs and 18,000 bytes for the CMS.
     /// FastCodeSign does not count the CMS blob's index entry, so its space is 16 bytes smaller when the 8 missing bytes cross a 16-byte boundary.
     /// The space is in the hashed header (LC_CODE_SIGNATURE and __LINKEDIT), so the first code slot differs too.

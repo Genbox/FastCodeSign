@@ -346,9 +346,21 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         MachSigningInputs inputs = new MachSigningInputs(signOptions.Certificate, identifier, opt.TeamId, opt.SigningFlags, opt.Requirements, opt.Entitlements)
         {
             Resources = opt.ResourcesPropertyList == null ? default : PListSerializer.Serialize(opt.ResourcesPropertyList),
-            Info = opt.InfoPropertyList == null ? default : PListSerializer.Serialize(opt.InfoPropertyList)
+            Info = opt.InfoPropertyList == null ? GetEmbeddedInfoPlist(obj, data) : PListSerializer.Serialize(opt.InfoPropertyList)
         };
         return CreateSignature(obj, data, signOptions, inputs, configureSigner);
+    }
+
+    /// <summary>codesign binds the Info.plist that command line tools embed in __TEXT,__info_plist, when there is no bundle Info.plist (MachORep::infoPlist in Security).</summary>
+    private static byte[]? GetEmbeddedInfoPlist(MachOContext context, ReadOnlySpan<byte> data)
+    {
+        if (context.InfoPlist is not (ulong offset, ulong size))
+            return null;
+
+        if (offset > (ulong)data.Length || size > (ulong)data.Length - offset)
+            throw new InvalidDataException("The __info_plist section is outside the Mach Object file.");
+
+        return data.Slice((int)offset, (int)size).ToArray();
     }
 
     bool IFormatHandler.ExtractHashFromSignedCms(SignedCms signedCms, [NotNullWhen(true)]out byte[]? digest, out HashAlgorithmName algo)

@@ -6,7 +6,6 @@ internal static class MacKnownDifferences
                                                   | MacKnownDifference.EntitlementsXmlFormat
                                                   | MacKnownDifference.LibraryEntitlements
                                                   | MacKnownDifference.FatSliceAlignment
-                                                  | MacKnownDifference.EmbeddedInfoPlist
                                                   | MacKnownDifference.SignatureSpaceEstimate;
 
     internal static bool IsTolerated(MacKnownDifference difference) => (Tolerated & difference) == difference;

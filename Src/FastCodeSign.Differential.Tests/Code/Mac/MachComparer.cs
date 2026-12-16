@@ -209,7 +209,7 @@ internal static class MachComparer
                 CheckBytes(diffs, $"{name} {SlotName(cb.Slot)}", cb.Data, ob.Data);
         }
 
-        CodeDirectoryContext context = new CodeDirectoryContext(tc, c, cData, patchedOffsets, libraryEntitlements, entitlementsFormat);
+        CodeDirectoryContext context = new CodeDirectoryContext(patchedOffsets, libraryEntitlements, entitlementsFormat);
         bool directoriesEqual = true;
 
         foreach (MachLayout.Blob cb in cs.Blobs.Where(x => x.Magic == MachLayout.CodeDirectoryMagic))
@@ -219,7 +219,7 @@ internal static class MachComparer
                 continue;
 
             directoriesEqual = false;
-            CompareCodeDirectory(diffs, $"{name} {SlotName(cb.Slot)}", cb.Data, ob.Data, context, ref observed);
+            CompareCodeDirectory(diffs, $"{name} {SlotName(cb.Slot)}", cb.Data, ob.Data, context);
         }
 
         MachLayout.Blob? cCms = cs.Blobs.FirstOrDefault(x => x.Slot == MachLayout.CmsSlot);
@@ -350,13 +350,9 @@ internal static class MachComparer
         }
     }
 
-    private sealed record CodeDirectoryContext(MachCase Case, MachLayout.Slice Slice, byte[] CodesignSlice, HashSet<int> PatchedOffsets, bool LibraryEntitlements, bool EntitlementsFormat)
-    {
-        internal CodeDirectoryContext(MachCase tc, MachLayout.Slice slice, ReadOnlySpan<byte> codesignSlice, HashSet<int> patched, bool libraryEntitlements, bool entitlementsFormat)
-            : this(tc, slice, codesignSlice.ToArray(), patched, libraryEntitlements, entitlementsFormat) { }
-    }
+    private sealed record CodeDirectoryContext(HashSet<int> PatchedOffsets, bool LibraryEntitlements, bool EntitlementsFormat);
 
-    private static void CompareCodeDirectory(List<string> diffs, string name, byte[] c, byte[] o, CodeDirectoryContext ctx, ref MacKnownDifference observed)
+    private static void CompareCodeDirectory(List<string> diffs, string name, byte[] c, byte[] o, CodeDirectoryContext ctx)
     {
         CodeDirectory cd = CodeDirectory.Read(c);
         CodeDirectory od = CodeDirectory.Read(o);
@@ -396,7 +392,6 @@ internal static class MachComparer
 
             bool known = slot switch
             {
-                1 => IsEmbeddedInfoPlist(ch, oh, cd, ctx) && Tolerate(MacKnownDifference.EmbeddedInfoPlist, ref observed),
                 (int)EntitlementsSlot => ctx.EntitlementsFormat && ch != null && oh != null,
                 _ => false
             };
@@ -424,24 +419,6 @@ internal static class MachComparer
 
         if (fields.Count > 0)
             diffs.Add($"{name}: {string.Join("; ", fields)}");
-    }
-
-    /// <summary>codesign hashes the __TEXT,__info_plist section into special slot 1, where FastCodeSign has zeros.</summary>
-    private static bool IsEmbeddedInfoPlist(byte[]? codesign, byte[]? ours, CodeDirectory cd, CodeDirectoryContext ctx)
-    {
-        if (codesign == null || ours == null || ours.AsSpan().ContainsAnyExcept((byte)0) || ctx.Slice.InfoPlist is not { } section)
-            return false;
-
-        byte[] content = ctx.CodesignSlice.AsSpan(section.Offset, section.Size).ToArray();
-        byte[] hash = cd.HashType switch
-        {
-            1 => CryptographicOperations.HashData(HashAlgorithmName.SHA1, content),
-            2 or 3 => CryptographicOperations.HashData(HashAlgorithmName.SHA256, content),
-            4 => CryptographicOperations.HashData(HashAlgorithmName.SHA384, content),
-            _ => []
-        };
-
-        return hash.Length >= cd.HashSize && codesign.AsSpan().SequenceEqual(hash.AsSpan(0, cd.HashSize));
     }
 
     private static void CompareCms(List<string> diffs, string name, byte[] c, byte[] o, MachLayout.Blob[] cBlobs, MachLayout.Blob[] oBlobs, bool directoriesEqual, ref MacKnownDifference observed)

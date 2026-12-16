@@ -15,8 +15,7 @@ public class MacKnownDifferenceTests
         MacKnownDifference observed = MacDifferentialRunner.Run(MachCases.Get("options/x86_64/runtime-and-entitlements"))
                                       | MacDifferentialRunner.Run(MachCases.Get("options/x86_64/keys/Rsa2048-SHA1"))
                                       | MacDifferentialRunner.Run(MachCases.Get("options/dylib/runtime-and-entitlements"))
-                                      | MacDifferentialRunner.Run(MachCases.Get("built/fat/exe/macos11"))
-                                      | MacDifferentialRunner.Run(MachCases.Get("built/x86_64/exe/embedded-info-plist"));
+                                      | MacDifferentialRunner.Run(MachCases.Get("built/fat/exe/macos11"));
 
         MacKnownDifference gone = MacKnownDifferences.Tolerated & ~observed;
         Assert.True(gone == MacKnownDifference.None, $"These differences no longer occur. Remove them from MacKnownDifferences.Tolerated so they are checked strictly: {gone}");

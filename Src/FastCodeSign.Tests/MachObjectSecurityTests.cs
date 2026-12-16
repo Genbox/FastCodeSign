@@ -343,6 +343,36 @@ public class MachObjectSecurityTests
         }
     }
 
+    [Fact]
+    public void EmbeddedInfoPlistIsBound()
+    {
+        // __TEXT with an __info_plist section (section_64: sectname, segname, addr, size at 40, offset at 48), then __LINKEDIT
+        byte[] plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict/></plist>\n"u8.ToArray();
+        byte[] data = new byte[4096];
+        BinaryPrimitives.WriteUInt32BigEndian(data, 0xcffaedfe);
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(4), (uint)CpuType.X86_64);
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(8), 3);
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(12), 2); // MH_EXECUTE
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(16), 2);
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(20), 152 + 72);
+        WriteSegment(data, 32, "__TEXT", 0, 2048);
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(36), 152);
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(32 + 64), 1); // nsects
+        Encoding.ASCII.GetBytes("__info_plist").CopyTo(data.AsSpan(104));
+        Encoding.ASCII.GetBytes("__TEXT").CopyTo(data.AsSpan(120));
+        BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(104 + 40), (ulong)plist.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(104 + 48), 1024);
+        plist.CopyTo(data, 1024);
+        WriteSegment(data, 184, "__LINKEDIT", 2048, 2048);
+
+        using X509Certificate2 certificate = Constants.GetCert();
+        byte[] codeDirectory = CodeSignProvider.FromData(data, new MachObjectFormatHandler()).CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "plist" }).SignedCms.ContentInfo.Content;
+
+        // Special slot 1 (Info) is the first hash before the code slots
+        int hashOffset = (int)BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(16));
+        Assert.Equal(SHA256.HashData(plist), codeDirectory.AsSpan(hashOffset - 32, 32).ToArray());
+    }
+
     [Theory]
     [InlineData(4096, 0, 2048)] // The code limit ends exactly at the end of the patched header page
     [InlineData(6000, 4000, 4608)] // The load commands make the patch two pages, and the code limit ends inside the second

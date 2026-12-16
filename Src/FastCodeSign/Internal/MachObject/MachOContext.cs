@@ -9,6 +9,7 @@ internal class MachOContext : IContext
 {
     private static readonly byte[] LinkEditBytes = "__LINKEDIT"u8.ToArray();
     private static readonly byte[] TextBytes = "__TEXT"u8.ToArray();
+    private static readonly byte[] InfoPlistBytes = "__info_plist\0\0\0\0"u8.ToArray();
 
     internal required bool IsLittleEndian { get; init; }
     internal required bool Is64Bit { get; init; }
@@ -19,6 +20,9 @@ internal class MachOContext : IContext
 
     /// <summary>The SDK version from LC_BUILD_VERSION or LC_VERSION_MIN_*, encoded as xxxx.yy.zz in nibbles, or 0 when there is none.</summary>
     internal uint SdkVersion { get; init; }
+
+    /// <summary>The file range of the __TEXT,__info_plist section, which command line tools embed their Info.plist in, if there is one.</summary>
+    internal (ulong Offset, ulong Size)? InfoPlist { get; init; }
 
     public required bool IsSigned { get; init; }
 
@@ -54,6 +58,7 @@ internal class MachOContext : IContext
 
         Segment? linkEdit = null;
         Segment? text = null;
+        (ulong Offset, ulong Size)? infoPlist = null;
         CodeSignatureHeader? codeSignature = null;
         uint sdkVersion = 0;
 
@@ -84,7 +89,10 @@ internal class MachOContext : IContext
                     if (seg32Header.Name.AsSpan(0, LinkEditBytes.Length).SequenceEqual(LinkEditBytes))
                         linkEdit = seg32Header;
                     else if (seg32Header.Name.AsSpan(0, TextBytes.Length).SequenceEqual(TextBytes))
+                    {
                         text = seg32Header;
+                        infoPlist = FindInfoPlist(data, tempOffset + 48, ReadU32(data[(tempOffset + 40)..], le), nextOffset, false, le);
+                    }
 
                     break;
                 case LoadCommandType.SEGMENT_64:
@@ -100,7 +108,10 @@ internal class MachOContext : IContext
                     if (seg64Header.Name.AsSpan(0, LinkEditBytes.Length).SequenceEqual(LinkEditBytes))
                         linkEdit = seg64Header;
                     else if (seg64Header.Name.AsSpan(0, TextBytes.Length).SequenceEqual(TextBytes))
+                    {
                         text = seg64Header;
+                        infoPlist = FindInfoPlist(data, tempOffset + 64, ReadU32(data[(tempOffset + 56)..], le), nextOffset, true, le);
+                    }
 
                     break;
                 case LoadCommandType.CODE_SIGNATURE:
@@ -152,7 +163,29 @@ internal class MachOContext : IContext
             CodeSignature = codeSignature,
             LinkEdit = linkEdit,
             Text = text,
-            SdkVersion = sdkVersion
+            SdkVersion = sdkVersion,
+            InfoPlist = infoPlist
         };
+    }
+
+    /// <summary>Finds the __info_plist section among the sections that follow a __TEXT segment command. section_64 is 80 bytes and section 68: sectname[16], segname[16], addr, size, offset, ...</summary>
+    private static (ulong Offset, ulong Size)? FindInfoPlist(ReadOnlySpan<byte> data, int sectionsOffset, uint count, int commandEnd, bool is64Bit, bool le)
+    {
+        int sectionSize = is64Bit ? 80 : 68;
+        if (count > (uint)(commandEnd - sectionsOffset) / (uint)sectionSize)
+            throw new InvalidDataException("The Mach Object __TEXT sections are truncated.");
+
+        for (int i = 0; i < count; i++)
+        {
+            ReadOnlySpan<byte> section = data.Slice(sectionsOffset + (i * sectionSize), sectionSize);
+            if (!section[..16].SequenceEqual(InfoPlistBytes))
+                continue;
+
+            return is64Bit
+                ? (ReadU32(section[48..], le), ReadU64(section[40..], le))
+                : (ReadU32(section[40..], le), ReadU32(section[36..], le));
+        }
+
+        return null;
     }
 }
