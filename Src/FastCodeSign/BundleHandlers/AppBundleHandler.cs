@@ -27,7 +27,7 @@ public sealed class AppBundleHandler : IBundleHandler
 
     public IContext GetContext(string path) => AppBundleContext.Create(path);
 
-    public bool IsBundlePath(string path) => File.Exists(Path.Combine(path, "Contents", "Info.plist"));
+    public bool IsBundlePath(string path) => AppBundleContext.IsBundlePath(path);
 
     public BundleSignature CreateSignature(IContext context, SignOptions signOptions, IBundleOptions? bundleOptions = null)
     {
@@ -36,6 +36,10 @@ public sealed class AppBundleHandler : IBundleHandler
 
         AppBundleContext obj = (AppBundleContext)context;
         AppBundleOptions opt = bundleOptions == null ? new AppBundleOptions() : (AppBundleOptions)bundleOptions;
+
+        // Like codesign, refuse to sign a framework whose root holds content that the seal would not cover (errSecCSUnsealedFrameworkRoot).
+        if (!obj.HasValidFrameworkRoot())
+            throw new InvalidDataException($"Unsealed contents are present in the root directory of the framework '{obj.BundlePath}'.");
 
         Requirements? req = opt.Requirements;
 
@@ -62,7 +66,7 @@ public sealed class AppBundleHandler : IBundleHandler
             entitlementsDerBytes = entitlements.EncodeAsDer();
         }
 
-        Dictionary<string, object> signingRules2 = opt.ResourcesPropertyList?.TryGetValue("rules2", out object? customRules) == true && customRules is Dictionary<string, object> customRules2 ? customRules2 : BuildRules2();
+        Dictionary<string, object> signingRules2 = opt.ResourcesPropertyList?.TryGetValue("rules2", out object? customRules) == true && customRules is Dictionary<string, object> customRules2 ? customRules2 : BuildRules2(obj.IsShallow);
 
         // FCS-002: Nested code is signed before the parent envelope captures its CodeDirectory hash.
         string? teamId = opt.TeamId ?? (signOptions.Certificate.IsAppleDeveloperCertificate() ? signOptions.Certificate.GetTeamId() : null);
@@ -73,7 +77,7 @@ public sealed class AppBundleHandler : IBundleHandler
         byte[] resourcesBytes = SerializePList(pList);
 
         Dictionary<string, object>? propertyList = opt.InfoPropertyList;
-        byte[] infoBytes = File.ReadAllBytes(Path.Combine(obj.BundlePath, "Contents", "Info.plist"));
+        byte[] infoBytes = File.ReadAllBytes(obj.InfoPlistPath);
         if (propertyList != null && !SerializePList(propertyList).AsSpan().SequenceEqual(infoBytes))
             throw new InvalidOperationException("InfoPropertyList must serialize to the exact on-disk Info.plist bytes.");
 
@@ -101,7 +105,7 @@ public sealed class AppBundleHandler : IBundleHandler
         AppBundleInfo info = (AppBundleInfo)signature.BundleInfo!;
 
         // Write the Content/_CodeSignature/CodeResources file if we have it
-        string codeSigPath = Path.Combine(obj.BundlePath, "Contents", "_CodeSignature");
+        string codeSigPath = Path.Combine(obj.ContentsPath, "_CodeSignature");
 
         if (!Directory.Exists(codeSigPath))
             Directory.CreateDirectory(codeSigPath);
@@ -129,7 +133,7 @@ public sealed class AppBundleHandler : IBundleHandler
         AppBundleContext obj = (AppBundleContext)context;
         SignatureComponent removed = SignatureComponent.None;
 
-        string contentsPath = Path.Combine(obj.BundlePath, "Contents");
+        string contentsPath = obj.ContentsPath;
 
         string legacyCodeSignaturePath = Path.Combine(contentsPath, "CodeResources");
 
@@ -193,8 +197,12 @@ public sealed class AppBundleHandler : IBundleHandler
         if (!obj.IsSigned)
             return false;
 
+        // Apple's BundleDiskRep::validateFrameworkRoot: nothing in a framework's root is sealed, so only the expected symlinks may be there.
+        if (!obj.HasValidFrameworkRoot())
+            return false;
+
         // A CodeResources seal and every main-executable architecture are required for a complete bundle signature.
-        if (!File.Exists(Path.Combine(obj.BundlePath, "Contents", "_CodeSignature", "CodeResources")))
+        if (!File.Exists(Path.Combine(obj.ContentsPath, "_CodeSignature", "CodeResources")))
             return false;
 
         // Check if the signature in the mach object is valid
@@ -254,11 +262,11 @@ public sealed class AppBundleHandler : IBundleHandler
 
     private static bool VerifyResourceSeal(AppBundleContext context)
     {
-        string codeResourcesPath = Path.Combine(context.BundlePath, "Contents", "_CodeSignature", "CodeResources");
+        string codeResourcesPath = Path.Combine(context.ContentsPath, "_CodeSignature", "CodeResources");
         byte[] codeResourcesBytes = File.ReadAllBytes(codeResourcesPath);
 
         // FCS-003: Trust the on-disk special-slot inputs only after matching their exact sealed bytes in every architecture.
-        if (!VerifySpecialSlots(context, codeResourcesBytes, File.ReadAllBytes(Path.Combine(context.BundlePath, "Contents", "Info.plist"))))
+        if (!VerifySpecialSlots(context, codeResourcesBytes, File.ReadAllBytes(context.InfoPlistPath)))
             return false;
 
         // Deserialize the property list
@@ -266,7 +274,7 @@ public sealed class AppBundleHandler : IBundleHandler
         if (!pList.TryGetValue("files2", out object? filesObject) || filesObject is not Dictionary<string, object> files2 || !pList.TryGetValue("rules2", out object? rulesObject) || rulesObject is not Dictionary<string, object> rules2)
             return false;
 
-        string contents = Path.Combine(context.BundlePath, "Contents");
+        string contents = context.ContentsPath;
 
         foreach (SealEntry entry in EnumerateSealableEntries(context, rules2))
         {
@@ -478,8 +486,8 @@ public sealed class AppBundleHandler : IBundleHandler
     {
         Dictionary<string, object> files = new Dictionary<string, object>(StringComparer.Ordinal);
         Dictionary<string, object> files2 = new Dictionary<string, object>(StringComparer.Ordinal);
-        Dictionary<string, object> rules = BuildRules();
-        Dictionary<string, object> rules2 = BuildRules2();
+        Dictionary<string, object> rules = BuildRules(obj.IsShallow);
+        Dictionary<string, object> rules2 = BuildRules2(obj.IsShallow);
 
         foreach (SealEntry sealEntry in EnumerateSealableEntries(obj, rules2))
         {
@@ -520,7 +528,9 @@ public sealed class AppBundleHandler : IBundleHandler
                 using FileStream fs = File.OpenRead(entry);
                 files2Value.Add("hash2", SHA256.HashData(fs));
 
-                if (!EvaluateRule(rules, relative).Omit && Regex.IsMatch(relative, @"^(Resources/|version\.plist$)", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, RegexTimeout))
+                // The legacy seal covers the files its own rules include: Resources and version.plist, or everything in a shallow bundle.
+                RuleDecision legacyRule = EvaluateRule(rules, relative);
+                if (legacyRule.Matched && !legacyRule.Omit)
                 {
                     fs.Position = 0;
                     files.Add(relative, SHA1.HashData(fs));
@@ -638,50 +648,13 @@ public sealed class AppBundleHandler : IBundleHandler
         if (!isDirectory)
             return IsMachObjectFile(path) ? new NestedCode(path, path, Path.GetFileName(path), false) : null;
 
-        if (IsNestedBundle(path))
-        {
-            AppBundleContext context = AppBundleContext.Create(path);
-            return new NestedCode(path, context.BundleExecutablePath, context.Identifier, true);
-        }
+        // Like Apple's ResourceBuilder, only a directory with an extension is nested code. Apps, versioned frameworks and shallow bundles
+        // are sealed with their own CodeResources. Any other directory is traversed so this bundle's seal covers its contents.
+        if (!Path.GetFileName(path).Contains('.', StringComparison.Ordinal) || !AppBundleContext.IsBundlePath(path))
+            return null;
 
-        string[] infoCandidates =
-        [
-            Path.Combine(path, "Resources", "Info.plist"),
-            Path.Combine(path, "Versions", "Current", "Resources", "Info.plist"),
-            Path.Combine(path, "Versions", "A", "Resources", "Info.plist"),
-            Path.Combine(path, "Info.plist")
-        ];
-
-        string identifier = Path.GetFileNameWithoutExtension(path);
-        string executableName = identifier;
-
-        foreach (string infoPath in infoCandidates)
-        {
-            if (!File.Exists(infoPath))
-                continue;
-
-            Dictionary<string, object> info = PListSerializer.Deserialize(File.ReadAllBytes(infoPath));
-            if (info.TryGetValue("CFBundleIdentifier", out object? identifierValue) && identifierValue is string bundleIdentifier)
-                identifier = bundleIdentifier;
-            if (info.TryGetValue("CFBundleExecutable", out object? executableValue) && executableValue is string bundleExecutable)
-                executableName = bundleExecutable;
-            break;
-        }
-
-        string[] executableCandidates =
-        [
-            Path.Combine(path, executableName),
-            Path.Combine(path, "Versions", "Current", executableName),
-            Path.Combine(path, "Versions", "A", executableName)
-        ];
-
-        foreach (string executablePath in executableCandidates)
-        {
-            if (IsMachObjectFile(executablePath))
-                return new NestedCode(path, executablePath, identifier, false);
-        }
-
-        return null;
+        AppBundleContext context = AppBundleContext.Create(path);
+        return new NestedCode(path, context.BundleExecutablePath, context.Identifier, true);
     }
 
     private static bool IsMachObjectFile(string path)
@@ -700,7 +673,7 @@ public sealed class AppBundleHandler : IBundleHandler
 
     private static IEnumerable<SealEntry> EnumerateSealableEntries(AppBundleContext context, Dictionary<string, object> rules2)
     {
-        string contents = Path.Combine(context.BundlePath, "Contents");
+        string contents = context.ContentsPath;
         string executable = NormalizeRelativePath(Path.GetRelativePath(contents, context.BundleExecutablePath));
         Stack<string> directories = new Stack<string>();
         directories.Push(contents);
@@ -720,7 +693,7 @@ public sealed class AppBundleHandler : IBundleHandler
                 bool isReparse = (attrs & FileAttributes.ReparsePoint) != FileAttributes.None;
                 RuleDecision rule = EvaluateRule(rules2, relative);
 
-                // Framework-style directories are traversed so their resources remain covered by this bundle's seal.
+                // Bundles (including frameworks) in nested locations carry their own seal. Other directories are traversed so this bundle seals their contents.
                 NestedCode? nested = !isReparse && rule.Nested ? TryResolveNestedCode(entry, isDirectory) : null;
 
                 if (nested != null || !isDirectory || isReparse)
@@ -769,31 +742,55 @@ public sealed class AppBundleHandler : IBundleHandler
         return digest.AsSpan(0, Math.Min(20, digest.Length)).ToArray();
     }
 
-    private static Dictionary<string, object> BuildRules() => new Dictionary<string, object>(StringComparer.Ordinal)
-    {
-        { @"^Resources/", true },
-        { @"^Resources/.*\.lproj/", new Dictionary<string, object>(StringComparer.Ordinal) { { "optional", true }, { "weight", 1000.0 } } },
-        { @"^Resources/.*\.lproj/locversion\.plist$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 1100.0 } } },
-        { @"^Resources/Base\.lproj/", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 1010.0 } } },
-        { @"^version\.plist$", true }
-    };
+    // Apple's BundleDiskRep::defaultResourceRules. A shallow bundle has no separate Resources directory and no nested code locations.
+    private static Dictionary<string, object> BuildRules(bool shallow) => shallow
+        ? new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            { @"^version\.plist$", true },
+            { @"^.*", true },
+            { @"^.*\.lproj/", new Dictionary<string, object>(StringComparer.Ordinal) { { "optional", true }, { "weight", 1000.0 } } },
+            { @"^Base\.lproj/", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 1010.0 } } },
+            { @"^.*\.lproj/locversion\.plist$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 1100.0 } } }
+        }
+        : new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            { @"^Resources/", true },
+            { @"^Resources/.*\.lproj/", new Dictionary<string, object>(StringComparer.Ordinal) { { "optional", true }, { "weight", 1000.0 } } },
+            { @"^Resources/.*\.lproj/locversion\.plist$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 1100.0 } } },
+            { @"^Resources/Base\.lproj/", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 1010.0 } } },
+            { @"^version\.plist$", true }
+        };
 
-    private static Dictionary<string, object> BuildRules2() => new Dictionary<string, object>(StringComparer.Ordinal)
-    {
-        { @"^.*", true },
-        { @".*\.dSYM($|/)", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 11.0 } } },
-        { @"^(.*/)?\.DS_Store$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 2000.0 } } },
-        { @"^(Frameworks|SharedFrameworks|PlugIns|Plug-ins|XPCServices|Helpers|MacOS|Library/(Automator|Spotlight|LoginItems))/", new Dictionary<string, object>(StringComparer.Ordinal) { { "nested", true }, { "weight", 10.0 } } },
-        { @"^[^/]+$", new Dictionary<string, object>(StringComparer.Ordinal) { { "nested", true }, { "weight", 10.0 } } },
-        { @"^embedded\.provisionprofile$", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 20.0 } } },
-        { @"^Info\.plist$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 20.0 } } },
-        { @"^PkgInfo$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 20.0 } } },
-        { @"^Resources/", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 20.0 } } },
-        { @"^Resources/.*\.lproj/", new Dictionary<string, object>(StringComparer.Ordinal) { { "optional", true }, { "weight", 1000.0 } } },
-        { @"^Resources/.*\.lproj/locversion\.plist$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 1100.0 } } },
-        { @"^Resources/Base\.lproj/", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 1010.0 } } },
-        { @"^version\.plist$", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 20.0 } } }
-    };
+    private static Dictionary<string, object> BuildRules2(bool shallow) => shallow
+        ? new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            { @"^.*", true },
+            { @".*\.dSYM($|/)", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 11.0 } } },
+            { @"^(.*/)?\.DS_Store$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 2000.0 } } },
+            { @"^Info\.plist$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 20.0 } } },
+            { @"^version\.plist$", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 20.0 } } },
+            { @"^embedded\.provisionprofile$", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 20.0 } } },
+            { @"^PkgInfo$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 20.0 } } },
+            { @"^.*\.lproj/", new Dictionary<string, object>(StringComparer.Ordinal) { { "optional", true }, { "weight", 1000.0 } } },
+            { @"^Base\.lproj/", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 1010.0 } } },
+            { @"^.*\.lproj/locversion\.plist$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 1100.0 } } }
+        }
+        : new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            { @"^.*", true },
+            { @".*\.dSYM($|/)", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 11.0 } } },
+            { @"^(.*/)?\.DS_Store$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 2000.0 } } },
+            { @"^(Frameworks|SharedFrameworks|PlugIns|Plug-ins|XPCServices|Helpers|MacOS|Library/(Automator|Spotlight|LoginItems))/", new Dictionary<string, object>(StringComparer.Ordinal) { { "nested", true }, { "weight", 10.0 } } },
+            { @"^[^/]+$", new Dictionary<string, object>(StringComparer.Ordinal) { { "nested", true }, { "weight", 10.0 } } },
+            { @"^embedded\.provisionprofile$", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 20.0 } } },
+            { @"^Info\.plist$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 20.0 } } },
+            { @"^PkgInfo$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 20.0 } } },
+            { @"^Resources/", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 20.0 } } },
+            { @"^Resources/.*\.lproj/", new Dictionary<string, object>(StringComparer.Ordinal) { { "optional", true }, { "weight", 1000.0 } } },
+            { @"^Resources/.*\.lproj/locversion\.plist$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 1100.0 } } },
+            { @"^Resources/Base\.lproj/", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 1010.0 } } },
+            { @"^version\.plist$", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 20.0 } } }
+        };
 
     private static RuleDecision EvaluateRule(Dictionary<string, object> rules, string relativePath)
     {
@@ -831,8 +828,6 @@ public sealed class AppBundleHandler : IBundleHandler
     private static bool IsRegularFile(string path) => File.Exists(path) && (File.GetAttributes(path) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) == FileAttributes.None;
 
     private static bool IsNestedEntry(object value) => value is Dictionary<string, object> dict && dict.TryGetValue("cdhash", out object? cdhash) && cdhash is byte[];
-
-    private static bool IsNestedBundle(string path) => File.Exists(Path.Combine(path, "Contents", "Info.plist"));
 
     private static bool TryResolveBundleRelativePath(string root, string relativePath, [NotNullWhen(true)]out string? fullPath)
     {

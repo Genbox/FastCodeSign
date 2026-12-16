@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Security.Cryptography.X509Certificates;
 using Genbox.FastCodeSign.Models;
 using Genbox.FastCodeSign.Tests.Code;
@@ -41,6 +42,110 @@ public class AppBundleSealTests
         }
     }
 
+    [Fact]
+    public void FrameworkIsSealedAsNestedBundle()
+    {
+        string bundle = CreateBundle();
+
+        try
+        {
+            string version = Path.Combine(bundle, "Contents", "Frameworks", "Foo.framework", "Versions", "A");
+            Directory.CreateDirectory(Path.Combine(version, "Resources"));
+            File.Copy(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"), Path.Combine(version, "Foo"));
+            File.WriteAllText(Path.Combine(version, "Resources", "Info.plist"), CreateInfoPlist("Foo", "com.fastcodesign.framework-test"));
+            File.WriteAllText(Path.Combine(version, "Resources", "data.json"), "{}");
+
+            // An empty file stands in for the Versions/Current symlink, like a framework extracted on Windows
+            File.WriteAllText(Path.Combine(version, "..", "Current"), string.Empty);
+
+            SignBundle(bundle);
+
+            Assert.True(File.Exists(Path.Combine(version, "_CodeSignature", "CodeResources")));
+            Assert.True(CodeSignProvider.FromBundle(bundle).HasValidSignature());
+
+            File.WriteAllText(Path.Combine(version, "Resources", "data.json"), "[]");
+
+            Assert.False(CodeSignProvider.FromBundle(bundle).HasValidSignature());
+        }
+        finally
+        {
+            Directory.Delete(bundle, true);
+        }
+    }
+
+    [Fact]
+    public void FrameworkWithUnsealedRootIsNotSigned()
+    {
+        string bundle = CreateBundle();
+
+        try
+        {
+            string framework = Path.Combine(bundle, "Contents", "Frameworks", "Foo.framework");
+            string version = Path.Combine(framework, "Versions", "A");
+            Directory.CreateDirectory(Path.Combine(version, "Resources"));
+            File.Copy(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"), Path.Combine(version, "Foo"));
+            File.WriteAllText(Path.Combine(version, "Resources", "Info.plist"), CreateInfoPlist("Foo", "com.fastcodesign.framework-test"));
+            File.WriteAllText(Path.Combine(framework, "Versions", "Current"), string.Empty);
+            File.WriteAllText(Path.Combine(framework, "data.json"), "{}");
+
+            Assert.Throws<InvalidDataException>(() => SignBundle(bundle));
+        }
+        finally
+        {
+            Directory.Delete(bundle, true);
+        }
+    }
+
+    [Fact]
+    public void AppleSignedFrameworkResourcesAreVerified()
+    {
+        string bundle = Path.Combine(Path.GetTempPath(), $"FastCodeSign-{Guid.NewGuid():N}.app");
+
+        try
+        {
+            ZipFile.ExtractToDirectory(Path.Combine(Constants.FilesDir, "Signed/AppBundle/Discord.dat"), bundle);
+            Assert.True(CodeSignProvider.FromBundle(bundle).HasValidSignature());
+
+            File.WriteAllText(Path.Combine(bundle, "Contents", "Frameworks", "Mantle.framework", "Versions", "A", "Resources", "added.json"), "{}");
+
+            Assert.False(CodeSignProvider.FromBundle(bundle).HasValidSignature());
+        }
+        finally
+        {
+            Directory.Delete(bundle, true);
+        }
+    }
+
+    [Fact]
+    public void AppleSignedFrameworkRootIsValidated()
+    {
+        string bundle = Path.Combine(Path.GetTempPath(), $"FastCodeSign-{Guid.NewGuid():N}.app");
+
+        try
+        {
+            ZipFile.ExtractToDirectory(Path.Combine(Constants.FilesDir, "Signed/AppBundle/Discord.dat"), bundle);
+            string framework = Path.Combine(bundle, "Contents", "Frameworks", "Mantle.framework");
+
+            // The top-level entries of a framework are symlinks into Versions/Current and are not covered by its seal
+            File.Copy(Path.Combine(bundle, "Contents", "MacOS", "Discord"), Path.Combine(framework, "Mantle"), true);
+            Assert.False(CodeSignProvider.FromBundle(bundle).HasValidSignature());
+
+            File.WriteAllText(Path.Combine(framework, "Mantle"), string.Empty);
+            Assert.True(CodeSignProvider.FromBundle(bundle).HasValidSignature());
+
+            File.WriteAllText(Path.Combine(framework, "evil.dylib"), "code");
+            Assert.False(CodeSignProvider.FromBundle(bundle).HasValidSignature());
+
+            File.Delete(Path.Combine(framework, "evil.dylib"));
+            Directory.CreateDirectory(Path.Combine(framework, "extra"));
+            Assert.False(CodeSignProvider.FromBundle(bundle).HasValidSignature());
+        }
+        finally
+        {
+            Directory.Delete(bundle, true);
+        }
+    }
+
     private static string CreateBundle()
     {
         string bundle = Path.Combine(Path.GetTempPath(), $"FastCodeSign-{Guid.NewGuid():N}.app");
@@ -48,16 +153,18 @@ public class AppBundleSealTests
         Directory.CreateDirectory(Path.Combine(contents, "MacOS"));
         Directory.CreateDirectory(Path.Combine(contents, "Resources"));
         File.Copy(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"), Path.Combine(contents, "MacOS", "App"));
-        File.WriteAllText(Path.Combine(contents, "Info.plist"), """
-                                                                <?xml version="1.0" encoding="UTF-8"?>
-                                                                <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-                                                                <plist version="1.0"><dict>
-                                                                <key>CFBundleExecutable</key><string>App</string>
-                                                                <key>CFBundleIdentifier</key><string>com.fastcodesign.seal-test</string>
-                                                                </dict></plist>
-                                                                """);
+        File.WriteAllText(Path.Combine(contents, "Info.plist"), CreateInfoPlist("App", "com.fastcodesign.seal-test"));
         return bundle;
     }
+
+    private static string CreateInfoPlist(string executable, string identifier) => $"""
+                                                                                   <?xml version="1.0" encoding="UTF-8"?>
+                                                                                   <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+                                                                                   <plist version="1.0"><dict>
+                                                                                   <key>CFBundleExecutable</key><string>{executable}</string>
+                                                                                   <key>CFBundleIdentifier</key><string>{identifier}</string>
+                                                                                   </dict></plist>
+                                                                                   """;
 
     private static void SignBundle(string bundle)
     {
