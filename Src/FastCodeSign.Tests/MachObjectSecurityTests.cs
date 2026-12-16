@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Formats.Asn1;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
@@ -121,6 +122,31 @@ public class MachObjectSecurityTests
 
         Assert.Throws<InvalidDataException>(() => handler.RemoveSignature(context, data));
         Assert.Equal(original, data);
+    }
+
+    [Fact]
+    public void FatRebuildKeepsSubtypeOfUnmappedCpuType()
+    {
+        const uint ppc7400 = 10;
+
+        byte[] data = new byte[560];
+        BinaryPrimitives.WriteUInt32BigEndian(data, 0xcafebabe);
+        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(4), 2);
+        WriteFatArch(data, 8, 48);
+        WriteFatArch(data, 28, 304);
+        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(8), (uint)CpuType.PowerPC);
+        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(12), ppc7400);
+        CreateThinMachO(false, 0, 0, 256).CopyTo(data.AsSpan(48));
+        CreateThinMachO(false, 0, 0, 256).CopyTo(data.AsSpan(304));
+
+        Assert.Equal(ppc7400, Convert.ToUInt32(MachObjectHelper.GetMachObjects(data)[0].CpuSubType, CultureInfo.InvariantCulture));
+
+        MemoryAllocation allocation = new MemoryAllocation(data);
+        FatMachObjectFormatHandler handler = new FatMachObjectFormatHandler();
+        handler.RemoveSignature(handler.GetContext(data), allocation);
+
+        Assert.Equal((uint)CpuType.PowerPC, BinaryPrimitives.ReadUInt32BigEndian(allocation.GetSpan()[8..]));
+        Assert.Equal(ppc7400, BinaryPrimitives.ReadUInt32BigEndian(allocation.GetSpan()[12..]));
     }
 
     [Fact]

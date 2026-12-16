@@ -133,6 +133,6 @@ public static class MachObjectHelper
         CpuType.X86_64 => (X8664CpuSubType)cpuSubType,
         CpuType.ARM => (ArmCpuSubType)cpuSubType,
         CpuType.ARM64 or CpuType.ARM64_32 => (Arm64CpuSubType)cpuSubType,
-        _ => CpuSubType.Any
+        _ => (CpuSubType)cpuSubType // Keep the raw value so it survives rebuilding the fat header
     };
 }
