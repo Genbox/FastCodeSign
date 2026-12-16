@@ -26,8 +26,12 @@ public class TimestampTamperTests
         {
             TheoryData<string, string> data = new TheoryData<string, string>();
 
+            // A placeholder row elsewhere, since a theory without data fails rather than skips
             if (!OperatingSystem.IsWindows())
+            {
+                data.Add("none", "none");
                 return data;
+            }
 
             foreach (string input in Inputs.Value.Keys)
             {
