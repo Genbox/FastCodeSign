@@ -299,8 +299,9 @@ public sealed class AppBundleHandler : IBundleHandler
         if (!TryResolveBundleRelativePath(contentsRoot, relativePath, out string? fullPath))
             return false;
 
+        // A hash seal covers a regular file only. Apple reports a symlink in its place as an altered resource.
         if (value is byte[] hashBytes)
-            return ValidateFileHash(fullPath, hashBytes, HashAlgorithmName.SHA256);
+            return IsRegularFile(fullPath) && ValidateFileHash(fullPath, hashBytes, HashAlgorithmName.SHA256);
 
         if (value is not Dictionary<string, object> dict)
             throw new InvalidDataException($"Unsupported CodeResources entry type for '{relativePath}'.");
@@ -335,7 +336,7 @@ public sealed class AppBundleHandler : IBundleHandler
         }
 
         if (dict.TryGetValue("hash2", out object? hash2Obj) && hash2Obj is byte[] hash2)
-            return ValidateFileHash(fullPath, hash2, HashAlgorithmName.SHA256);
+            return IsRegularFile(fullPath) && ValidateFileHash(fullPath, hash2, HashAlgorithmName.SHA256);
 
         return false;
     }
@@ -826,6 +827,8 @@ public sealed class AppBundleHandler : IBundleHandler
 
         return result;
     }
+
+    private static bool IsRegularFile(string path) => File.Exists(path) && (File.GetAttributes(path) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) == FileAttributes.None;
 
     private static bool IsNestedEntry(object value) => value is Dictionary<string, object> dict && dict.TryGetValue("cdhash", out object? cdhash) && cdhash is byte[];
 
