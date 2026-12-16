@@ -10,8 +10,7 @@ internal static class MacKnownDifferences
                                                   | MacKnownDifference.LibraryEntitlements
                                                   | MacKnownDifference.FatSliceAlignment
                                                   | MacKnownDifference.EmbeddedInfoPlist
-                                                  | MacKnownDifference.SignatureSpaceEstimate
-                                                  | MacKnownDifference.TrailingData;
+                                                  | MacKnownDifference.SignatureSpaceEstimate;
 
     internal static bool IsTolerated(MacKnownDifference difference) => (Tolerated & difference) == difference;
 }

@@ -102,6 +102,10 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         if ((ulong)obj.CodeSignature.DataOffset + obj.CodeSignature.DataSize > (ulong)data.Length)
             throw new InvalidDataException("The code signature data is truncated.");
 
+        // The signature is the last thing in the file, and codesign rejects a file with data after it: that data is not covered by the signature
+        if ((ulong)obj.CodeSignature.DataOffset + obj.CodeSignature.DataSize != (ulong)data.Length)
+            throw new InvalidDataException("The Mach Object has data after the code signature.");
+
         //If there is no signature, we cannot just hash the file, since Mach Object signatures require external files such as entitlement and requirements
         //We cannot require the caller to provide this data, so we simply tell them we are unable to hash unsigned files. That's what macOS's CodeSign does also.
         if (!obj.IsSigned)

@@ -71,10 +71,6 @@ public class MachTamperTests
             _ => false
         };
 
-        // FastCodeSign accepting what codesign rejects is tolerated for a known difference
-        if (!ok && change.Known != MacKnownDifference.None && !codesign && ours && MacKnownDifferences.IsTolerated(change.Known))
-            ok = true;
-
         if (!ok)
         {
             string artifacts = Workspace.SaveArtifacts($"mac-tamper/{input}/{mutation}", "", ("signed", signed.Signed), ("tampered", tampered));

@@ -67,7 +67,7 @@ internal static class MacTampering
             s[slice.Offset + slice.Signature!.DataOffset + slice.Signature.SuperBlobLength + 3] = 0x5A;
             return s;
         }, Expectation.Agree),
-        new MachMutation("byte appended to the file", s => [.. s, 0x00], Expectation.BothReject, Known: MacKnownDifference.TrailingData)
+        new MachMutation("byte appended to the file", s => [.. s, 0x00], Expectation.BothReject)
     ];
 
     /// <summary>Thin and universal executables, one with entitlements and the hardened runtime, each signed by codesign and by FastCodeSign.</summary>

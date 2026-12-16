@@ -61,6 +61,7 @@ internal sealed class FatMachObjectFormatHandler : IFormatHandler
     {
         FatMachObjectContext fatContext = (FatMachObjectContext)context;
         fatContext.EnsureUniformSignatureState();
+        EnsureNoTrailingData(fatContext, data);
         return SliceHandler.ComputeHash(fatContext.SliceContexts[0], fatContext.Slices[0].GetSpan(data), hashAlgorithm);
     }
 
@@ -68,6 +69,7 @@ internal sealed class FatMachObjectFormatHandler : IFormatHandler
     {
         FatMachObjectContext fatContext = (FatMachObjectContext)context;
         fatContext.EnsureUniformSignatureState();
+        EnsureNoTrailingData(fatContext, data);
         return SliceHandler.ComputeHash(fatContext.SliceContexts[signatureIndex], fatContext.Slices[signatureIndex].GetSpan(data), hashAlgorithm);
     }
 
@@ -114,6 +116,13 @@ internal sealed class FatMachObjectFormatHandler : IFormatHandler
             throw new CryptographicException("The CMS does not belong to this universal Mach-O file.");
 
         CheckEmbeddedSignature(context, data, signedCms, index);
+    }
+
+    // The last slice ends the file, and codesign rejects a file with data after it: that data is not covered by any slice's signature
+    private static void EnsureNoTrailingData(FatMachObjectContext context, ReadOnlySpan<byte> data)
+    {
+        if (context.Slices.Max(static slice => slice.Offset + slice.Size) != (ulong)data.Length)
+            throw new InvalidDataException("The universal Mach-O file has data after its last slice.");
     }
 
     public bool ExtractHashFromSignedCms(SignedCms signedCms, [NotNullWhen(true)]out byte[]? digest, out HashAlgorithmName algo)

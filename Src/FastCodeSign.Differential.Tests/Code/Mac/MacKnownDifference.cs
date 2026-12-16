@@ -58,11 +58,5 @@ internal enum MacKnownDifference
     /// FastCodeSign does not count the CMS blob's index entry, so its space is 16 bytes smaller when the 8 missing bytes cross a 16-byte boundary.
     /// The space is in the hashed header (LC_CODE_SIGNATURE and __LINKEDIT), so the first code slot differs too.
     /// </summary>
-    SignatureSpaceEstimate = 256,
-
-    /// <summary>
-    /// codesign rejects a file with bytes after the end of the signature (after __LINKEDIT in a thin file, after the last slice in a universal one), even without --strict.
-    /// FastCodeSign accepts it, so unsigned data can be appended to a signed file. A FastCodeSign defect.
-    /// </summary>
-    TrailingData = 512
+    SignatureSpaceEstimate = 256
 }

@@ -253,6 +253,40 @@ public class MachObjectSecurityTests
         Assert.Throws<InvalidDataException>(() => provider.CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho_unsigned" }));
     }
 
+    [Fact]
+    public void DataAfterSignatureIsInvalid()
+    {
+        // codesign rejects a file with data after its signature, which nothing signs
+        byte[] signed = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Signed/MachO/macho_signed.dat"));
+        Assert.Equal(SignatureIntegrityStatus.Valid, CodeSignProvider.FromData(signed, new MachObjectFormatHandler()).VerifySignature().IntegrityStatus);
+
+        CodeSignProvider provider = CodeSignProvider.FromData([.. signed, 0x00], new MachObjectFormatHandler());
+
+        Assert.Equal(SignatureIntegrityStatus.Invalid, provider.VerifySignature().IntegrityStatus);
+        Assert.False(provider.HasValidSignature(provider.GetSignature()!));
+    }
+
+    [Fact]
+    public void DataAfterLastFatSliceIsInvalid()
+    {
+        byte[] slice = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Signed/MachO/macho_signed.dat"));
+        byte[] fat = new byte[4096 + slice.Length];
+        BinaryPrimitives.WriteUInt32BigEndian(fat, 0xcafebabe);
+        BinaryPrimitives.WriteUInt32BigEndian(fat.AsSpan(4), 1);
+        BinaryPrimitives.WriteUInt32BigEndian(fat.AsSpan(8), (uint)CpuType.X86_64);
+        BinaryPrimitives.WriteUInt32BigEndian(fat.AsSpan(12), 3);
+        BinaryPrimitives.WriteUInt32BigEndian(fat.AsSpan(16), 4096);
+        BinaryPrimitives.WriteUInt32BigEndian(fat.AsSpan(20), (uint)slice.Length);
+        BinaryPrimitives.WriteUInt32BigEndian(fat.AsSpan(24), 12);
+        slice.CopyTo(fat, 4096);
+        Assert.Equal(SignatureIntegrityStatus.Valid, CodeSignProvider.FromData(fat, new FatMachObjectFormatHandler()).VerifySignature().IntegrityStatus);
+
+        CodeSignProvider provider = CodeSignProvider.FromData([.. fat, 0x00], new FatMachObjectFormatHandler());
+
+        Assert.Equal(SignatureIntegrityStatus.Invalid, provider.VerifySignature().IntegrityStatus);
+        Assert.False(provider.HasValidSignature(provider.GetSignature()!));
+    }
+
     [Theory]
     [InlineData(2U, 0x11UL)] // MH_EXECUTE: CS_EXECSEG_MAIN_BINARY | CS_EXECSEG_ALLOW_UNSIGNED
     [InlineData(6U, 0UL)] // MH_DYLIB
