@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
@@ -104,11 +103,8 @@ public class CodeSignProvider
         IReadOnlyList<byte[]> signatureBytes = _handler.ExtractSignatures(context, data);
         List<SignedCms> signatures = new List<SignedCms>(signatureBytes.Count);
 
-        foreach (byte[] bytes in signatureBytes)
-        {
-            Debug.Assert(bytes.Length != 0);
-            signatures.Add(DecodeSignature(context, data, bytes));
-        }
+        for (int i = 0; i < signatureBytes.Count; i++)
+            signatures.Add(DecodeSignature(context, data, signatureBytes[i], i));
 
         return signatures;
     }
@@ -126,24 +122,19 @@ public class CodeSignProvider
 
         try
         {
-            // FCS-001: Digest equality cannot substitute for verification of every CMS signer.
-            _handler.CheckSignature(context, span, signedCms);
-
-            if (!_handler.ExtractHashFromSignedCms(signedCms, out byte[]? expectedDigest, out HashAlgorithmName hashAlgorithm))
-                return false;
-
-            int signatureIndex = 0;
+            // Only the public overload accepting a caller-supplied CMS needs to resolve its origin.
             byte[] encoded = signedCms.Encode();
             IReadOnlyList<byte[]> signatures = _handler.ExtractSignatures(context, span);
+            int signatureIndex = 0;
+            while (signatureIndex < signatures.Count && !signatures[signatureIndex].AsSpan().SequenceEqual(encoded))
+                signatureIndex++;
 
-            for (int i = 0; i < signatures.Count; i++)
-            {
-                if (signatures[i].AsSpan().SequenceEqual(encoded))
-                {
-                    signatureIndex = i;
-                    break;
-                }
-            }
+            if (signatureIndex == signatures.Count)
+                return false;
+
+            _handler.CheckEmbeddedSignature(context, span, signedCms, signatureIndex);
+            if (!_handler.ExtractHashFromSignedCms(signedCms, out byte[]? expectedDigest, out HashAlgorithmName hashAlgorithm))
+                return false;
 
             byte[] actualDigest = _handler.ComputeHash(context, span, hashAlgorithm, signatureIndex);
             return expectedDigest.SequenceEqual(actualDigest);
@@ -178,7 +169,7 @@ public class CodeSignProvider
             SignedCms[] signatures = new SignedCms[signatureBytes.Count];
             for (int i = 0; i < signatures.Length; i++)
             {
-                SignedCms signedCms = DecodeSignature(context, data, signatureBytes[i]);
+                SignedCms signedCms = DecodeSignature(context, data, signatureBytes[i], i);
                 signatures[i] = signedCms;
                 if (!_handler.ExtractHashFromSignedCms(signedCms, out byte[]? expectedDigest, out HashAlgorithmName hashAlgorithm) || !expectedDigest.SequenceEqual(_handler.ComputeHash(context, data, hashAlgorithm, i)))
                     return new CodeSignVerificationResult(SignatureIntegrityStatus.Invalid, CertificateTrustStatus.NotChecked, [], "The signed digest does not match the file content.");
@@ -289,7 +280,7 @@ public class CodeSignProvider
         WriteSignature(signature);
     }
 
-    private SignedCms DecodeSignature(IContext context, ReadOnlySpan<byte> data, ReadOnlySpan<byte> signatureBytes)
+    private SignedCms DecodeSignature(IContext context, ReadOnlySpan<byte> data, ReadOnlySpan<byte> signatureBytes, int index)
     {
         if (AsnDecoder.TryReadEncodedValue(signatureBytes, AsnEncodingRules.BER, out Asn1Tag tag, out _, out _, out int bytesConsumed))
         {
@@ -301,7 +292,7 @@ public class CodeSignProvider
 
         SignedCms signedCms = new SignedCms();
         signedCms.Decode(signatureBytes);
-        _handler.CheckSignature(context, data, signedCms);
+        _handler.CheckEmbeddedSignature(context, data, signedCms, index);
         return signedCms;
     }
 

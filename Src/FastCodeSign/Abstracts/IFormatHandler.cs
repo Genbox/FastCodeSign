@@ -71,6 +71,10 @@ public interface IFormatHandler
         signedCms.CheckSignature(true);
     }
 
+    // The provider already knows the source slice when decoding an embedded signature.
+    internal void CheckEmbeddedSignature(IContext context, ReadOnlySpan<byte> data, SignedCms signedCms, int index)
+        => CheckSignature(context, data, signedCms);
+
     /// <summary>Extracts the hash from a signed CMS structure. File formats usually save it in an attribute or as part of the ContentInfo.</summary>
     /// <param name="signedCms">The CMS structure</param>
     /// <param name="digest">The digest</param>

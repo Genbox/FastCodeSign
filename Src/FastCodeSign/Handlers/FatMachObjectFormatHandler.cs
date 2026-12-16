@@ -99,6 +99,13 @@ internal sealed class FatMachObjectFormatHandler : IFormatHandler
         MachObjectSignatureHelper.WriteSignatures(allocation, fatContext.Slices, info.Signatures);
     }
 
+    void IFormatHandler.CheckEmbeddedSignature(IContext context, ReadOnlySpan<byte> data, SignedCms signedCms, int index)
+    {
+        FatMachObjectContext fat = (FatMachObjectContext)context;
+        fat.EnsureUniformSignatureState();
+        SliceHandler.CheckSignature(fat.SliceContexts[index], fat.Slices[index].GetSpan(data), signedCms);
+    }
+
     public void CheckSignature(IContext context, ReadOnlySpan<byte> data, SignedCms signedCms)
     {
         FatMachObjectContext fatContext = (FatMachObjectContext)context;
