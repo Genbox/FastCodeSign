@@ -63,7 +63,15 @@ internal static class MachCmsSigner
         SignedCms signed = new SignedCms(contentInfo, true);
         signed.ComputeSignature(signer, signOptions.Silent);
 
-        return signed;
+        // Note: the encoded CMS is patched after signing, to match codesign. codesign names an RSA signature sha256WithRSAEncryption (with NULL parameters),
+        // but SignedCms always writes rsaEncryption without parameters. Setting CmsSigner.SignaturePadding to Pkcs1 does not change that (tried on .NET 10).
+        // The patch is safe: a SignerInfo's signatureAlgorithm is not covered by its signature, and a PKCS #1 v1.5 signature has the same bytes under either
+        // name, so only the label changes. codesign and SignedCms verify both forms. ECDSA signatures are left as they are: SignedCms already writes
+        // ecdsa-with-SHA256 like codesign. Drop the patch if SignedCms ever writes the hash-specific RSA identifier itself.
+        // SignedCms keeps the decoded encoding when it encodes again, so the patched bytes are what gets embedded.
+        SignedCms encoded = new SignedCms(contentInfo, true);
+        encoded.Decode(ReencodeRsaSignatureAlgorithms(signed.Encode()));
+        return encoded;
 
         static CryptographicAttributeObject MakeAttribute(string oid, byte[] derValue) => new CryptographicAttributeObject(new Oid(oid), new AsnEncodedDataCollection { new AsnEncodedData(oid, derValue) });
 
@@ -85,6 +93,98 @@ internal static class MachCmsSigner
             AsnWriter w = new AsnWriter(AsnEncodingRules.DER);
             w.WriteOctetString(value);
             return w.Encode();
+        }
+    }
+
+    /// <summary>
+    /// Copies ContentInfo { signedData, [0] SignedData } with each rsaEncryption signature algorithm written as the PKCS #1 v1.5 algorithm of the signer's digest,
+    /// with NULL parameters (RFC 4055 section 5), as codesign writes. SignedCms writes rsaEncryption without parameters, even when the padding is given.
+    /// </summary>
+    private static byte[] ReencodeRsaSignatureAlgorithms(byte[] cms)
+    {
+        AsnReader root = new AsnReader(cms, AsnEncodingRules.DER);
+        AsnReader contentInfo = root.ReadSequence();
+        root.ThrowIfNotEmpty();
+
+        AsnWriter writer = new AsnWriter(AsnEncodingRules.DER);
+
+        using (writer.PushSequence())
+        {
+            writer.WriteObjectIdentifier(contentInfo.ReadObjectIdentifier());
+
+            AsnReader explicitSignedData = contentInfo.ReadSequence(new Asn1Tag(TagClass.ContextSpecific, 0, true));
+            AsnReader signedData = explicitSignedData.ReadSequence();
+
+            using (writer.PushSequence(new Asn1Tag(TagClass.ContextSpecific, 0, true)))
+            using (writer.PushSequence())
+            {
+                // version, digestAlgorithms, encapContentInfo and the optional certificates [0] and crls [1]
+                while (!signedData.PeekTag().HasSameClassAndValue(Asn1Tag.SetOf) || !IsLastElement(signedData))
+                    writer.WriteEncodedValue(signedData.ReadEncodedValue().Span);
+
+                AsnReader signerInfos = signedData.ReadSetOf();
+
+                using (writer.PushSetOf())
+                {
+                    while (signerInfos.HasData)
+                        WriteSignerInfo(writer, signerInfos.ReadSequence());
+                }
+
+                signedData.ThrowIfNotEmpty();
+            }
+        }
+
+        return writer.Encode();
+
+        // digestAlgorithms is a SET OF too, so the signerInfos are the SET OF that ends the SignedData
+        static bool IsLastElement(AsnReader reader)
+        {
+            AsnReader copy = reader.Clone();
+            copy.ReadEncodedValue();
+            return !copy.HasData;
+        }
+    }
+
+    // SignerInfo ::= SEQUENCE { version, sid, digestAlgorithm, signedAttrs [0] IMPLICIT OPTIONAL, signatureAlgorithm, signature, unsignedAttrs [1] IMPLICIT OPTIONAL }
+    private static void WriteSignerInfo(AsnWriter writer, AsnReader signerInfo)
+    {
+        using (writer.PushSequence())
+        {
+            writer.WriteEncodedValue(signerInfo.ReadEncodedValue().Span); // version
+            writer.WriteEncodedValue(signerInfo.ReadEncodedValue().Span); // sid
+
+            ReadOnlyMemory<byte> digestAlgorithm = signerInfo.ReadEncodedValue();
+            writer.WriteEncodedValue(digestAlgorithm.Span);
+            string digestOid = new AsnReader(digestAlgorithm, AsnEncodingRules.DER).ReadSequence().ReadObjectIdentifier();
+
+            if (signerInfo.PeekTag().HasSameClassAndValue(new Asn1Tag(TagClass.ContextSpecific, 0)))
+                writer.WriteEncodedValue(signerInfo.ReadEncodedValue().Span);
+
+            ReadOnlyMemory<byte> signatureAlgorithm = signerInfo.ReadEncodedValue();
+            string signatureOid = new AsnReader(signatureAlgorithm, AsnEncodingRules.DER).ReadSequence().ReadObjectIdentifier();
+            string? pkcs1Oid = digestOid switch
+            {
+                OidConstants.SHA1 => "1.2.840.113549.1.1.5", // sha1WithRSAEncryption
+                OidConstants.SHA256 => "1.2.840.113549.1.1.11", // sha256WithRSAEncryption
+                OidConstants.SHA384 => "1.2.840.113549.1.1.12", // sha384WithRSAEncryption
+                OidConstants.SHA512 => "1.2.840.113549.1.1.13", // sha512WithRSAEncryption
+                _ => null
+            };
+
+            if (signatureOid == OidConstants.RsaEncryption && pkcs1Oid != null)
+            {
+                using (writer.PushSequence())
+                {
+                    writer.WriteObjectIdentifier(pkcs1Oid);
+                    writer.WriteNull();
+                }
+            }
+            else
+                writer.WriteEncodedValue(signatureAlgorithm.Span);
+
+            // signature and unsignedAttrs
+            while (signerInfo.HasData)
+                writer.WriteEncodedValue(signerInfo.ReadEncodedValue().Span);
         }
     }
 

@@ -253,8 +253,8 @@
         FriendlyName: sha256
       },
       SignatureAlgorithm: {
-        Value: 1.2.840.113549.1.1.1,
-        FriendlyName: RSA
+        Value: 1.2.840.113549.1.1.11,
+        FriendlyName: sha256RSA
       }
     }
   ]

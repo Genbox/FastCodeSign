@@ -10,12 +10,6 @@ internal enum MacKnownDifference
     None = 0,
 
     /// <summary>
-    /// The CMS signatureAlgorithm: FastCodeSign writes rsaEncryption without parameters, codesign writes sha256WithRSAEncryption with NULL parameters.
-    /// RFC 3370 section 3.2 requires NULL parameters with rsaEncryption, so the missing NULL is a FastCodeSign defect; the choice of OID is not.
-    /// </summary>
-    RsaSignatureAlgorithm = 1,
-
-    /// <summary>
     /// FastCodeSign omits the parameters of digest AlgorithmIdentifiers in the CMS, codesign writes NULL. RFC 3370 section 2.1 and RFC 5754 section 2 prefer absent parameters
     /// and require verifiers to accept both, so this is not a FastCodeSign defect.
     /// </summary>

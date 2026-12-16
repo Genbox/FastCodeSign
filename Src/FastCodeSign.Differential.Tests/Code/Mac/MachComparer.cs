@@ -19,7 +19,6 @@ internal static class MachComparer
     private const string ContentTypeOid = "1.2.840.113549.1.9.3";
     private const string CdHashesPlistOid = "1.2.840.113635.100.9.1";
     private const string CdHashesOid = "1.2.840.113635.100.9.2";
-    private const string RsaEncryptionOid = "1.2.840.113549.1.1.1";
     private const uint EntitlementsSlot = 5;
     private const uint EntitlementsDerSlot = 7;
     private const uint RuntimeFlag = 0x10000;
@@ -230,7 +229,7 @@ internal static class MachComparer
         if (cCms == null || oCms == null)
             diffs.Add($"{name} CMS: codesign {(cCms == null ? "none" : "present")}, FastCodeSign {(oCms == null ? "none" : "present")}");
         else
-            CompareCms(diffs, $"{name} CMS", tc, Unwrap(cCms.Data), Unwrap(oCms.Data), cs.Blobs, os.Blobs, directoriesEqual, ref observed);
+            CompareCms(diffs, $"{name} CMS", Unwrap(cCms.Data), Unwrap(oCms.Data), cs.Blobs, os.Blobs, directoriesEqual, ref observed);
     }
 
     /// <summary>Checks the space each signer reserved for the SuperBlob against codesign's rule, and FastCodeSign's known variant of it.</summary>
@@ -454,7 +453,7 @@ internal static class MachComparer
         return hash.Length >= cd.HashSize && codesign.AsSpan().SequenceEqual(hash.AsSpan(0, cd.HashSize));
     }
 
-    private static void CompareCms(List<string> diffs, string name, MachCase tc, byte[] c, byte[] o, MachLayout.Blob[] cBlobs, MachLayout.Blob[] oBlobs, bool directoriesEqual, ref MacKnownDifference observed)
+    private static void CompareCms(List<string> diffs, string name, byte[] c, byte[] o, MachLayout.Blob[] cBlobs, MachLayout.Blob[] oBlobs, bool directoriesEqual, ref MacKnownDifference observed)
     {
         CmsComparer.SignedData cd;
         CmsComparer.SignedData od;
@@ -501,7 +500,8 @@ internal static class MachComparer
 
         CheckBytes(diffs, $"{name} signer identifier", cs.SignerIdentifier, os.SignerIdentifier);
         CompareDigest(diffs, $"{name} signer digest algorithm", cs.DigestAlgorithm, os.DigestAlgorithm, ref observed);
-        CompareSignatureAlgorithm(diffs, name, tc, cs, os, ref observed);
+        if (Describe(cs.SignatureAlgorithm) != Describe(os.SignatureAlgorithm))
+            diffs.Add($"{name} signature algorithm: codesign {Describe(cs.SignatureAlgorithm)}, FastCodeSign {Describe(os.SignatureAlgorithm)}");
 
         // DER orders the attributes by their encoding, which depends on the digest length, so the order is compared through the digest
         string cAttrs = string.Join(", ", cs.SignedAttributes.Select(x => x.Oid).Order(StringComparer.Ordinal));
@@ -536,30 +536,6 @@ internal static class MachComparer
         bool parametersEqual = c.Parameters.AsSpan().SequenceEqual(o.Parameters) && (c.Parameters == null) == (o.Parameters == null);
         if ((!parametersEqual && !parametersKnown) || c.Oid != o.Oid)
             diffs.Add($"{name}: codesign {Describe(c)}, FastCodeSign {Describe(o)}");
-    }
-
-    private static void CompareSignatureAlgorithm(List<string> diffs, string name, MachCase tc, CmsComparer.SignerInfoData cs, CmsComparer.SignerInfoData os, ref MacKnownDifference observed)
-    {
-        CmsComparer.AlgorithmId c = cs.SignatureAlgorithm;
-        CmsComparer.AlgorithmId o = os.SignatureAlgorithm;
-
-        if (Describe(c) == Describe(o))
-            return;
-
-        bool rsa = SigningKeys.IsDeterministic(tc.Key);
-        bool known;
-
-        if (rsa)
-        {
-            // codesign: sha256WithRSAEncryption with NULL; FastCodeSign: rsaEncryption without parameters
-            known = c.Oid == "1.2.840.113549.1.1.11" && c.Parameters.AsSpan().SequenceEqual(DerNull) && o.Oid == RsaEncryptionOid && o.Parameters == null
-                    && Tolerate(MacKnownDifference.RsaSignatureAlgorithm, ref observed);
-        }
-        else
-            known = false; // Both write ecdsa-with-SHA256 without parameters
-
-        if (!known)
-            diffs.Add($"{name} signature algorithm: codesign {Describe(c)}, FastCodeSign {Describe(o)}");
     }
 
     /// <summary>The CMS signs the first CodeDirectory as detached content: the messageDigest must be its digest, and the signature must verify.</summary>

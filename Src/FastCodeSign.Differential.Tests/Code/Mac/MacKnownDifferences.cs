@@ -2,8 +2,7 @@ namespace Genbox.FastCodeSign.Differential.Tests.Code.Mac;
 
 internal static class MacKnownDifferences
 {
-    internal const MacKnownDifference Tolerated = MacKnownDifference.RsaSignatureAlgorithm
-                                                  | MacKnownDifference.AbsentDigestParameters
+    internal const MacKnownDifference Tolerated = MacKnownDifference.AbsentDigestParameters
                                                   | MacKnownDifference.RuntimeVersion
                                                   | MacKnownDifference.EntitlementsXmlFormat
                                                   | MacKnownDifference.LibraryEntitlements
