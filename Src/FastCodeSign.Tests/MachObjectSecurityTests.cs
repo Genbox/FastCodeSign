@@ -11,6 +11,7 @@ using Genbox.FastCodeSign.Handlers;
 using Genbox.FastCodeSign.Helpers;
 using Genbox.FastCodeSign.Internal.MachObject;
 using Genbox.FastCodeSign.MachObjects;
+using Genbox.FastCodeSign.MachObjects.Enums;
 using Genbox.FastCodeSign.Models;
 using Genbox.FastCodeSign.Tests.Code;
 
@@ -74,6 +75,41 @@ public class MachObjectSecurityTests
 
     [Fact]
     public void CdHashRejectsWrongLength() => Assert.Throws<ArgumentException>(() => Expr.CdHash(new byte[32]));
+
+    [Fact]
+    public void TimestampMatchUsesRawInt64()
+    {
+        // certificate leaf[timestamp.1.2.840.113635.100.6.1.33] < timestamp "20190408000000Z"
+        Expr expression = Expr.And(Expr.CertFieldDate(0, "1.2.840.113635.100.6.1.33", MatchOperation.Before, new DateTime(2019, 4, 8, 0, 0, 0, DateTimeKind.Utc)), Expr.Ident("a"));
+        byte[] buffer = new byte[expression.Size];
+
+        expression.Write(buffer);
+
+        // opAnd, (opCertFieldDate, slot, OID length), OID padded to 12, (matchBefore, int64 seconds since 2001-01-01), then the identifier expression
+        Assert.Equal(4 + 12 + 12 + 12 + 12, buffer.Length);
+        Assert.Equal((uint)ExprOp.CertFieldDate, BinaryPrimitives.ReadUInt32BigEndian(buffer.AsSpan(4)));
+        Assert.Equal((uint)MatchOperation.Before, BinaryPrimitives.ReadUInt32BigEndian(buffer.AsSpan(28)));
+        Assert.Equal(576374400L, BinaryPrimitives.ReadInt64BigEndian(buffer.AsSpan(32)));
+
+        Expr decoded = Expr.Decode(buffer, out int bytesConsumed);
+        Assert.Equal(buffer.Length, bytesConsumed);
+        Assert.Equal("certificate leaf[timestamp.1.2.840.113635.100.6.1.33] < timestamp \"20190408000000Z\" and identifier \"a\"", decoded.ToString());
+    }
+
+    [Fact]
+    public void TimestampMatchTreatsUnspecifiedKindAsUtc()
+    {
+        Expr expression = Expr.CertFieldDate(0, "1.2.840.113635.100.6.1.33", MatchOperation.Before, new DateTime(2019, 4, 8, 0, 0, 0, DateTimeKind.Unspecified));
+        byte[] buffer = new byte[expression.Size];
+
+        expression.Write(buffer);
+
+        Assert.Equal(576374400L, BinaryPrimitives.ReadInt64BigEndian(buffer.AsSpan(28)));
+        Assert.Equal("certificate leaf[timestamp.1.2.840.113635.100.6.1.33] < timestamp \"20190408000000Z\"", expression.ToString());
+    }
+
+    [Fact]
+    public void TimestampMatchRejectsStringValue() => Assert.Throws<ArgumentException>(() => Expr.CertGeneric(0, "1.2.840.113635.100.6.1.33", MatchOperation.Before, "20190408000000Z"));
 
     [Fact]
     public void RemovalRejectsNonTailSignatureWithoutMutatingData()

@@ -66,6 +66,30 @@ public abstract class Expr
     public static Expr CertField(int certificateIndex, string certificateField, MatchOperation matchOperation, string? matchValue = null) => new CertExpr(ExprOp.CertField, certificateIndex, Encoding.ASCII.GetBytes(certificateField), matchOperation, matchValue != null ? Encoding.ASCII.GetBytes(matchValue) : null);
     public static Expr TrustedCert(int certificateIndex) => new TrustedCertExpr(certificateIndex);
     public static Expr CertGeneric(int certificateIndex, string certificateFieldOid, MatchOperation matchOperation, string? matchValue = null) => new CertExpr(ExprOp.CertGeneric, certificateIndex, GetOidBytes(certificateFieldOid).ToArray(), matchOperation, matchValue != null ? Encoding.ASCII.GetBytes(matchValue) : null);
+    public static Expr CertFieldDate(int certificateIndex, string certificateFieldOid, MatchOperation matchOperation, DateTime? timestamp = null)
+    {
+        if (matchOperation is MatchOperation.Exists or MatchOperation.Absent)
+        {
+            if (timestamp != null)
+                throw new ArgumentException("A timestamp cannot be used with the " + matchOperation + " match operation.", nameof(timestamp));
+
+            return new CertExpr(ExprOp.CertFieldDate, certificateIndex, GetOidBytes(certificateFieldOid).ToArray(), matchOperation, null);
+        }
+
+        if (!IsTimestampMatch(matchOperation))
+            throw new ArgumentException("The match operation must be a timestamp comparison, Exists or Absent.", nameof(matchOperation));
+
+        if (timestamp == null)
+            throw new ArgumentNullException(nameof(timestamp));
+
+        // Timestamps are stored as an int64 of whole seconds since the CFAbsoluteTime epoch (2001-01-01 00:00:00 UTC).
+        // Requirement timestamps are absolute UTC times, so a DateTime without a kind is taken as UTC rather than local time.
+        DateTime utc = timestamp.Value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(timestamp.Value, DateTimeKind.Utc) : timestamp.Value.ToUniversalTime();
+        byte[] value = new byte[8];
+        WriteInt64BigEndian(value, (long)(utc - Epoc).TotalSeconds);
+        return new CertExpr(ExprOp.CertFieldDate, certificateIndex, GetOidBytes(certificateFieldOid).ToArray(), matchOperation, value);
+    }
+
     public static Expr EntitlementField(string field, MatchOperation matchOperation, string? matchValue = null) => new FieldMatchExpr(ExprOp.EntitlementField, field, matchOperation, matchValue != null ? Encoding.ASCII.GetBytes(matchValue) : null);
     public static Expr NamedAnchor(string anchorName) => new NamedExpr(ExprOp.NamedAnchor, Encoding.ASCII.GetBytes(anchorName));
     public static Expr NamedCode(string code) => new NamedExpr(ExprOp.NamedCode, Encoding.ASCII.GetBytes(code));
@@ -197,9 +221,20 @@ public abstract class Expr
             return;
         }
 
+        // Timestamp comparisons store a raw int64 instead of length-prefixed data (Reader::getAbsoluteTime)
+        if (IsTimestampMatch(operation))
+        {
+            EnsureLength(buffer, 12);
+            value = buffer.Slice(4, 8).ToArray();
+            bytesConsumed = 12;
+            return;
+        }
+
         value = ReadData(buffer[4..], out int valueSize);
         bytesConsumed = 4 + valueSize;
     }
+
+    private static bool IsTimestampMatch(MatchOperation operation) => operation is MatchOperation.On or MatchOperation.Before or MatchOperation.After or MatchOperation.OnOrBefore or MatchOperation.OnOrAfter;
 
     private static void EnsureLength(ReadOnlySpan<byte> buffer, int requiredLength)
     {
@@ -385,20 +420,48 @@ public abstract class Expr
         public override string ToString() => $"certificate {CertificateSlotToString(certificateIndex)} = H\"{Convert.ToHexStringLower(anchorHash)}\"";
     }
 
-    private abstract class MatchExpr(MatchOperation matchOperation, byte[]? matchValue) : Expr
+    private abstract class MatchExpr : Expr
     {
-        public override int Size => 4 + (matchValue == null ? 0 : 4 + Align(matchValue.Length, 4));
+        private readonly MatchOperation _matchOperation;
+        private readonly byte[]? _matchValue;
+
+        protected MatchExpr(MatchOperation matchOperation, byte[]? matchValue)
+        {
+            if (IsTimestampMatch(matchOperation) && matchValue?.Length != 8)
+                throw new ArgumentException("Timestamp match operations require an 8-byte timestamp value. Use Expr.CertFieldDate to create them.", nameof(matchValue));
+
+            _matchOperation = matchOperation;
+            _matchValue = matchValue;
+        }
+
+        public override int Size
+        {
+            get
+            {
+                if (_matchValue == null)
+                    return 4;
+
+                // Timestamps are a raw int64, everything else is length-prefixed data
+                return IsTimestampMatch(_matchOperation) ? 12 : 8 + Align(_matchValue.Length, 4);
+            }
+        }
 
         public override void Write(Span<byte> buffer)
         {
-            WriteUInt32BigEndian(buffer, (uint)matchOperation);
+            WriteUInt32BigEndian(buffer, (uint)_matchOperation);
 
-            if (matchValue == null)
+            if (_matchValue == null)
                 return;
 
-            WriteInt32BigEndian(buffer[4..], matchValue.Length);
-            matchValue.CopyTo(buffer.Slice(8, matchValue.Length));
-            buffer.Slice(8 + matchValue.Length, Align(matchValue.Length, 4) - matchValue.Length).Clear();
+            if (IsTimestampMatch(_matchOperation))
+            {
+                _matchValue.CopyTo(buffer.Slice(4, 8));
+                return;
+            }
+
+            WriteInt32BigEndian(buffer[4..], _matchValue.Length);
+            _matchValue.CopyTo(buffer.Slice(8, _matchValue.Length));
+            buffer.Slice(8 + _matchValue.Length, Align(_matchValue.Length, 4) - _matchValue.Length).Clear();
         }
 
         private static string GetTimestampString(byte[] dateTime)
@@ -407,23 +470,23 @@ public abstract class Expr
             return Epoc.AddSeconds(tsSeconds).ToString("yyyyMMddHHmmssZ", DateTimeFormatInfo.InvariantInfo);
         }
 
-        public override string ToString() => matchOperation switch
+        public override string ToString() => _matchOperation switch
         {
             MatchOperation.Exists => "/* exists */",
             MatchOperation.Absent => "absent",
-            MatchOperation.Equal => $"= {ValueToString(matchValue!)}",
-            MatchOperation.Contains => $"~ {ValueToString(matchValue!)}",
-            MatchOperation.BeginsWith => $"= {ValueToString(matchValue!)}*",
-            MatchOperation.EndsWith => $"= *{ValueToString(matchValue!)}",
-            MatchOperation.LessThan => $"< {ValueToString(matchValue!)}",
-            MatchOperation.GreaterEqual => $">= {ValueToString(matchValue!)}",
-            MatchOperation.LessEqual => $"<= {ValueToString(matchValue!)}",
-            MatchOperation.GreaterThan => $"> {ValueToString(matchValue!)}",
-            MatchOperation.On => $"= timestamp \"{GetTimestampString(matchValue!)}\"",
-            MatchOperation.Before => $"< timestamp \"{GetTimestampString(matchValue!)}\"",
-            MatchOperation.After => $"> timestamp \"{GetTimestampString(matchValue!)}\"",
-            MatchOperation.OnOrBefore => $"<= timestamp \"{GetTimestampString(matchValue!)}\"",
-            MatchOperation.OnOrAfter => $">= timestamp \"{GetTimestampString(matchValue!)}\"",
+            MatchOperation.Equal => $"= {ValueToString(_matchValue!)}",
+            MatchOperation.Contains => $"~ {ValueToString(_matchValue!)}",
+            MatchOperation.BeginsWith => $"= {ValueToString(_matchValue!)}*",
+            MatchOperation.EndsWith => $"= *{ValueToString(_matchValue!)}",
+            MatchOperation.LessThan => $"< {ValueToString(_matchValue!)}",
+            MatchOperation.GreaterEqual => $">= {ValueToString(_matchValue!)}",
+            MatchOperation.LessEqual => $"<= {ValueToString(_matchValue!)}",
+            MatchOperation.GreaterThan => $"> {ValueToString(_matchValue!)}",
+            MatchOperation.On => $"= timestamp \"{GetTimestampString(_matchValue!)}\"",
+            MatchOperation.Before => $"< timestamp \"{GetTimestampString(_matchValue!)}\"",
+            MatchOperation.After => $"> timestamp \"{GetTimestampString(_matchValue!)}\"",
+            MatchOperation.OnOrBefore => $"<= timestamp \"{GetTimestampString(_matchValue!)}\"",
+            MatchOperation.OnOrAfter => $">= timestamp \"{GetTimestampString(_matchValue!)}\"",
             _ => "unknown"
         };
     }
