@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using Genbox.FastCodeSign.Abstracts;
 using Genbox.FastCodeSign.Enums;
 
@@ -44,11 +43,7 @@ public sealed class BundleTestCase : XUnitTest, IDisposable
 
     public string UnpackBundle()
     {
-        string fullPath = Path.Combine(Constants.FilesDir, _bundlePathZip);
-
-        // Extract the zip file
-        using FileStream fs = File.OpenRead(fullPath);
-        ZipFile.ExtractToDirectory(fs, _bundlePath, true);
+        BundleExtractor.Extract(Path.Combine(Constants.FilesDir, _bundlePathZip), _bundlePath);
 
         return _bundlePath;
     }

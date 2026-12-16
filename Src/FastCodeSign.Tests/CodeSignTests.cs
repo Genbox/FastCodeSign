@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.IO.Compression;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
 using Genbox.FastCodeSign.Allocations;
@@ -116,7 +115,7 @@ public class CodeSignTests
 
         try
         {
-            ZipFile.ExtractToDirectory(Path.Combine(Constants.FilesDir, "Unsigned/AppBundle/MyApp.dat"), bundlePath);
+            BundleExtractor.Extract(Path.Combine(Constants.FilesDir, "Unsigned/AppBundle/MyApp.dat"), bundlePath);
 
             CodeSignBundleProvider provider = CodeSignProvider.FromBundle(bundlePath);
             Assert.False(provider.HasValidSignature());
