@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using Genbox.FastCodeSign.Extensions;
 using Genbox.FastCodeSign.Handlers;
 using Genbox.FastCodeSign.Models;
 using Genbox.FastCodeSign.Tests.Code;
@@ -14,6 +15,26 @@ namespace Genbox.FastCodeSign.Tests;
 public class TimestampTransportTests
 {
     private const string NestedSignatureOid = "1.3.6.1.4.1.311.2.4.1";
+
+    [Fact]
+    public async Task CounterSignAsyncTest()
+    {
+        using X509Certificate2 tsa = CreateTimestampCertificate();
+        using HttpClient client = new HttpClient(new TimestampAuthorityHandler(tsa));
+        byte[] data = await File.ReadAllBytesAsync(Path.Combine(Constants.FilesDir, "Signed/PowerShell/ps1_signed.dat"), TestContext.Current.CancellationToken);
+        CodeSignProvider provider = CodeSignProvider.FromData(data, new PowerShellScriptFormatHandler(Encoding.UTF8));
+        SignedCms? cms = provider.GetSignature();
+        Assert.NotNull(cms);
+
+        Assert.Empty(cms.SignerInfos[0].UnsignedAttributes);
+        await cms.SignerInfos[0].CounterSignAsync(new Uri("https://timestamp.example.test"), HashAlgorithmName.SHA256, client, TestContext.Current.CancellationToken);
+        Assert.Single(cms.SignerInfos[0].UnsignedAttributes);
+
+        CounterSignature counterSig = Assert.Single(cms.SignerInfos[0].GetCounterSignatures());
+        Assert.NotEqual(counterSig.TimeStamp, default);
+        Assert.NotNull(counterSig.Certificate);
+        Assert.NotEqual(counterSig.HashAlgorithm, default);
+    }
 
     [Fact]
     public async Task ApplyTimestampAsync_RejectsUnexpectedResponseContentType()
