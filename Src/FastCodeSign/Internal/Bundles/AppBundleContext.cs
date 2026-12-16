@@ -61,7 +61,7 @@ public class AppBundleContext : IContext
 
         using (FileAllocation file = new FileAllocation(bundleExecutablePath))
         {
-            Span<byte> span = file.GetSpan();
+            ReadOnlySpan<byte> span = file.GetReadOnlySpan();
             Models.MachObject[] objs = MachObjectHelper.GetMachObjects(span);
 
             if (objs.Length == 0)

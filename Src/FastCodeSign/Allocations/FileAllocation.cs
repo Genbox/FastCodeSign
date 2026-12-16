@@ -34,12 +34,17 @@ public sealed class FileAllocation : IAllocation, IDisposable
 
     public string FilePath { get; }
 
+    public unsafe ReadOnlySpan<byte> GetReadOnlySpan() => new ReadOnlySpan<byte>(_ptr, checked((int)(_view?.Capacity ?? 0)));
+
     public unsafe Span<byte> GetSpan()
     {
+        if (!_canWrite)
+            throw new UnauthorizedAccessException("The file was opened read-only.");
+
         if (_view == null)
             return Span<byte>.Empty;
 
-        int length = (int)_view.Capacity;
+        int length = checked((int)_view.Capacity);
         return new Span<byte>(_ptr, length);
     }
 

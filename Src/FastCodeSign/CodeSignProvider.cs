@@ -41,7 +41,7 @@ public class CodeSignProvider
 
         try
         {
-            ReadOnlySpan<byte> span = allocation.GetSpan();
+            ReadOnlySpan<byte> span = allocation.GetReadOnlySpan();
 
             if (handler == null)
                 handler = GetFormatHandler(span, ext, skipExtCheck);
@@ -77,7 +77,7 @@ public class CodeSignProvider
     {
         ArgumentNullException.ThrowIfNull(allocation);
 
-        ReadOnlySpan<byte> span = allocation.GetSpan();
+        ReadOnlySpan<byte> span = allocation.GetReadOnlySpan();
         string? ext = fileName == null ? null : PathHelper.GetExt(fileName);
 
         if (handler == null)
@@ -90,7 +90,7 @@ public class CodeSignProvider
 
     public bool HasSignature()
     {
-        ReadOnlySpan<byte> data = Allocation.GetSpan();
+        ReadOnlySpan<byte> data = Allocation.GetReadOnlySpan();
         IContext context = _handler.GetContext(data);
         return context.IsSigned;
     }
@@ -100,7 +100,7 @@ public class CodeSignProvider
     /// <summary>Gets every embedded CMS signature. Universal Mach-O files return one CMS for each architecture.</summary>
     public IReadOnlyList<SignedCms> GetSignatures()
     {
-        ReadOnlySpan<byte> data = Allocation.GetSpan();
+        ReadOnlySpan<byte> data = Allocation.GetReadOnlySpan();
         IContext context = _handler.GetContext(data);
 
         if (!context.IsSigned)
@@ -122,7 +122,7 @@ public class CodeSignProvider
     {
         ArgumentNullException.ThrowIfNull(signedCms);
 
-        Span<byte> span = Allocation.GetSpan();
+        ReadOnlySpan<byte> span = Allocation.GetReadOnlySpan();
 
         IContext context = _handler.GetContext(span);
 
@@ -167,7 +167,7 @@ public class CodeSignProvider
     {
         options ??= new CodeSignVerificationOptions();
 
-        ReadOnlySpan<byte> data = Allocation.GetSpan();
+        ReadOnlySpan<byte> data = Allocation.GetReadOnlySpan();
         IContext context = _handler.GetContext(data);
         if (!context.IsSigned)
             return new CodeSignVerificationResult(SignatureIntegrityStatus.NotSigned, CertificateTrustStatus.NotChecked, [], "The file is not signed.");
@@ -213,7 +213,7 @@ public class CodeSignProvider
 
     public byte[] ComputeHash(HashAlgorithmName? hashAlgorithm = null)
     {
-        Span<byte> data = Allocation.GetSpan();
+        ReadOnlySpan<byte> data = Allocation.GetReadOnlySpan();
         IContext context = _handler.GetContext(data);
         return _handler.ComputeHash(context, data, hashAlgorithm ?? HashAlgorithmName.SHA256);
     }
@@ -415,7 +415,7 @@ public class CodeSignProvider
     /// <summary>Removes the current signature immediately. This low-level operation mutates the provider allocation.</summary>
     public bool TryRemoveSignature(bool truncate)
     {
-        Span<byte> data = Allocation.GetSpan();
+        ReadOnlySpan<byte> data = Allocation.GetReadOnlySpan();
         IContext context = _handler.GetContext(data);
 
         if (!context.IsSigned)
@@ -424,14 +424,14 @@ public class CodeSignProvider
         if (truncate)
             _handler.RemoveSignature(context, Allocation);
         else
-            _handler.RemoveSignature(context, data);
+            _handler.RemoveSignature(context, Allocation.GetSpan());
 
         return true;
     }
 
     public Signature CreateSignature(SignOptions signOptions, IFormatOptions? formatOptions = null, Action<CmsSigner>? configureSigner = null)
     {
-        Span<byte> data = Allocation.GetSpan();
+        ReadOnlySpan<byte> data = Allocation.GetReadOnlySpan();
         IContext context = _handler.GetContext(data);
 
         if (context.IsSigned)
@@ -447,7 +447,7 @@ public class CodeSignProvider
     /// <summary>Writes a signature immediately. This low-level operation mutates the provider allocation.</summary>
     public void WriteSignature(Signature signature)
     {
-        Span<byte> data = Allocation.GetSpan();
+        ReadOnlySpan<byte> data = Allocation.GetReadOnlySpan();
         IContext context = _handler.GetContext(data);
 
         if (context.IsSigned)

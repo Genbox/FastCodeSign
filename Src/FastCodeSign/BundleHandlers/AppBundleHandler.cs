@@ -83,7 +83,7 @@ public sealed class AppBundleHandler : IBundleHandler
 
         IFormatHandler handler = new MachObjectFormatHandler();
         using FileAllocation file = new FileAllocation(obj.BundleExecutablePath);
-        ReadOnlySpan<byte> dataSpan = file.GetSpan();
+        ReadOnlySpan<byte> dataSpan = file.GetReadOnlySpan();
 
         MachObject[] objs = MachObjectHelper.GetMachObjects(dataSpan);
         Signature[] signatures = new Signature[objs.Length];
@@ -118,7 +118,7 @@ public sealed class AppBundleHandler : IBundleHandler
 
         // Write the signature(s) to the mach object file
         using FileAllocation file = new FileAllocation(obj.BundleExecutablePath);
-        Span<byte> span = file.GetSpan();
+        ReadOnlySpan<byte> span = file.GetReadOnlySpan();
 
         MachObject[] machObjects = MachObjectHelper.GetMachObjects(span);
         Debug.Assert(signature.Signatures.Length == machObjects.Length, "The number of signatures does not match the number of mach object slices.");
@@ -165,7 +165,7 @@ public sealed class AppBundleHandler : IBundleHandler
         }
 
         using FileAllocation allocation = new FileAllocation(obj.BundleExecutablePath);
-        ReadOnlySpan<byte> executable = allocation.GetSpan();
+        ReadOnlySpan<byte> executable = allocation.GetReadOnlySpan();
         MachObject[] objects = MachObjectHelper.GetMachObjects(executable);
         IFormatHandler machHandler = new MachObjectFormatHandler();
         bool hasSignature = false;
@@ -210,7 +210,7 @@ public sealed class AppBundleHandler : IBundleHandler
 
         using (FileAllocation allocation = new FileAllocation(obj.BundleExecutablePath))
         {
-            Span<byte> span = allocation.GetSpan();
+            ReadOnlySpan<byte> span = allocation.GetReadOnlySpan();
 
             MachObject[] objs = MachObjectHelper.GetMachObjects(span);
 
@@ -387,7 +387,7 @@ public sealed class AppBundleHandler : IBundleHandler
         IFormatHandler formatHandler = new MachObjectFormatHandler();
 
         using FileAllocation allocation = new FileAllocation(executablePath);
-        Span<byte> span = allocation.GetSpan();
+        ReadOnlySpan<byte> span = allocation.GetReadOnlySpan();
 
         MachObject[] objs = MachObjectHelper.GetMachObjects(span);
 
@@ -452,7 +452,7 @@ public sealed class AppBundleHandler : IBundleHandler
     private static bool ValidateMachExecutable(string executablePath)
     {
         using FileAllocation allocation = new FileAllocation(executablePath);
-        return ValidateMachData(allocation.GetSpan());
+        return ValidateMachData(allocation.GetReadOnlySpan());
     }
 
     private static bool ValidateMachData(ReadOnlySpan<byte> span)
@@ -609,7 +609,7 @@ public sealed class AppBundleHandler : IBundleHandler
     {
         IFormatHandler handler = new MachObjectFormatHandler();
         using FileAllocation allocation = new FileAllocation(nested.ExecutablePath);
-        ReadOnlySpan<byte> data = allocation.GetSpan();
+        ReadOnlySpan<byte> data = allocation.GetReadOnlySpan();
         MachObject[] machObjects = MachObjectHelper.GetMachObjects(data);
         bool anySigned = false;
 
@@ -670,7 +670,7 @@ public sealed class AppBundleHandler : IBundleHandler
     private static void RemoveMachSignatures(string executablePath)
     {
         using FileAllocation allocation = new FileAllocation(executablePath);
-        ReadOnlySpan<byte> data = allocation.GetSpan();
+        ReadOnlySpan<byte> data = allocation.GetReadOnlySpan();
         RemoveMachSignatures(allocation, data, MachObjectHelper.GetMachObjects(data), new MachObjectFormatHandler());
     }
 
@@ -739,7 +739,7 @@ public sealed class AppBundleHandler : IBundleHandler
     {
         IFormatHandler handler = new MachObjectFormatHandler();
         using FileAllocation allocation = new FileAllocation(context.BundleExecutablePath);
-        ReadOnlySpan<byte> data = allocation.GetSpan();
+        ReadOnlySpan<byte> data = allocation.GetReadOnlySpan();
 
         foreach (MachObject machObject in MachObjectHelper.GetMachObjects(data))
         {
@@ -760,7 +760,7 @@ public sealed class AppBundleHandler : IBundleHandler
     {
         IFormatHandler handler = new MachObjectFormatHandler();
         using FileAllocation allocation = new FileAllocation(executablePath);
-        ReadOnlySpan<byte> data = allocation.GetSpan();
+        ReadOnlySpan<byte> data = allocation.GetReadOnlySpan();
         MachObject machObject = MachObjectHelper.GetMachObjects(data)[0];
         ReadOnlySpan<byte> slice = machObject.GetSpan(data);
         IContext machContext = handler.GetContext(slice);

@@ -21,6 +21,28 @@ public class CodeSignTests
     private readonly string _srcFile = Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat");
 
     [Fact]
+    public void ReadOnlyMappingAllowsInspectionButRejectsWrites()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.Copy(_srcFile, path, true);
+            File.SetAttributes(path, FileAttributes.ReadOnly);
+            using FileAllocation file = new FileAllocation(path);
+            Assert.False(CodeSignProvider.FromAllocation(file).HasSignature());
+            Assert.Throws<UnauthorizedAccessException>(() => { file.GetSpan(); });
+        }
+        finally
+        {
+            File.SetAttributes(path, FileAttributes.Normal);
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void SignFileTest()
     {
         string dstFile = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
