@@ -48,6 +48,11 @@ public abstract class Expr
     public static Expr CdHash(byte[] codeDirectoryHash)
     {
         ArgumentNullException.ThrowIfNull(codeDirectoryHash);
+
+        // The code directory hash a requirement is matched against is always truncated to CS_CDHASH_LEN (20) bytes
+        if (codeDirectoryHash.Length != 20)
+            throw new ArgumentException("The code directory hash must be 20 bytes.", nameof(codeDirectoryHash));
+
         return new CdHashExpr(codeDirectoryHash);
     }
 
@@ -105,10 +110,11 @@ public abstract class Expr
                 return new UnaryOperatorExpr(op, inner);
             }
             case ExprOp.CdHash:
-                if (buffer.Length < 24)
-                    throw new InvalidDataException("Truncated CodeDirectory hash expression.");
-                bytesConsumed = 24;
-                return new CdHashExpr(buffer.Slice(4, 20).ToArray());
+            {
+                byte[] hash = ReadData(buffer[4..], out int consumed);
+                bytesConsumed = 4 + consumed;
+                return new CdHashExpr(hash);
+            }
             case ExprOp.AnchorHash:
             {
                 EnsureLength(buffer, 12);
@@ -351,15 +357,17 @@ public abstract class Expr
 
     private sealed class CdHashExpr(byte[] codeDirectoryHash) : Expr
     {
-        public override int Size => 4 + codeDirectoryHash.Length;
+        public override int Size => 8 + Align(codeDirectoryHash.Length, 4);
 
         public override void Write(Span<byte> buffer)
         {
             WriteUInt32BigEndian(buffer, (uint)ExprOp.CdHash);
-            codeDirectoryHash.CopyTo(buffer.Slice(4, codeDirectoryHash.Length));
+            WriteInt32BigEndian(buffer[4..], codeDirectoryHash.Length);
+            codeDirectoryHash.CopyTo(buffer.Slice(8, codeDirectoryHash.Length));
+            buffer.Slice(8 + codeDirectoryHash.Length, Align(codeDirectoryHash.Length, 4) - codeDirectoryHash.Length).Clear();
         }
 
-        public override string ToString() => $"cdhash H\"{Convert.ToHexString(codeDirectoryHash)}\"";
+        public override string ToString() => $"cdhash H\"{Convert.ToHexStringLower(codeDirectoryHash)}\"";
     }
 
     private sealed class AnchorHashExpr(int certificateIndex, byte[] anchorHash) : Expr

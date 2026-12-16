@@ -53,6 +53,29 @@ public class MachObjectSecurityTests
     }
 
     [Fact]
+    public void CdHashUsesLengthPrefixedData()
+    {
+        byte[] hash = Enumerable.Range(1, 20).Select(x => (byte)x).ToArray();
+        Expr expression = Expr.And(Expr.CdHash(hash), Expr.Ident("a"));
+        byte[] buffer = new byte[expression.Size];
+
+        expression.Write(buffer);
+
+        // opAnd, opCDHash, uint32 length 20, hash, then the identifier expression
+        Assert.Equal(4 + 28 + 12, buffer.Length);
+        Assert.Equal(8u, BinaryPrimitives.ReadUInt32BigEndian(buffer.AsSpan(4)));
+        Assert.Equal(20, BinaryPrimitives.ReadInt32BigEndian(buffer.AsSpan(8)));
+        Assert.Equal(hash, buffer.AsSpan(12, 20).ToArray());
+
+        Expr decoded = Expr.Decode(buffer, out int bytesConsumed);
+        Assert.Equal(buffer.Length, bytesConsumed);
+        Assert.Equal("cdhash H\"0102030405060708090a0b0c0d0e0f1011121314\" and identifier \"a\"", decoded.ToString());
+    }
+
+    [Fact]
+    public void CdHashRejectsWrongLength() => Assert.Throws<ArgumentException>(() => Expr.CdHash(new byte[32]));
+
+    [Fact]
     public void RemovalRejectsNonTailSignatureWithoutMutatingData()
     {
         byte[] data = CreateThinMachO(true, 240, 8, 248);
