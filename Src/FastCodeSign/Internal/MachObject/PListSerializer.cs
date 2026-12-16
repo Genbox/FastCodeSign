@@ -76,11 +76,11 @@ internal static class PListSerializer
                 return XmlConvert.ToInt64(reader.ReadElementContentAsString("integer", ""));
 
             case "true":
-                reader.ReadStartElement("true");
+                reader.Skip(); // <true/> or <true></true>
                 return true;
 
             case "false":
-                reader.ReadStartElement("false");
+                reader.Skip(); // <false/> or <false></false>
                 return false;
 
             case "array":
@@ -132,7 +132,12 @@ internal static class PListSerializer
 
     private static byte[] ReadData(XmlReader reader)
     {
+        // Apple's tools write empty values as self-closing elements, such as <data/>
+        bool isEmpty = reader.IsEmptyElement;
         reader.ReadStartElement("data");
+
+        if (isEmpty)
+            return [];
 
         ArrayPool<byte> pool = ArrayPool<byte>.Shared;
         byte[] rented = pool.Rent(4096);
@@ -164,7 +169,11 @@ internal static class PListSerializer
 
     private static object[] ReadArray(XmlReader reader)
     {
+        bool isEmpty = reader.IsEmptyElement;
         reader.ReadStartElement("array");
+
+        if (isEmpty)
+            return [];
 
         List<object> list = new List<object>();
 
