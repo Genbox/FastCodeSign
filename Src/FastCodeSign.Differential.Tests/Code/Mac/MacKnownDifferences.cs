@@ -4,7 +4,6 @@ internal static class MacKnownDifferences
 {
     internal const MacKnownDifference Tolerated = MacKnownDifference.RsaSignatureAlgorithm
                                                   | MacKnownDifference.AbsentDigestParameters
-                                                  | MacKnownDifference.CmsDigestAlgorithm
                                                   | MacKnownDifference.RuntimeVersion
                                                   | MacKnownDifference.EntitlementsXmlFormat
                                                   | MacKnownDifference.LibraryEntitlements

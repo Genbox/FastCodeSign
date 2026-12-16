@@ -27,9 +27,10 @@ internal static class MachCmsSigner
         if (!chain.Build(cert) && !Array.TrueForAll(chain.ChainStatus, s => s.Status is X509ChainStatusFlags.InvalidExtension or X509ChainStatusFlags.HasNotSupportedCriticalExtension))
             throw new InvalidOperationException("Unable to build certificate chain");
 
+        // codesign signs the CMS with SHA-256 whatever the CodeDirectory hash is, even for a SHA-1 CodeDirectory: the CodeDirectory hash attribute carries that hash
         CmsSigner signer = new CmsSigner(SubjectIdentifierType.IssuerAndSerialNumber, cert, signOptions.PrivateKey)
         {
-            DigestAlgorithm = hashAlgo.ToOid(),
+            DigestAlgorithm = HashAlgorithmName.SHA256.ToOid(),
             IncludeOption = X509IncludeOption.None
         };
 

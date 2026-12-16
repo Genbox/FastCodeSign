@@ -20,7 +20,6 @@ internal static class MachComparer
     private const string CdHashesPlistOid = "1.2.840.113635.100.9.1";
     private const string CdHashesOid = "1.2.840.113635.100.9.2";
     private const string RsaEncryptionOid = "1.2.840.113549.1.1.1";
-    private const string Sha256Oid = "2.16.840.1.101.3.4.2.1";
     private const uint EntitlementsSlot = 5;
     private const uint EntitlementsDerSlot = 7;
     private const uint RuntimeFlag = 0x10000;
@@ -479,7 +478,7 @@ internal static class MachComparer
         else
         {
             for (int i = 0; i < cd.DigestAlgorithms.Length; i++)
-                CompareDigest(diffs, $"{name} digestAlgorithms[{i}]", tc, cd.DigestAlgorithms[i], od.DigestAlgorithms[i], ref observed);
+                CompareDigest(diffs, $"{name} digestAlgorithms[{i}]", cd.DigestAlgorithms[i], od.DigestAlgorithms[i], ref observed);
         }
 
         if (cd.ContentType != od.ContentType || cd.Content.Length != 0 || od.Content.Length != 0)
@@ -501,7 +500,7 @@ internal static class MachComparer
             diffs.Add($"{name} signer version: codesign {cs.Version}, FastCodeSign {os.Version}");
 
         CheckBytes(diffs, $"{name} signer identifier", cs.SignerIdentifier, os.SignerIdentifier);
-        CompareDigest(diffs, $"{name} signer digest algorithm", tc, cs.DigestAlgorithm, os.DigestAlgorithm, ref observed);
+        CompareDigest(diffs, $"{name} signer digest algorithm", cs.DigestAlgorithm, os.DigestAlgorithm, ref observed);
         CompareSignatureAlgorithm(diffs, name, tc, cs, os, ref observed);
 
         // DER orders the attributes by their encoding, which depends on the digest length, so the order is compared through the digest
@@ -530,15 +529,12 @@ internal static class MachComparer
         CheckSelf(diffs, $"{name} FastCodeSign", o, oBlobs);
     }
 
-    /// <summary>codesign writes NULL parameters and always uses SHA-256; FastCodeSign omits the parameters and uses the CodeDirectory digest.</summary>
-    private static void CompareDigest(List<string> diffs, string name, MachCase tc, CmsComparer.AlgorithmId c, CmsComparer.AlgorithmId o, ref MacKnownDifference observed)
+    /// <summary>Both use SHA-256. codesign writes NULL parameters, and FastCodeSign omits them.</summary>
+    private static void CompareDigest(List<string> diffs, string name, CmsComparer.AlgorithmId c, CmsComparer.AlgorithmId o, ref MacKnownDifference observed)
     {
         bool parametersKnown = c.Parameters != null && c.Parameters.AsSpan().SequenceEqual(DerNull) && o.Parameters == null && Tolerate(MacKnownDifference.AbsentDigestParameters, ref observed);
         bool parametersEqual = c.Parameters.AsSpan().SequenceEqual(o.Parameters) && (c.Parameters == null) == (o.Parameters == null);
-
-        bool oidKnown = c.Oid == Sha256Oid && o.Oid == DigestOid(tc.Hash) && tc.Hash != HashAlgorithmName.SHA256 && Tolerate(MacKnownDifference.CmsDigestAlgorithm, ref observed);
-
-        if ((!parametersEqual && !parametersKnown) || (c.Oid != o.Oid && !oidKnown))
+        if ((!parametersEqual && !parametersKnown) || c.Oid != o.Oid)
             diffs.Add($"{name}: codesign {Describe(c)}, FastCodeSign {Describe(o)}");
     }
 
@@ -560,11 +556,7 @@ internal static class MachComparer
                     && Tolerate(MacKnownDifference.RsaSignatureAlgorithm, ref observed);
         }
         else
-        {
-            // codesign: ecdsa-with-SHA256; FastCodeSign: ecdsa-with-SHA* of the CodeDirectory digest, both without parameters
-            known = c.Oid == "1.2.840.10045.4.3.2" && c.Parameters == null && o.Parameters == null && o.Oid == EcdsaOid(tc.Hash) && tc.Hash != HashAlgorithmName.SHA256
-                    && Tolerate(MacKnownDifference.CmsDigestAlgorithm, ref observed);
-        }
+            known = false; // Both write ecdsa-with-SHA256 without parameters
 
         if (!known)
             diffs.Add($"{name} signature algorithm: codesign {Describe(c)}, FastCodeSign {Describe(o)}");
@@ -597,22 +589,6 @@ internal static class MachComparer
         observed |= difference;
         return MacKnownDifferences.IsTolerated(difference);
     }
-
-    private static string DigestOid(HashAlgorithmName hash) => hash.Name switch
-    {
-        "SHA1" => "1.3.14.3.2.26",
-        "SHA256" => Sha256Oid,
-        "SHA384" => "2.16.840.1.101.3.4.2.2",
-        _ => throw new NotSupportedException(hash.Name)
-    };
-
-    private static string EcdsaOid(HashAlgorithmName hash) => hash.Name switch
-    {
-        "SHA1" => "1.2.840.10045.4.1",
-        "SHA256" => "1.2.840.10045.4.3.2",
-        "SHA384" => "1.2.840.10045.4.3.3",
-        _ => throw new NotSupportedException(hash.Name)
-    };
 
     private static byte[] Unwrap(byte[] blob) => blob[8..]; // BlobWrapper { magic, length } around the CMS
 

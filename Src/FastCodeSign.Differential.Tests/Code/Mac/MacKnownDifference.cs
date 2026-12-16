@@ -22,12 +22,6 @@ internal enum MacKnownDifference
     AbsentDigestParameters = 2,
 
     /// <summary>
-    /// codesign signs the CMS with SHA-256 whatever the CodeDirectory digest is. FastCodeSign uses the CodeDirectory digest, so a SHA-1 CodeDirectory gets a SHA-1 CMS signature,
-    /// and SHA-384 one a SHA-384 signature. A FastCodeSign defect for SHA-1: the CMS signature is the weakest link.
-    /// </summary>
-    CmsDigestAlgorithm = 4,
-
-    /// <summary>
     /// With the hardened runtime, codesign writes CodeDirectory version 0x20500 and puts the SDK version from LC_BUILD_VERSION in its runtime field.
     /// FastCodeSign writes version 0x20400, which has no runtime field. A FastCodeSign defect: the runtime version tells the system which hardened runtime rules apply.
     /// </summary>
