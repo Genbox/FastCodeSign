@@ -80,14 +80,50 @@ public class AppBundleSealTests
             // An empty file stands in for the Versions/Current symlink, like a framework extracted on Windows
             File.WriteAllText(Path.Combine(version, "..", "Current"), string.Empty);
 
-            SignBundle(bundle);
+            using X509Certificate2 certificate = Constants.GetCert();
+            CodeSignBundleProvider provider = CodeSignProvider.FromBundle(bundle);
+            string executable = Path.Combine(version, "Foo");
+            byte[] original = File.ReadAllBytes(executable);
+            BundleSignature signature = provider.CreateSignature(new SignOptions { Certificate = certificate });
+            Assert.Equal(original, File.ReadAllBytes(executable));
+            Assert.False(Directory.Exists(Path.Combine(version, "_CodeSignature")));
 
+            provider.WriteSignature(signature);
             Assert.True(File.Exists(Path.Combine(version, "_CodeSignature", "CodeResources")));
             Assert.True(CodeSignProvider.FromBundle(bundle).HasValidSignature());
 
             File.WriteAllText(Path.Combine(version, "Resources", "data.json"), "[]");
 
             Assert.False(CodeSignProvider.FromBundle(bundle).HasValidSignature());
+        }
+        finally
+        {
+            Directory.Delete(bundle, true);
+        }
+    }
+
+    [Fact]
+    public void PreparingReplacementLeavesSignedHelperUnchanged()
+    {
+        string bundle = CreateBundle();
+        try
+        {
+            string helpers = Directory.CreateDirectory(Path.Combine(bundle, "Contents", "Helpers")).FullName;
+            string helper = Path.Combine(helpers, "Helper");
+            File.Copy(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"), helper);
+            using X509Certificate2 certificate = Constants.GetCert();
+            CodeSign.SignFile(helper, certificate);
+            byte[] original = File.ReadAllBytes(helper);
+            CodeSignBundleProvider provider = CodeSignProvider.FromBundle(bundle);
+            SignOptions options = new SignOptions { Certificate = certificate };
+            AppBundleOptions invalid = new AppBundleOptions { InfoPropertyList = new Dictionary<string, object>(StringComparer.Ordinal) };
+            Assert.Throws<InvalidOperationException>(() => provider.CreateSignature(options, invalid));
+            Assert.Equal(original, File.ReadAllBytes(helper));
+
+            BundleSignature signature = provider.CreateSignature(options);
+            Assert.Equal(original, File.ReadAllBytes(helper));
+            provider.WriteSignature(signature);
+            Assert.True(provider.HasValidSignature());
         }
         finally
         {

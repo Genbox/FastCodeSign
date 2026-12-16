@@ -37,6 +37,12 @@ public sealed class AppBundleHandler : IBundleHandler
         AppBundleContext obj = (AppBundleContext)context;
         AppBundleOptions opt = bundleOptions == null ? new AppBundleOptions() : (AppBundleOptions)bundleOptions;
 
+        BundlePlan plan = PrepareBundle(obj, signOptions, opt);
+        return new BundleSignature(plan.Slices, plan);
+    }
+
+    private static BundlePlan PrepareBundle(AppBundleContext obj, SignOptions signOptions, AppBundleOptions opt)
+    {
         // Like codesign, refuse to sign a framework whose root holds content that the seal would not cover (errSecCSUnsealedFrameworkRoot).
         if (!obj.HasValidFrameworkRoot())
             throw new InvalidDataException($"Unsealed contents are present in the root directory of the framework '{obj.BundlePath}'.");
@@ -45,9 +51,9 @@ public sealed class AppBundleHandler : IBundleHandler
         Dictionary<string, object> signingRules2 = opt.ResourcesPropertyList?.TryGetValue("rules2", out object? customRules) == true && customRules is Dictionary<string, object> customRules2 ? customRules2 : BuildRules2(obj.IsShallow);
 
         // FCS-002: Nested code is signed before the parent envelope captures its CodeDirectory hash.
-        SignNestedCode(obj, signOptions, signingRules2, inputs.TeamId, opt.SigningFlags);
+        Dictionary<string, SigningPlan> children = PrepareNestedCode(obj, signOptions, signingRules2, inputs.TeamId, opt.SigningFlags);
 
-        Dictionary<string, object> pList = opt.ResourcesPropertyList ?? BuildPList(obj, signOptions.Certificate);
+        Dictionary<string, object> pList = opt.ResourcesPropertyList ?? BuildPList(obj, signOptions.Certificate, children);
         byte[] resourcesBytes = PListSerializer.Serialize(pList);
 
         Dictionary<string, object>? propertyList = opt.InfoPropertyList;
@@ -56,49 +62,44 @@ public sealed class AppBundleHandler : IBundleHandler
             throw new InvalidOperationException("InfoPropertyList must serialize to the exact on-disk Info.plist bytes.");
 
         inputs = inputs with { Resources = resourcesBytes, Info = infoBytes };
-        IFormatHandler handler = new MachObjectFormatHandler();
-        using FileAllocation file = new FileAllocation(obj.BundleExecutablePath);
-        ReadOnlySpan<byte> dataSpan = file.GetReadOnlySpan();
-
-        MachObject[] objs = MachObjectHelper.GetMachObjects(dataSpan);
-        Signature[] signatures = new Signature[objs.Length];
-
-        for (int i = 0; i < objs.Length; i++)
-        {
-            ReadOnlySpan<byte> objSpan = objs[i].GetSpan(dataSpan);
-            MachOContext machOContext = (MachOContext)handler.GetContext(objSpan);
-            signatures[i] = MachObjectFormatHandler.CreateSignature(machOContext, objSpan, signOptions, inputs);
-        }
-
-        // Sign the resources
-        return new BundleSignature(signatures, new AppBundleInfo { CodeResources = pList, CodeResourcesBytes = resourcesBytes });
+        return new BundlePlan(PrepareSlices(obj.BundleExecutablePath, signOptions, inputs), resourcesBytes, children);
     }
 
     void IBundleHandler.WriteSignature(IContext context, BundleSignature signature)
     {
         AppBundleContext obj = (AppBundleContext)context;
-        AppBundleInfo info = (AppBundleInfo)signature.BundleInfo!;
+        BundlePlan plan = (BundlePlan)signature.BundleInfo!;
+        WriteBundle(obj, plan);
+    }
 
-        // Write the Content/_CodeSignature/CodeResources file if we have it
-        string codeSigPath = Path.Combine(obj.ContentsPath, "_CodeSignature");
+    private void WriteBundle(AppBundleContext bundle, BundlePlan plan)
+    {
+        foreach ((string relative, SigningPlan child) in plan.Children)
+        {
+            if (!TryResolveBundleRelativePath(bundle.ContentsPath, relative, out string? path) ||
+                !PathHelper.IsPhysicalPathWithin(path, bundle.BundlePath) || PathHelper.IsReparsePoint(path))
+                throw new InvalidDataException($"Invalid nested code path '{relative}'.");
 
-        if (!Directory.Exists(codeSigPath))
-            Directory.CreateDirectory(codeSigPath);
+            if (child is BundlePlan nested)
+                WriteBundle(AppBundleContext.Create(path), nested);
+            else
+                WriteSlices(path, child.Slices);
+        }
 
-        string codeResFile = Path.Combine(codeSigPath, "CodeResources");
-        using FileStream fs = File.Create(codeResFile);
+        if (bundle.IsSigned)
+            RemoveSignature(bundle);
 
-        // FCS-002: Write the exact CodeResources bytes hashed into the executable's ResourceDir special slot.
-        fs.Write(info.CodeResourcesBytes);
+        string directory = Path.Combine(bundle.ContentsPath, "_CodeSignature");
+        Directory.CreateDirectory(directory);
+        File.WriteAllBytes(Path.Combine(directory, "CodeResources"), plan.Resources);
+        WriteSlices(bundle.BundleExecutablePath, plan.Slices);
+    }
 
-        // Write the signature(s) to the mach object file
-        using FileAllocation file = new FileAllocation(obj.BundleExecutablePath);
-        ReadOnlySpan<byte> span = file.GetReadOnlySpan();
-
-        MachObject[] machObjects = MachObjectHelper.GetMachObjects(span);
-        Debug.Assert(signature.Signatures.Length == machObjects.Length, "The number of signatures does not match the number of mach object slices.");
-
-        MachObjectSignatureHelper.WriteSignatures(file, machObjects, signature.Signatures);
+    private static void WriteSlices(string path, Signature[] signatures)
+    {
+        using FileAllocation file = new FileAllocation(path);
+        RemoveExistingSignatures(file);
+        MachObjectSignatureHelper.WriteSignatures(file, MachObjectHelper.GetMachObjects(file.GetReadOnlySpan()), signatures);
     }
 
     public SignatureComponent RemoveSignature(IContext context)
@@ -140,25 +141,8 @@ public sealed class AppBundleHandler : IBundleHandler
         }
 
         using FileAllocation allocation = new FileAllocation(obj.BundleExecutablePath);
-        ReadOnlySpan<byte> executable = allocation.GetReadOnlySpan();
-        MachObject[] objects = MachObjectHelper.GetMachObjects(executable);
-        IFormatHandler machHandler = new MachObjectFormatHandler();
-        bool hasSignature = false;
-
-        foreach (MachObject machObject in objects)
-        {
-            if (machHandler.GetContext(machObject.GetSpan(executable)).IsSigned)
-            {
-                hasSignature = true;
-                break;
-            }
-        }
-
-        if (hasSignature)
-        {
-            RemoveMachSignatures(allocation, executable, objects, machHandler);
+        if (RemoveExistingSignatures(allocation))
             removed |= SignatureComponent.MachObjectSignature;
-        }
 
         return removed;
     }
@@ -478,7 +462,7 @@ public sealed class AppBundleHandler : IBundleHandler
 
     [SuppressMessage("Security", "CA5350:Do Not Use Weak Cryptographic Algorithms", Justification = "The legacy CodeResources 'files' seal is defined by Apple to use SHA-1.")]
     [SuppressMessage("Security", "S4790:Using weak hashing algorithms is security-sensitive", Justification = "The legacy CodeResources 'files' seal is defined by Apple to use SHA-1.")]
-    private static Dictionary<string, object> BuildPList(AppBundleContext obj, X509Certificate2 certificate)
+    private static Dictionary<string, object> BuildPList(AppBundleContext obj, X509Certificate2 certificate, Dictionary<string, SigningPlan> children)
     {
         Dictionary<string, object> files = new Dictionary<string, object>(StringComparer.Ordinal);
         Dictionary<string, object> files2 = new Dictionary<string, object>(StringComparer.Ordinal);
@@ -498,7 +482,7 @@ public sealed class AppBundleHandler : IBundleHandler
                 NestedCode nested = sealEntry.NestedCode;
                 Requirements nestedRequirement = MachSigningInputs.DefaultRequirements(nested.Identifier, certificate);
 
-                Dictionary<string, object> nestedValue = new Dictionary<string, object>(StringComparer.Ordinal) { { "cdhash", GetExecutableCdHash(nested.ExecutablePath) } };
+                Dictionary<string, object> nestedValue = new Dictionary<string, object>(StringComparer.Ordinal) { { "cdhash", GetExecutableCdHash(children[relative].Slices[0].SignedCms) } };
 
                 if (rule.Optional)
                     nestedValue.Add("optional", true);
@@ -554,92 +538,84 @@ public sealed class AppBundleHandler : IBundleHandler
         };
     }
 
-    private static void SignNestedCode(AppBundleContext context, SignOptions signOptions, Dictionary<string, object> rules2, string? teamId, MachObjectSigningFlags signingFlags)
+    private static Dictionary<string, SigningPlan> PrepareNestedCode(AppBundleContext context, SignOptions signOptions, Dictionary<string, object> rules2, string? teamId, MachObjectSigningFlags signingFlags)
     {
-        foreach (NestedCode nested in EnumerateSealableEntries(context, rules2).Select(entry => entry.NestedCode).OfType<NestedCode>())
+        Dictionary<string, SigningPlan> children = new Dictionary<string, SigningPlan>(StringComparer.Ordinal);
+        foreach (SealEntry entry in EnumerateSealableEntries(context, rules2))
         {
+            if (entry.NestedCode is not NestedCode nested)
+                continue;
+
             if (!PathHelper.IsPhysicalPathWithin(nested.ExecutablePath, context.BundlePath))
                 throw new InvalidDataException($"Nested executable '{nested.ExecutablePath}' resolves outside the bundle.");
 
-            if (!nested.IsBundle)
+            if (nested.IsBundle)
             {
-                SignMachExecutable(nested, signOptions, teamId, signingFlags);
-                continue;
+                AppBundleOptions options = new AppBundleOptions { TeamId = teamId, SigningFlags = signingFlags };
+                children.Add(entry.RelativePath, PrepareBundle(AppBundleContext.Create(nested.SealPath), signOptions, options));
             }
-
-            CodeSignBundleProvider provider = CodeSignProvider.FromBundle(nested.SealPath);
-            AppBundleContext nestedContext = AppBundleContext.Create(nested.SealPath);
-
-            if (nestedContext.IsSigned)
-                provider.RemoveSignature();
-
-            BundleSignature signature = provider.CreateSignature(signOptions, new AppBundleOptions { TeamId = teamId, SigningFlags = signingFlags });
-            provider.WriteSignature(signature);
+            else
+            {
+                MachSigningInputs inputs = new MachSigningInputs(signOptions.Certificate, nested.Identifier, teamId, signingFlags);
+                children.Add(entry.RelativePath, new SigningPlan(PrepareSlices(nested.ExecutablePath, signOptions, inputs)));
+            }
         }
+
+        return children;
     }
 
-    private static void SignMachExecutable(NestedCode nested, SignOptions signOptions, string? teamId, MachObjectSigningFlags signingFlags)
+    private static Signature[] PrepareSlices(string path, SignOptions options, MachSigningInputs inputs)
     {
-        IFormatHandler handler = new MachObjectFormatHandler();
-        using FileAllocation allocation = new FileAllocation(nested.ExecutablePath);
+        using FileAllocation file = new FileAllocation(path);
+        ReadOnlySpan<byte> data = file.GetReadOnlySpan();
+        MachObject[] objects = MachObjectHelper.GetMachObjects(data);
+        if (HasSignedSlice(data, objects))
+        {
+            // Re-sign nested code against the exact unsigned layout without touching the source.
+            MemoryAllocation copy = new MemoryAllocation(data.ToArray());
+            RemoveExistingSignatures(copy);
+            data = copy.GetSpan();
+            objects = MachObjectHelper.GetMachObjects(data);
+        }
+
+        Signature[] signatures = new Signature[objects.Length];
+        for (int i = 0; i < objects.Length; i++)
+        {
+            ReadOnlySpan<byte> slice = objects[i].GetSpan(data);
+            signatures[i] = MachObjectFormatHandler.CreateSignature(MachOContext.Create(slice), slice, options, inputs);
+        }
+
+        return signatures;
+    }
+
+    private static bool HasSignedSlice(ReadOnlySpan<byte> data, MachObject[] objects)
+    {
+        foreach (MachObject obj in objects)
+        {
+            if (MachOContext.Create(obj.GetSpan(data)).IsSigned)
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool RemoveExistingSignatures(IAllocation allocation)
+    {
         ReadOnlySpan<byte> data = allocation.GetReadOnlySpan();
-        MachObject[] machObjects = MachObjectHelper.GetMachObjects(data);
-        bool anySigned = false;
+        MachObject[] objects = MachObjectHelper.GetMachObjects(data);
+        if (!HasSignedSlice(data, objects))
+            return false;
 
-        foreach (MachObject machObject in machObjects)
-        {
-            bool isSigned = handler.GetContext(machObject.GetSpan(data)).IsSigned;
-            anySigned |= isSigned;
-        }
-
-        MachSigningInputs inputs = new MachSigningInputs(signOptions.Certificate, nested.Identifier, teamId, signingFlags);
-
-        if (anySigned)
-        {
-            // Parent re-signing also re-signs nested code, propagating its requested identity and flags.
-            RemoveMachSignatures(allocation, data, machObjects, handler);
-            data = allocation.GetSpan();
-            machObjects = MachObjectHelper.GetMachObjects(data);
-        }
-
-        Signature[] signatures = new Signature[machObjects.Length];
-
-        for (int i = 0; i < machObjects.Length; i++)
-        {
-            ReadOnlySpan<byte> slice = machObjects[i].GetSpan(data);
-            MachOContext machContext = (MachOContext)handler.GetContext(slice);
-            signatures[i] = MachObjectFormatHandler.CreateSignature(machContext, slice, signOptions, inputs);
-        }
-
-        MachObjectSignatureHelper.WriteSignatures(allocation, machObjects, signatures);
-    }
-
-    private static void RemoveMachSignatures(FileAllocation allocation, ReadOnlySpan<byte> data, MachObject[] machObjects, IFormatHandler handler)
-    {
         MachMagic magic = (MachMagic)ReadUInt32BigEndian(data);
-
-        if (magic is not (MachMagic.FatMagicBE or MachMagic.FatMagicLE or MachMagic.FatMagic64BE or MachMagic.FatMagic64LE))
+        if (magic is MachMagic.FatMagicBE or MachMagic.FatMagicLE or MachMagic.FatMagic64BE or MachMagic.FatMagic64LE)
+            MachObjectSignatureHelper.RemoveSignatures(allocation, objects);
+        else
         {
-            Span<byte> slice = allocation.GetSpan();
-            IContext context = handler.GetContext(slice);
-
-            if (context.IsSigned)
-            {
-                long delta = handler.RemoveSignature(context, slice);
-                allocation.SetLength(checked((uint)(slice.Length - delta)));
-            }
-
-            return;
+            IFormatHandler handler = new MachObjectFormatHandler();
+            handler.RemoveSignature(handler.GetContext(data), allocation);
         }
 
-        MachObjectSignatureHelper.RemoveSignatures(allocation, machObjects);
-    }
-
-    private static void RemoveMachSignatures(string executablePath)
-    {
-        using FileAllocation allocation = new FileAllocation(executablePath);
-        ReadOnlySpan<byte> data = allocation.GetReadOnlySpan();
-        RemoveMachSignatures(allocation, data, MachObjectHelper.GetMachObjects(data), new MachObjectFormatHandler());
+        return true;
     }
 
     private static NestedCode? TryResolveNestedCode(string path, bool isDirectory)
@@ -724,17 +700,9 @@ public sealed class AppBundleHandler : IBundleHandler
         return true;
     }
 
-    private static byte[] GetExecutableCdHash(string executablePath)
+    private static byte[] GetExecutableCdHash(SignedCms cms)
     {
         IFormatHandler handler = new MachObjectFormatHandler();
-        using FileAllocation allocation = new FileAllocation(executablePath);
-        ReadOnlySpan<byte> data = allocation.GetReadOnlySpan();
-        MachObject machObject = MachObjectHelper.GetMachObjects(data)[0];
-        ReadOnlySpan<byte> slice = machObject.GetSpan(data);
-        IContext machContext = handler.GetContext(slice);
-        SignedCms cms = new SignedCms();
-        cms.Decode(handler.ExtractSignature(machContext, slice));
-
         if (!handler.ExtractHashFromSignedCms(cms, out byte[]? digest, out _))
             throw new InvalidDataException("The nested bundle CMS does not contain a CodeDirectory hash.");
 
@@ -907,9 +875,7 @@ public sealed class AppBundleHandler : IBundleHandler
 
     private sealed record SealEntry(string RelativePath, string FullPath, NestedCode? NestedCode);
 
-    private sealed class AppBundleInfo
-    {
-        internal required Dictionary<string, object> CodeResources { get; init; }
-        internal required byte[] CodeResourcesBytes { get; init; }
-    }
+    private record SigningPlan(Signature[] Slices);
+
+    private sealed record BundlePlan(Signature[] Slices, byte[] Resources, Dictionary<string, SigningPlan> Children) : SigningPlan(Slices);
 }
