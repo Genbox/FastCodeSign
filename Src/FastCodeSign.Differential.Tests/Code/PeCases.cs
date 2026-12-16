@@ -52,6 +52,12 @@ internal static class PeCases
             yield return Rsa($"{prefix}/resign-over-windows-signature", ext, () => Signers.SignWithWindows(Fixture(kind), ext, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384));
             yield return Rsa($"{prefix}/resign-over-fastcodesign-signature", ext, () => Signers.SignWithFastCodeSign(Fixture(kind), ext, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384));
             yield return Rsa($"{prefix}/resign-over-overlay-and-signature", ext, () => Signers.SignWithWindows([.. Fixture(kind), .. Enumerable.Repeat((byte)0xCC, 7)], ext, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA256));
+
+            // RFC 3161 timestamps from the local authority, and re-signing over a timestamped signature
+            foreach ((KeyKind key, HashAlgorithmName hash, HashAlgorithmName timestampHash) in SigningCase.TimestampMatrix)
+                yield return new SigningCase($"{prefix}/timestamp/{key}-{hash.Name}-ts-{timestampHash.Name}", ext, () => Fixture(kind), key, hash, TimestampHash: timestampHash);
+
+            yield return new SigningCase($"{prefix}/timestamp/resign-over-timestamped-windows-signature", ext, () => Signers.SignWithWindows(Fixture(kind), ext, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384, HashAlgorithmName.SHA384), KeyKind.Rsa2048, HashAlgorithmName.SHA256, TimestampHash: HashAlgorithmName.SHA256);
         }
 
         // 3) Real-world files. Most already carry a Microsoft signature, which both signers replace.

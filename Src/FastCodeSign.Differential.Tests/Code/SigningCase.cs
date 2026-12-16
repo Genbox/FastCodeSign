@@ -10,8 +10,22 @@ namespace Genbox.FastCodeSign.Differential.Tests.Code;
 /// <param name="Hash">The file digest algorithm.</param>
 /// <param name="FastCodeSignRefuses">The exception FastCodeSign must throw for an input that Windows signs but FastCodeSign deliberately refuses, such as ANSI scripts that depend on the system code page.</param>
 /// <param name="BothRefuse">Set when Windows and FastCodeSign must both refuse the input, such as UTF-16 big-endian scripts.</param>
-internal sealed record SigningCase(string Id, string Extension, Func<byte[]> Input, KeyKind Key, HashAlgorithmName Hash, Type? FastCodeSignRefuses = null, bool BothRefuse = false)
+/// <param name="TimestampHash">When set, both signers request an RFC 3161 timestamp with this digest from <see cref="TimestampAuthority" />.</param>
+internal sealed record SigningCase(string Id, string Extension, Func<byte[]> Input, KeyKind Key, HashAlgorithmName Hash, Type? FastCodeSignRefuses = null, bool BothRefuse = false, HashAlgorithmName? TimestampHash = null)
 {
+    /// <summary>File digest and timestamp digest pairs: equal, weaker and stronger timestamp digests, with RSA and ECDSA signers.</summary>
+    internal static readonly (KeyKind Key, HashAlgorithmName Hash, HashAlgorithmName TimestampHash)[] TimestampMatrix =
+    [
+        (KeyKind.Rsa2048, HashAlgorithmName.SHA256, HashAlgorithmName.SHA256),
+        (KeyKind.Rsa2048, HashAlgorithmName.SHA1, HashAlgorithmName.SHA1),
+        (KeyKind.Rsa2048, HashAlgorithmName.SHA1, HashAlgorithmName.SHA256),
+        (KeyKind.Rsa2048, HashAlgorithmName.SHA256, HashAlgorithmName.SHA384),
+        (KeyKind.Rsa3072, HashAlgorithmName.SHA384, HashAlgorithmName.SHA512),
+        (KeyKind.Rsa4096, HashAlgorithmName.SHA512, HashAlgorithmName.SHA256),
+        (KeyKind.EcdsaP256, HashAlgorithmName.SHA256, HashAlgorithmName.SHA256),
+        (KeyKind.EcdsaP384, HashAlgorithmName.SHA384, HashAlgorithmName.SHA384)
+    ];
+
     internal static readonly (KeyKind Key, HashAlgorithmName Hash)[] KeyMatrix =
     [
         (KeyKind.Rsa2048, HashAlgorithmName.SHA256),

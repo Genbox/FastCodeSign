@@ -35,7 +35,7 @@ internal static class CmsComparer
         ["2.16.840.1.101.3.4.2.3"] = "1.2.840.10045.4.3.4"
     };
 
-    internal static List<string> Compare(byte[] windows, byte[] ours, X509Certificate2 certificate, bool deterministic, ref KnownDifference observed)
+    internal static List<string> Compare(byte[] windows, byte[] ours, X509Certificate2 certificate, bool deterministic, HashAlgorithmName? timestampHash, ref KnownDifference observed)
     {
         List<string> diffs = [];
 
@@ -60,7 +60,7 @@ internal static class CmsComparer
         Check(diffs, "signer count", w.Signers.Length, o.Signers.Length);
 
         for (int i = 0; i < Math.Min(w.Signers.Length, o.Signers.Length); i++)
-            CompareSigner(diffs, $"signer {i}", w.Signers[i], o.Signers[i], deterministic, ref observed);
+            CompareSigner(diffs, $"signer {i}", w.Signers[i], o.Signers[i], deterministic, timestampHash, ref observed);
 
         return diffs;
     }
@@ -179,7 +179,7 @@ internal static class CmsComparer
         CheckBytes(diffs, "SpcIndirectDataContent value", wValue, oValue);
     }
 
-    private static void CompareSigner(List<string> diffs, string name, SignerInfoData w, SignerInfoData o, bool deterministic, ref KnownDifference observed)
+    private static void CompareSigner(List<string> diffs, string name, SignerInfoData w, SignerInfoData o, bool deterministic, HashAlgorithmName? timestampHash, ref KnownDifference observed)
     {
         Check(diffs, $"{name} version", w.Version, o.Version);
         CheckBytes(diffs, $"{name} signer identifier", w.SignerIdentifier, o.SignerIdentifier);
@@ -217,7 +217,7 @@ internal static class CmsComparer
         if (deterministic && w.SignedAttributesEncoded.AsSpan().SequenceEqual(o.SignedAttributesEncoded) && !w.Signature.AsSpan().SequenceEqual(o.Signature))
             diffs.Add($"{name} signature value differs although the signed attributes are identical");
 
-        CheckBytes(diffs, $"{name} unsigned attributes", w.UnsignedAttributes, o.UnsignedAttributes);
+        TimestampComparer.Compare(diffs, name, w.UnsignedAttributes, w.Signature, o.UnsignedAttributes, o.Signature, timestampHash, ref observed);
     }
 
     private static void CompareAlgorithmLists(List<string> diffs, string name, AlgorithmId[] w, AlgorithmId[] o, ref KnownDifference observed)

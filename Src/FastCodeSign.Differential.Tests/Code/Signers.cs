@@ -5,6 +5,7 @@ using Genbox.FastCodeSign.Enums;
 using Genbox.FastCodeSign.Misc;
 using Genbox.FastCodeSign.Models;
 using Genbox.FastCodeSign.Native.Authenticode;
+using Genbox.FastCodeSign.Native.Authenticode.Internal.Enums;
 
 namespace Genbox.FastCodeSign.Differential.Tests.Code;
 
@@ -12,7 +13,8 @@ namespace Genbox.FastCodeSign.Differential.Tests.Code;
 [SupportedOSPlatform("windows")]
 internal static class Signers
 {
-    internal static byte[] SignWithWindows(byte[] input, string extension, X509Certificate2 certificate, HashAlgorithmName hash)
+    /// <summary>Signs with SignerSignEx3. With <paramref name="timestampHash" />, it also requests an RFC 3161 timestamp from <see cref="TimestampAuthority" />.</summary>
+    internal static byte[] SignWithWindows(byte[] input, string extension, X509Certificate2 certificate, HashAlgorithmName hash, HashAlgorithmName? timestampHash = null)
     {
         // The SIP is picked by extension, so the file needs its real one
         string path = Workspace.NewFile(extension);
@@ -21,7 +23,8 @@ internal static class Signers
         using AsymmetricAlgorithm key = SigningKeys.GetPrivateKey(certificate);
         try
         {
-            AuthenticodeSigner.SignFile(path, certificate, key, hash, null);
+            TimeStampConfiguration? timestamp = timestampHash is HashAlgorithmName th ? new TimeStampConfiguration(TimestampAuthority.Instance.Url, th, TimeStampType.Rfc3161) : null;
+            AuthenticodeSigner.SignFile(path, certificate, key, hash, timestamp);
             return File.ReadAllBytes(path);
         }
         finally
@@ -30,13 +33,14 @@ internal static class Signers
         }
     }
 
-    internal static byte[] SignWithFastCodeSign(byte[] input, string extension, X509Certificate2 certificate, HashAlgorithmName hash)
+    internal static byte[] SignWithFastCodeSign(byte[] input, string extension, X509Certificate2 certificate, HashAlgorithmName hash, HashAlgorithmName? timestampHash = null)
     {
         SignOptions options = new SignOptions
         {
             Certificate = certificate,
             HashAlgorithm = hash,
-            ExistingSignatureBehavior = ExistingSignatureBehavior.Replace
+            ExistingSignatureBehavior = ExistingSignatureBehavior.Replace,
+            Timestamp = timestampHash is HashAlgorithmName th ? new TimestampOptions { TimestampAuthorityUri = TimestampAuthority.Instance.Url, HashAlgorithm = th } : null
         };
 
         return CodeSign.SignData(input.ToArray(), options, "file" + extension).ToArray();
@@ -65,7 +69,7 @@ internal static class Signers
         CodeSignVerificationOptions options = new CodeSignVerificationOptions
         {
             TrustMode = X509ChainTrustMode.CustomRootTrust,
-            CustomTrustRoots = [certificate],
+            CustomTrustRoots = [certificate, TimestampAuthority.Instance.Certificate],
             RevocationMode = X509RevocationMode.NoCheck
         };
 

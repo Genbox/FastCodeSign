@@ -28,7 +28,7 @@ internal static class DifferentialRunner
 
         try
         {
-            windows = Signers.SignWithWindows(input, tc.Extension, certificate, tc.Hash);
+            windows = Signers.SignWithWindows(input, tc.Extension, certificate, tc.Hash, tc.TimestampHash);
         }
         catch (InvalidOperationException ex)
         {
@@ -37,7 +37,7 @@ internal static class DifferentialRunner
 
         try
         {
-            ours = Signers.SignWithFastCodeSign(input, tc.Extension, certificate, tc.Hash);
+            ours = Signers.SignWithFastCodeSign(input, tc.Extension, certificate, tc.Hash, tc.TimestampHash);
         }
         catch (Exception ex) when (ex is InvalidDataException or InvalidFileException or CryptographicException or ArgumentException or NotSupportedException or InvalidOperationException)
         {
@@ -144,7 +144,7 @@ internal static class DifferentialRunner
             oursCms = ExtractScriptCms(ours, tc.Extension);
         }
 
-        foreach (string diff in CmsComparer.Compare(windowsCms, oursCms, SigningKeys.Get(tc.Key), deterministic, ref observed))
+        foreach (string diff in CmsComparer.Compare(windowsCms, oursCms, SigningKeys.Get(tc.Key), deterministic, tc.TimestampHash, ref observed))
             failures.Add("CMS " + diff);
     }
 
@@ -232,6 +232,14 @@ internal static class DifferentialRunner
 
             if (verification.IntegrityStatus != SignatureIntegrityStatus.Valid || verification.TrustStatus != CertificateTrustStatus.Trusted)
                 failures.Add($"FastCodeSign does not verify the Windows signature: integrity {verification.IntegrityStatus}, trust {verification.TrustStatus}. {verification.Diagnostic}");
+
+            if (tc.TimestampHash != null && verification.Signers is not [{ TimestampStatus: TimestampVerificationStatus.Trusted }])
+                failures.Add($"FastCodeSign does not verify the Windows timestamp: {string.Join(", ", verification.Signers.Select(x => x.TimestampStatus))}.");
+
+            CodeSignVerificationResult own = Signers.VerifyWithFastCodeSign(ours, tc.Extension, certificate);
+
+            if (tc.TimestampHash != null && own.Signers is not [{ TimestampStatus: TimestampVerificationStatus.Trusted }])
+                failures.Add($"FastCodeSign does not verify its own timestamp: {string.Join(", ", own.Signers.Select(x => x.TimestampStatus))}.");
         }
         catch (Exception ex) when (ex is InvalidDataException or InvalidFileException or CryptographicException or ArgumentException or NotSupportedException or InvalidOperationException)
         {

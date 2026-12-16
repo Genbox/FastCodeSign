@@ -13,7 +13,8 @@ public class KnownDifferenceTests
     public void ToleratedDifferencesStillOccur()
     {
         KnownDifference observed = DifferentialRunner.Run(PeCases.Get("fixture/exe/Rsa2048-SHA256"), FileFormat.Pe)
-                                   | DifferentialRunner.Run(PeCases.Get("fixture/exe/EcdsaP256-SHA256"), FileFormat.Pe);
+                                   | DifferentialRunner.Run(PeCases.Get("fixture/exe/EcdsaP256-SHA256"), FileFormat.Pe)
+                                   | DifferentialRunner.Run(PeCases.Get("variant/exe/timestamp/Rsa2048-SHA256-ts-SHA256"), FileFormat.Pe);
 
         KnownDifference gone = KnownDifferences.Tolerated & ~observed;
         Assert.True(gone == KnownDifference.None, $"These differences no longer occur. Remove them from KnownDifferences.Tolerated so they are checked strictly: {gone}");

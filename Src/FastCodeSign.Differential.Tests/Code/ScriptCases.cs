@@ -98,5 +98,15 @@ internal static class ScriptCases
         string keyText = Text(".ps1", false, "\r\n", true);
         foreach ((KeyKind key, HashAlgorithmName hash) in SigningCase.KeyMatrix)
             yield return new SigningCase($"ps1/keys/{key}-{hash.Name}", ".ps1", () => [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(keyText)], key, hash);
+
+        // RFC 3161 timestamps from the local authority, in UTF-8, UTF-16 and XML signature blocks
+        foreach ((KeyKind key, HashAlgorithmName hash, HashAlgorithmName timestampHash) in SigningCase.TimestampMatrix)
+            yield return new SigningCase($"ps1/timestamp/{key}-{hash.Name}-ts-{timestampHash.Name}", ".ps1", () => [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(keyText)], key, hash, TimestampHash: timestampHash);
+
+        yield return new SigningCase("ps1/timestamp/utf16le-bom", ".ps1", () => [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes(keyText)], KeyKind.Rsa2048, HashAlgorithmName.SHA256, TimestampHash: HashAlgorithmName.SHA256);
+
+        string xmlText = Text(".ps1xml", false, "\r\n", true);
+        yield return new SigningCase("ps1xml/timestamp/utf8-bom", ".ps1xml", () => [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(xmlText)], KeyKind.Rsa2048, HashAlgorithmName.SHA256, TimestampHash: HashAlgorithmName.SHA256);
+        yield return new SigningCase("ps1/timestamp/resign-over-timestamped-windows-signature", ".ps1", () => Signers.SignWithWindows([.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(keyText)], ".ps1", SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384, HashAlgorithmName.SHA384), KeyKind.Rsa2048, HashAlgorithmName.SHA256, TimestampHash: HashAlgorithmName.SHA256);
     }
 }
