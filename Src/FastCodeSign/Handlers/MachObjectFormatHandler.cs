@@ -581,6 +581,10 @@ public sealed class MachObjectFormatHandler : IFormatHandler
 
         ulong linkEditEnd = context.LinkEdit.FileOffset + context.LinkEdit.FileSize;
 
+        // Apple's codesign only sets the main binary flag and the entitlement-derived exec segment flags for MH_EXECUTE (see signer.cpp in Security)
+        if (context.MachHeader.FileType != MachFileType.Execute)
+            segFlags = ExecSegFlags.None;
+
         ulong codeLimit = Align(linkEditEnd, 16); // Start of SuperBlob (16 byte aligned)
         HashAlgorithmName hashAlgo = signOptions.HashAlgorithm;
         int cdSize = GetCodeDirectorySize(hashAlgo, identifier, teamId, codeLimit, maxSlot, out int idOffset, out int teamIdOffset, out int hashesOffset);

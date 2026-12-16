@@ -167,6 +167,27 @@ public class MachObjectSecurityTests
         Assert.Throws<InvalidDataException>(() => provider.CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho_unsigned" }));
     }
 
+    [Theory]
+    [InlineData(2U, 0x11UL)] // MH_EXECUTE: CS_EXECSEG_MAIN_BINARY | CS_EXECSEG_ALLOW_UNSIGNED
+    [InlineData(6U, 0UL)] // MH_DYLIB
+    [InlineData(8U, 0UL)] // MH_BUNDLE
+    public void ExecSegFlagsDependOnFileType(uint fileType, ulong expectedFlags)
+    {
+        byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"));
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(12), fileType);
+
+        CodeSignProvider provider = CodeSignProvider.FromData(data, new MachObjectFormatHandler());
+        using X509Certificate2 certificate = Constants.GetCert();
+
+        Entitlements entitlements = new Entitlements();
+        entitlements.Add("get-task-allow", true);
+
+        Signature signature = provider.CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho_unsigned", Entitlements = entitlements });
+        byte[] codeDirectory = signature.SignedCms.ContentInfo.Content;
+
+        Assert.Equal(expectedFlags, BinaryPrimitives.ReadUInt64BigEndian(codeDirectory.AsSpan(80))); // execSegFlags
+    }
+
     private static void WriteFatArch(Span<byte> data, int offset, uint sliceOffset)
     {
         BinaryPrimitives.WriteUInt32BigEndian(data[offset..], (uint)CpuType.X86_64);
