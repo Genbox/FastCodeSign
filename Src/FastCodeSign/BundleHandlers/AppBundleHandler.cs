@@ -314,6 +314,10 @@ public sealed class AppBundleHandler : IBundleHandler
         if (value is not Dictionary<string, object> dict)
             throw new InvalidDataException($"Unsupported CodeResources entry type for '{relativePath}'.");
 
+        // Apple's validator accepts a sealed resource marked optional that is absent. When it is present, it must still match its seal.
+        if (dict.TryGetValue("optional", out object? optionalObj) && optionalObj is true && !PathExists(fullPath))
+            return true;
+
         if (dict.TryGetValue("cdhash", out object? cdHashObj) && cdHashObj is byte[] cdHash)
         {
             NestedCode? nested = TryResolveNestedCode(fullPath, Directory.Exists(fullPath));
@@ -493,7 +497,8 @@ public sealed class AppBundleHandler : IBundleHandler
         {
             string relative = sealEntry.RelativePath;
             string entry = sealEntry.FullPath;
-            if (EvaluateRule(rules2, relative).Omit)
+            RuleDecision rule = EvaluateRule(rules2, relative);
+            if (rule.Omit)
                 continue;
 
             if (sealEntry.NestedCode != null)
@@ -503,20 +508,22 @@ public sealed class AppBundleHandler : IBundleHandler
                     ? Requirements.CreateAppleDevDefault(nested.Identifier, certificate)
                     : Requirements.CreateDefault(nested.Identifier, certificate);
 
-                files2.Add(relative, new Dictionary<string, object>(StringComparer.Ordinal)
-                {
-                    { "cdhash", GetExecutableCdHash(nested.ExecutablePath) },
+                Dictionary<string, object> nestedValue = new Dictionary<string, object>(StringComparer.Ordinal) { { "cdhash", GetExecutableCdHash(nested.ExecutablePath) } };
 
-                    // FCS-002/FCS-003: This text corresponds byte-for-byte to the designated requirement retained or generated for nested code.
-                    { "requirement", nestedRequirement.GetDesignatedRequirementText() }
-                });
+                if (rule.Optional)
+                    nestedValue.Add("optional", true);
+
+                // FCS-002/FCS-003: This text corresponds byte-for-byte to the designated requirement retained or generated for nested code.
+                nestedValue.Add("requirement", nestedRequirement.GetDesignatedRequirementText());
+
+                files2.Add(relative, nestedValue);
                 continue;
             }
 
             FileAttributes attrs = File.GetAttributes(entry);
             bool isDir = (attrs & FileAttributes.Directory) != FileAttributes.None;
             bool isReparse = (attrs & FileAttributes.ReparsePoint) != FileAttributes.None;
-            Dictionary<string, object> files2Value = new Dictionary<string, object>(1, StringComparer.Ordinal);
+            Dictionary<string, object> files2Value = new Dictionary<string, object>(2, StringComparer.Ordinal);
 
             if (isReparse)
             {
@@ -533,9 +540,16 @@ public sealed class AppBundleHandler : IBundleHandler
                 if (legacyRule.Matched && !legacyRule.Omit)
                 {
                     fs.Position = 0;
-                    files.Add(relative, SHA1.HashData(fs));
+                    byte[] legacyHash = SHA1.HashData(fs);
+
+                    // Apple's signer writes the plain hash, or {hash, optional} when the legacy rule has flags.
+                    files.Add(relative, legacyRule.Optional ? new Dictionary<string, object>(StringComparer.Ordinal) { { "hash", legacyHash }, { "optional", true } } : legacyHash);
                 }
             }
+
+            // Apple's signer marks resources matched by an optional rule, so the verifier accepts them being absent.
+            if (rule.Optional)
+                files2Value.Add("optional", true);
 
             files2.Add(relative, files2Value);
         }
@@ -807,7 +821,7 @@ public sealed class AppBundleHandler : IBundleHandler
             }
             catch (ArgumentException)
             {
-                return new RuleDecision(false, false, false);
+                return new RuleDecision(false, false, false, false);
             }
 
             if (!matches)
@@ -819,10 +833,24 @@ public sealed class AppBundleHandler : IBundleHandler
                 continue;
 
             selectedWeight = weight;
-            result = new RuleDecision(true, options?.TryGetValue("omit", out object? omit) == true && omit is true, options?.TryGetValue("nested", out object? nested) == true && nested is true);
+            result = new RuleDecision(true, options?.TryGetValue("omit", out object? omit) == true && omit is true, options?.TryGetValue("nested", out object? nested) == true && nested is true, options?.TryGetValue("optional", out object? optional) == true && optional is true);
         }
 
         return result;
+    }
+
+    private static bool PathExists(string path)
+    {
+        try
+        {
+            // GetAttributes does not follow symlinks, so a dangling symlink still counts as present.
+            File.GetAttributes(path);
+            return true;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
     }
 
     private static bool IsRegularFile(string path) => File.Exists(path) && (File.GetAttributes(path) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) == FileAttributes.None;
@@ -854,7 +882,7 @@ public sealed class AppBundleHandler : IBundleHandler
 
     private static string NormalizeRelativePath(string path) => path.Replace(Path.DirectorySeparatorChar, '/').Replace(Path.AltDirectorySeparatorChar, '/');
 
-    private readonly record struct RuleDecision(bool Matched, bool Omit, bool Nested);
+    private readonly record struct RuleDecision(bool Matched, bool Omit, bool Nested, bool Optional);
 
     private sealed record NestedCode(string SealPath, string ExecutablePath, string Identifier, bool IsBundle);
 

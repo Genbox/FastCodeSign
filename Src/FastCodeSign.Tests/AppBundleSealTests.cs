@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Security.Cryptography.X509Certificates;
+using Genbox.FastCodeSign.Internal.MachObject;
 using Genbox.FastCodeSign.Models;
 using Genbox.FastCodeSign.Tests.Code;
 
@@ -109,6 +110,56 @@ public class AppBundleSealTests
             File.WriteAllText(Path.Combine(bundle, "Contents", "Frameworks", "Mantle.framework", "Versions", "A", "Resources", "added.json"), "{}");
 
             Assert.False(CodeSignProvider.FromBundle(bundle).HasValidSignature());
+        }
+        finally
+        {
+            Directory.Delete(bundle, true);
+        }
+    }
+
+    [Fact]
+    public void AppleSignedOptionalResourceMayBeRemoved()
+    {
+        string bundle = Path.Combine(Path.GetTempPath(), $"FastCodeSign-{Guid.NewGuid():N}.app");
+
+        try
+        {
+            ZipFile.ExtractToDirectory(Path.Combine(Constants.FilesDir, "Signed/AppBundle/Discord.dat"), bundle);
+            string resources = Path.Combine(bundle, "Contents", "Frameworks", "Electron Framework.framework", "Versions", "A", "Resources");
+
+            // Electron's CodeResources marks *.lproj files as optional, like codesign does by default
+            Directory.Delete(Path.Combine(resources, "de.lproj"), true);
+            Assert.True(CodeSignProvider.FromBundle(bundle).HasValidSignature());
+
+            // An optional resource that is present must still match its seal
+            File.AppendAllText(Path.Combine(resources, "fr.lproj", "locale.pak"), "x");
+            Assert.False(CodeSignProvider.FromBundle(bundle).HasValidSignature());
+        }
+        finally
+        {
+            Directory.Delete(bundle, true);
+        }
+    }
+
+    [Fact]
+    public void OptionalResourceIsSealedAsOptional()
+    {
+        string bundle = CreateBundle();
+
+        try
+        {
+            string lproj = Path.Combine(bundle, "Contents", "Resources", "de.lproj");
+            Directory.CreateDirectory(lproj);
+            File.WriteAllText(Path.Combine(lproj, "Localizable.strings"), "\"a\" = \"b\";");
+
+            SignBundle(bundle);
+
+            Dictionary<string, object> codeResources = PListSerializer.Deserialize(File.ReadAllBytes(Path.Combine(bundle, "Contents", "_CodeSignature", "CodeResources")));
+            Dictionary<string, object> entry = (Dictionary<string, object>)((Dictionary<string, object>)codeResources["files2"])["Resources/de.lproj/Localizable.strings"];
+            Assert.True(entry["optional"] is true);
+
+            Directory.Delete(lproj, true);
+            Assert.True(CodeSignProvider.FromBundle(bundle).HasValidSignature());
         }
         finally
         {
