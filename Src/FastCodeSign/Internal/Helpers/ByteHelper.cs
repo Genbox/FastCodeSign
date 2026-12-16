@@ -116,9 +116,6 @@ internal static class ByteHelper
         if (leAscii >= (pairs * 3) / 4 && beAscii == 0)
             return Encoding.Unicode;
 
-        if (beAscii >= (pairs * 3) / 4 && leAscii == 0)
-            return Encoding.BigEndianUnicode;
-
         return null;
     }
 

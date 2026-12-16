@@ -8,9 +8,9 @@ namespace Genbox.FastCodeSign.Differential.Tests.Code;
 /// <param name="Input">Creates the unsigned (or previously signed) input.</param>
 /// <param name="Key">The signing key.</param>
 /// <param name="Hash">The file digest algorithm.</param>
-/// <param name="FastCodeSignRefuses">Set when FastCodeSign deliberately refuses an input that Windows signs, such as ANSI scripts that depend on the system code page.</param>
+/// <param name="FastCodeSignRefuses">The exception FastCodeSign must throw for an input that Windows signs but FastCodeSign deliberately refuses, such as ANSI scripts that depend on the system code page.</param>
 /// <param name="BothRefuse">Set when Windows and FastCodeSign must both refuse the input, such as UTF-16 big-endian scripts.</param>
-internal sealed record SigningCase(string Id, string Extension, Func<byte[]> Input, KeyKind Key, HashAlgorithmName Hash, bool FastCodeSignRefuses = false, bool BothRefuse = false)
+internal sealed record SigningCase(string Id, string Extension, Func<byte[]> Input, KeyKind Key, HashAlgorithmName Hash, Type? FastCodeSignRefuses = null, bool BothRefuse = false)
 {
     internal static readonly (KeyKind Key, HashAlgorithmName Hash)[] KeyMatrix =
     [

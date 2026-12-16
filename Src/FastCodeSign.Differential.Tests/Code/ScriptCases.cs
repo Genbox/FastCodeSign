@@ -55,7 +55,8 @@ internal static class ScriptCases
             ("utf16le-bom-nonascii", s => [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes(s)], true, false),
             ("utf16be-bom", s => [.. Encoding.BigEndianUnicode.GetPreamble(), .. Encoding.BigEndianUnicode.GetBytes(s)], false, true),
             ("utf16be-bom-nonascii", s => [.. Encoding.BigEndianUnicode.GetPreamble(), .. Encoding.BigEndianUnicode.GetBytes(s)], true, true),
-            ("utf16le-nobom", Encoding.Unicode.GetBytes, false, false)
+            ("utf16le-nobom", Encoding.Unicode.GetBytes, false, false),
+            ("utf16be-nobom", Encoding.BigEndianUnicode.GetBytes, false, false)
         ];
 
         foreach (string ext in Templates.Keys)
@@ -67,7 +68,11 @@ internal static class ScriptCases
                     foreach (bool finalNewline in new[] { true, false })
                     {
                         string text = Text(ext, nonAscii, newline, finalNewline);
-                        yield return new SigningCase($"{ext[1..]}/{name}/{nlName}{(finalNewline ? "" : "-no-final-newline")}", ext, () => encode(text), KeyKind.Rsa2048, HashAlgorithmName.SHA256, BothRefuse: bothRefuse);
+
+                        // Windows signs a BOM-less big-endian file as 8-bit text full of NUL characters. FastCodeSign also checks the content to pick a handler,
+                        // and finds no manifest or XML root element in such a file.
+                        Type? refuses = name == "utf16be-nobom" && (IsXml(ext) || ext == ".psd1") ? typeof(InvalidOperationException) : null;
+                        yield return new SigningCase($"{ext[1..]}/{name}/{nlName}{(finalNewline ? "" : "-no-final-newline")}", ext, () => encode(text), KeyKind.Rsa2048, HashAlgorithmName.SHA256, refuses, bothRefuse);
                     }
                 }
             }
@@ -81,8 +86,8 @@ internal static class ScriptCases
 
             // ANSI text (or late non-ASCII UTF-8) hashes through the system code page on Windows. FastCodeSign refuses it on purpose rather than guess the code page.
             string late = string.Join("\r\n", Templates[ext]) + "\r\n" + (IsXml(ext) ? $"<!-- {NonAscii} -->" : $"# {NonAscii}") + "\r\n";
-            yield return new SigningCase($"{ext[1..]}/ansi-nonascii-late/crlf", ext, () => Encoding.Latin1.GetBytes(late.Replace('✓', 'x')), KeyKind.Rsa2048, HashAlgorithmName.SHA256, true);
-            yield return new SigningCase($"{ext[1..]}/utf8-nobom-nonascii-late/crlf", ext, () => Encoding.UTF8.GetBytes(late), KeyKind.Rsa2048, HashAlgorithmName.SHA256, true);
+            yield return new SigningCase($"{ext[1..]}/ansi-nonascii-late/crlf", ext, () => Encoding.Latin1.GetBytes(late.Replace('✓', 'x')), KeyKind.Rsa2048, HashAlgorithmName.SHA256, typeof(InvalidDataException));
+            yield return new SigningCase($"{ext[1..]}/utf8-nobom-nonascii-late/crlf", ext, () => Encoding.UTF8.GetBytes(late), KeyKind.Rsa2048, HashAlgorithmName.SHA256, typeof(InvalidDataException));
 
             // Re-signing over an existing Windows signature
             string resign = Text(ext, false, "\r\n", true);

@@ -41,6 +41,16 @@ public class FormatAndBundleSecurityTests
     }
 
     [Fact]
+    public void BomlessUtf16BigEndianPowerShellIsHashedAsEightBitText()
+    {
+        //Windows only detects BOM-less UTF-16 in little-endian order. A big-endian file is read as 8-bit text, NUL characters included.
+        byte[] data = Encoding.BigEndianUnicode.GetBytes("Write-Output 'UTF-16'\r\n");
+        CodeSignProvider provider = CodeSignProvider.FromData(data, fileName: "script.ps1");
+
+        Assert.Equal(SHA256.HashData(Encoding.Unicode.GetBytes(Encoding.Latin1.GetString(data))), provider.ComputeHash());
+    }
+
+    [Fact]
     public void Utf16BigEndianPowerShellIsRejected()
     {
         //Windows refuses to sign UTF-16 big-endian scripts and reports them as unsigned

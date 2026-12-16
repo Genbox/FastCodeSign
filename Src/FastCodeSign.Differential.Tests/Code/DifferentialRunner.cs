@@ -47,10 +47,10 @@ internal static class DifferentialRunner
         List<string> failures = [];
         KnownDifference observed = KnownDifference.None;
 
-        if (tc.FastCodeSignRefuses)
+        if (tc.FastCodeSignRefuses != null)
         {
-            if (oursError is not InvalidDataException)
-                failures.Add($"FastCodeSign was expected to refuse this input with InvalidDataException, but {(oursError == null ? "it signed it" : "threw " + oursError.GetType().Name + ": " + oursError.Message)}.");
+            if (oursError?.GetType() != tc.FastCodeSignRefuses)
+                failures.Add($"FastCodeSign was expected to refuse this input with {tc.FastCodeSignRefuses.Name}, but {(oursError == null ? "it signed it" : "threw " + oursError.GetType().Name + ": " + oursError.Message)}.");
 
             if (windowsError != null)
                 failures.Add($"The case expects Windows to sign this input, but it refused: {windowsError.Message}");
@@ -282,11 +282,9 @@ internal static class DifferentialRunner
         if (data is [0xEF, 0xBB, 0xBF, ..])
             return new UTF8Encoding(true);
 
-        // BOM-less UTF-16: the scripts start with ASCII, so one byte of the first character is zero
+        // BOM-less UTF-16LE: the scripts start with ASCII, so the second byte is zero. Windows reads BOM-less big-endian files as 8-bit text.
         if (data is [not 0, 0, ..])
             return new UnicodeEncoding(false, false);
-        if (data is [0, not 0, ..])
-            return new UnicodeEncoding(true, false);
 
         // The markers are ASCII, so Latin1 finds them in UTF-8 and ANSI text alike, and keeps byte offsets one to one
         return Encoding.Latin1;
