@@ -26,6 +26,7 @@
   </Folder>
   <Project Path="Src/FastCodeSign/FastCodeSign.csproj" />
   <Project Path="Src/FastCodeSign.Benchmarks/FastCodeSign.Benchmarks.csproj" />
+  <Project Path="Src/FastCodeSign.Differential.Tests/FastCodeSign.Differential.Tests.csproj" />
   <Project Path="Src/FastCodeSign.Examples/FastCodeSign.Examples.csproj" />
   <Project Path="Src/FastCodeSign.Native.Authenticode/FastCodeSign.Native.Authenticode.csproj" />
   <Project Path="Src/FastCodeSign.Native.Authenticode.Tests/FastCodeSign.Native.Authenticode.Tests.csproj" />

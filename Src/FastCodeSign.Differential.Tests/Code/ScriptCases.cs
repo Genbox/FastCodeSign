@@ -1,0 +1,96 @@
+using System.Runtime.Versioning;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace Genbox.FastCodeSign.Differential.Tests.Code;
+
+/// <summary>PowerShell script inputs: every signable extension in every encoding Windows recognizes, with CRLF and LF line endings, with and without a final newline.</summary>
+[SupportedOSPlatform("windows")]
+internal static class ScriptCases
+{
+    private const string NonAscii = "Grüße, café, ✓";
+
+    private static readonly Lazy<Dictionary<string, SigningCase>> All = new Lazy<Dictionary<string, SigningCase>>(() => Build().ToDictionary(x => x.Id, StringComparer.Ordinal));
+
+    internal static readonly Dictionary<string, string[]> Templates = new Dictionary<string, string[]>(StringComparer.Ordinal)
+    {
+        [".ps1"] = ["param([string]$Name = 'World')", "Write-Output \"Hello $Name\"", "Get-Date | Out-Null"],
+        [".psm1"] = ["function Get-Greeting {", "    param([string]$Name)", "    \"Hello $Name\"", "}", "Export-ModuleMember -Function Get-Greeting"],
+        [".psd1"] = ["@{", "    ModuleVersion = '1.0.0'", "    GUID = '6f1c4c55-8c1e-4b6c-9d2a-3b1e2f0a9c11'", "    Author = 'FastCodeSign'", "    FunctionsToExport = @('Get-Greeting')", "}"],
+        [".ps1xml"] = ["<?xml version=\"1.0\" encoding=\"utf-8\"?>", "<Types>", "  <Type>", "    <Name>System.String</Name>", "    <Members>", "      <ScriptProperty>", "        <Name>Shout</Name>", "        <GetScriptBlock>$this.ToUpper()</GetScriptBlock>", "      </ScriptProperty>", "    </Members>", "  </Type>", "</Types>"],
+        [".psc1"] = ["<?xml version=\"1.0\" encoding=\"utf-8\"?>", "<PSConsoleFile ConsoleSchemaVersion=\"1.0\">", "  <PSVersion>5.1</PSVersion>", "  <PSSnapIns />", "</PSConsoleFile>"],
+        [".cdxml"] = ["<?xml version=\"1.0\" encoding=\"utf-8\"?>", "<PowerShellMetadata xmlns=\"http://schemas.microsoft.com/cmdlets-over-objects/2009/11\">", "  <Class ClassName=\"root/cimv2/Win32_Service\">", "    <Version>1.0.0.0</Version>", "    <DefaultNoun>DiffService</DefaultNoun>", "    <InstanceCmdlets>", "      <GetCmdletParameters />", "    </InstanceCmdlets>", "  </Class>", "</PowerShellMetadata>"]
+    };
+
+    internal static IEnumerable<string> Ids => All.Value.Keys;
+    internal static SigningCase Get(string id) => All.Value[id];
+
+    internal static bool IsXml(string ext) => ext is ".ps1xml" or ".psc1" or ".cdxml";
+
+    /// <summary>Builds the script text. With <paramref name="nonAscii" />, a comment with non-ASCII text goes on the first line of scripts (within the 32 bytes Windows inspects) and after the declaration in XML.</summary>
+    internal static string Text(string ext, bool nonAscii, string newline, bool finalNewline)
+    {
+        List<string> lines = [.. Templates[ext]];
+
+        if (nonAscii)
+        {
+            if (IsXml(ext))
+                lines.Insert(1, $"<!-- {NonAscii} -->");
+            else
+                lines.Insert(0, $"# {NonAscii}");
+        }
+
+        string text = string.Join(newline, lines);
+        return finalNewline ? text + newline : text;
+    }
+
+    private static IEnumerable<SigningCase> Build()
+    {
+        (string Name, Func<string, byte[]> Encode, bool NonAscii, bool Refused)[] encodings =
+        [
+            ("utf8-bom", s => [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(s)], false, false),
+            ("utf8-bom-nonascii", s => [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(s)], true, false),
+            ("utf8-nobom-ascii", Encoding.UTF8.GetBytes, false, false),
+            ("utf16le-bom", s => [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes(s)], false, false),
+            ("utf16le-bom-nonascii", s => [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes(s)], true, false),
+            ("utf16be-bom", s => [.. Encoding.BigEndianUnicode.GetPreamble(), .. Encoding.BigEndianUnicode.GetBytes(s)], false, false),
+            ("utf16be-bom-nonascii", s => [.. Encoding.BigEndianUnicode.GetPreamble(), .. Encoding.BigEndianUnicode.GetBytes(s)], true, false)
+        ];
+
+        foreach (string ext in Templates.Keys)
+        {
+            foreach ((string name, Func<string, byte[]> encode, bool nonAscii, bool refused) in encodings)
+            {
+                foreach ((string nlName, string newline) in new[] { ("crlf", "\r\n"), ("lf", "\n") })
+                {
+                    foreach (bool finalNewline in new[] { true, false })
+                    {
+                        string text = Text(ext, nonAscii, newline, finalNewline);
+                        yield return new SigningCase($"{ext[1..]}/{name}/{nlName}{(finalNewline ? "" : "-no-final-newline")}", ext, () => encode(text), KeyKind.Rsa2048, HashAlgorithmName.SHA256, refused);
+                    }
+                }
+            }
+
+            // BOM-less UTF-8: Windows picks UTF-8 only when the first 32 bytes hold valid non-ASCII UTF-8, so put it on the first line. XML starts with the ASCII declaration, so it only gets the ANSI case below.
+            if (!IsXml(ext))
+            {
+                string early = Text(ext, true, "\r\n", true);
+                yield return new SigningCase($"{ext[1..]}/utf8-nobom-nonascii-first-line/crlf", ext, () => Encoding.UTF8.GetBytes(early), KeyKind.Rsa2048, HashAlgorithmName.SHA256);
+            }
+
+            // ANSI text (or late non-ASCII UTF-8) hashes through the system code page on Windows. FastCodeSign refuses it on purpose rather than guess the code page.
+            string late = string.Join("\r\n", Templates[ext]) + "\r\n" + (IsXml(ext) ? $"<!-- {NonAscii} -->" : $"# {NonAscii}") + "\r\n";
+            yield return new SigningCase($"{ext[1..]}/ansi-nonascii-late/crlf", ext, () => Encoding.Latin1.GetBytes(late.Replace('✓', 'x')), KeyKind.Rsa2048, HashAlgorithmName.SHA256, true);
+            yield return new SigningCase($"{ext[1..]}/utf8-nobom-nonascii-late/crlf", ext, () => Encoding.UTF8.GetBytes(late), KeyKind.Rsa2048, HashAlgorithmName.SHA256, true);
+
+            // Re-signing over an existing Windows signature
+            string resign = Text(ext, false, "\r\n", true);
+            yield return new SigningCase($"{ext[1..]}/resign-over-windows-signature", ext, () => Signers.SignWithWindows([.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(resign)], ext, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384), KeyKind.Rsa2048, HashAlgorithmName.SHA256);
+        }
+
+        // Every key and digest, on one script
+        string keyText = Text(".ps1", false, "\r\n", true);
+        foreach ((KeyKind key, HashAlgorithmName hash) in SigningCase.KeyMatrix)
+            yield return new SigningCase($"ps1/keys/{key}-{hash.Name}", ".ps1", () => [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(keyText)], key, hash);
+    }
+}

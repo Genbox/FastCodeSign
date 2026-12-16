@@ -1,0 +1,119 @@
+using System.Runtime.Versioning;
+using System.Security.Cryptography;
+using System.Text;
+using static System.Buffers.Binary.BinaryPrimitives;
+
+namespace Genbox.FastCodeSign.Differential.Tests.Code;
+
+/// <summary>The PE inputs: the repository fixtures with every key and digest, edge-case variants, and a sample of the PE files in this machine's System32.</summary>
+[SupportedOSPlatform("windows")]
+internal static class PeCases
+{
+    private const int CorpusMaxSize = 2 * 1024 * 1024;
+
+    private static readonly Lazy<Dictionary<string, SigningCase>> All = new Lazy<Dictionary<string, SigningCase>>(() => Build().ToDictionary(x => x.Id, StringComparer.Ordinal));
+
+    internal static IEnumerable<string> Ids => All.Value.Keys;
+    internal static SigningCase Get(string id) => All.Value[id];
+
+    /// <summary>A few files for the tamper tests: one PE32 and one PE32+ fixture, plus System32 files when available.</summary>
+    internal static IEnumerable<(string Name, string Extension, byte[] Data)> TamperInputs()
+    {
+        yield return ("fixture/dll (PE32)", ".dll", Fixture("dll"));
+        yield return ("fixture/exe (PE32+)", ".exe", Fixture("exe"));
+
+        foreach (string path in CorpusFiles().Where(x => x.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)).Take(3))
+            yield return ($"system32/{Path.GetFileName(path)}", Path.GetExtension(path), File.ReadAllBytes(path));
+    }
+
+    private static IEnumerable<SigningCase> Build()
+    {
+        // 1) Every repository fixture with every key and digest
+        foreach (string path in Directory.GetFiles(Path.Combine(Workspace.FilesDir, "Unsigned", "WinPe"), "*_unsigned.dat").Order(StringComparer.Ordinal))
+        {
+            string name = Path.GetFileName(path);
+            string ext = "." + name[..name.IndexOf('_', StringComparison.Ordinal)];
+
+            foreach ((KeyKind key, HashAlgorithmName hash) in SigningCase.KeyMatrix)
+                yield return new SigningCase($"fixture/{ext[1..]}/{key}-{hash.Name}", ext, () => File.ReadAllBytes(path), key, hash);
+        }
+
+        // 2) Edge cases built from a PE32 and a PE32+ fixture
+        foreach (string kind in (string[])["dll", "exe"])
+        {
+            string ext = "." + kind;
+            string prefix = $"variant/{kind}";
+
+            foreach (int size in (int[])[1, 7, 8, 513])
+                yield return Rsa($"{prefix}/overlay-{size}", ext, () => [.. Fixture(kind), .. Enumerable.Repeat((byte)0xCC, size)]);
+
+            yield return Rsa($"{prefix}/checksum-garbage", ext, () => WithChecksum(Fixture(kind), 0xDEADBEEF));
+            yield return Rsa($"{prefix}/checksum-zero", ext, () => WithChecksum(Fixture(kind), 0));
+            yield return Rsa($"{prefix}/resign-over-windows-signature", ext, () => Signers.SignWithWindows(Fixture(kind), ext, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384));
+            yield return Rsa($"{prefix}/resign-over-fastcodesign-signature", ext, () => Signers.SignWithFastCodeSign(Fixture(kind), ext, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384));
+            yield return Rsa($"{prefix}/resign-over-overlay-and-signature", ext, () => Signers.SignWithWindows([.. Fixture(kind), .. Enumerable.Repeat((byte)0xCC, 7)], ext, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA256));
+        }
+
+        // 3) Real-world files. Most already carry a Microsoft signature, which both signers replace.
+        foreach (string path in CorpusFiles())
+            yield return Rsa($"system32/{Path.GetFileName(path)}", Path.GetExtension(path).ToLowerInvariant(), () => File.ReadAllBytes(path));
+    }
+
+    private static SigningCase Rsa(string id, string ext, Func<byte[]> input) => new SigningCase(id, ext, input, KeyKind.Rsa2048, HashAlgorithmName.SHA256);
+
+    private static byte[] Fixture(string kind) => File.ReadAllBytes(Path.Combine(Workspace.FilesDir, "Unsigned", "WinPe", kind + "_unsigned.dat"));
+
+    private static byte[] WithChecksum(byte[] data, uint checksum)
+    {
+        WriteUInt32LittleEndian(data.AsSpan(PeLayout.Read(data).ChecksumOffset), checksum);
+        return data;
+    }
+
+    /// <summary>
+    /// A sample of System32 files up to 2 MiB, so a run covers many linkers and layouts without taking long. A file is picked by a hash of its own name,
+    /// so files that Windows Update adds or removes do not change which other files are picked.
+    /// </summary>
+    private static IEnumerable<string> CorpusFiles()
+    {
+        if (!OperatingSystem.IsWindows())
+            return [];
+
+        string system32 = Environment.GetFolderPath(Environment.SpecialFolder.System);
+
+        // About 1 in 50 DLLs, 1 in 20 EXEs and 1 in 25 drivers
+        return Sample(system32, "*.dll", 50)
+              .Concat(Sample(system32, "*.exe", 20))
+              .Concat(Sample(Path.Combine(system32, "drivers"), "*.sys", 25));
+    }
+
+    private static string[] Sample(string dir, string pattern, uint oneIn)
+    {
+        if (!Directory.Exists(dir))
+            return [];
+
+        return Directory.EnumerateFiles(dir, pattern, SearchOption.TopDirectoryOnly)
+                        .Where(x => Picked(Path.GetFileName(x), oneIn) && IsReadablePe(x))
+                        .Order(StringComparer.OrdinalIgnoreCase)
+                        .ToArray();
+    }
+
+    private static bool Picked(string name, uint oneIn) => ReadUInt32LittleEndian(SHA256.HashData(Encoding.UTF8.GetBytes(name.ToUpperInvariant()))) % oneIn == 0;
+
+    private static bool IsReadablePe(string path)
+    {
+        try
+        {
+            FileInfo info = new FileInfo(path);
+            if (info.Length < 1024 || info.Length > CorpusMaxSize)
+                return false;
+
+            using FileStream fs = info.OpenRead();
+            Span<byte> mz = stackalloc byte[2];
+            return fs.Read(mz) == 2 && mz[0] == 'M' && mz[1] == 'Z';
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+}
