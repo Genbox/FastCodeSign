@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Unicode;
 using Genbox.FastCodeSign.Abstracts;
 
 namespace Genbox.FastCodeSign.Internal.TextFile;
@@ -15,11 +16,28 @@ internal sealed class TextContext : IContext
     internal required byte[] FooterSig { get; init; }
     internal required Encoding Encoding { get; init; }
 
+    /// <summary>True when Windows decodes the file with the system ANSI code page, which is not known to us.</summary>
+    internal bool UsesAnsiCodePage { get; init; }
+
     public required bool IsSigned { get; init; }
 
     public static TextContext Create(ReadOnlySpan<byte> data, string commentStart, string commentEnd, Encoding? encoding)
     {
-        encoding ??= DetectEncoding(data) ?? Utf8Encoding; //We default to UTF8, but throw on invalid bytes, in case the guess was wrong
+        bool usesAnsiCodePage = false;
+
+        if (encoding == null)
+        {
+            encoding = DetectEncoding(data);
+
+            if (encoding == null)
+            {
+                //Without a BOM, Windows only decodes the file as UTF-8 when the first 32 bytes are valid UTF-8 and contain non-ASCII characters.
+                //Otherwise, it decodes the file with the system ANSI code page. Both are ASCII compatible, so we use UTF-8 (throws on invalid bytes) to find the signature.
+                ReadOnlySpan<byte> prefix = data[..Math.Min(data.Length, 32)];
+                usesAnsiCodePage = !prefix.ContainsAnyExceptInRange((byte)0, (byte)0x7F) || !Utf8.IsValid(prefix);
+                encoding = Utf8Encoding;
+            }
+        }
 
         Span<byte> buffer = stackalloc byte[150];
 
@@ -86,7 +104,8 @@ internal sealed class TextContext : IContext
             HeaderSig = header,
             FooterIdx = footerIdx,
             FooterSig = footer,
-            Encoding = encoding
+            Encoding = encoding,
+            UsesAnsiCodePage = usesAnsiCodePage
         };
     }
 }

@@ -55,9 +55,22 @@ public abstract class TextFormatHandler(string commentStart, string commentEnd, 
         if (context.IsSigned)
             data = data[..obj.HeaderIdx];
 
-        //If the input data is UTF8, we need to convert it to UTF16.
-        if (obj.Encoding.CodePage == 65001) // input UTF-8, hashing over UTF-16
-            data = Encoding.Convert(Encoding.UTF8, Encoding.Unicode, data.ToArray());
+        //Windows decodes such files with the system ANSI code page. It is only the same on all systems when the data is ASCII.
+        if (obj.UsesAnsiCodePage && data.ContainsAnyExceptInRange((byte)0, (byte)0x7F))
+            throw new InvalidDataException("The file has no BOM and does not start with UTF-8 text, so Windows decodes it with the system ANSI code page. Specify the encoding or save the file with a BOM.");
+
+        //If the input data is not UTF-16, we need to convert it to UTF-16.
+        if (obj.Encoding.CodePage is not (1200 or 1201))
+        {
+            try
+            {
+                data = Encoding.Convert(obj.Encoding, Encoding.Unicode, data.ToArray());
+            }
+            catch (DecoderFallbackException e)
+            {
+                throw new InvalidDataException("The file contains data that is invalid in encoding " + obj.Encoding.WebName, e);
+            }
+        }
 
         using IncrementalHash hasher = IncrementalHash.CreateHash(hashAlgorithm);
         hasher.AppendData(data);
@@ -87,10 +100,34 @@ public abstract class TextFormatHandler(string commentStart, string commentEnd, 
 
         if (obj.Encoding.CodePage is 1200 or 1201)
             WriteUtf16(obj, allocation, startComment, endComment, newLine, encoded);
-        else if (obj.Encoding.CodePage == 65001)
+        else if (obj.Encoding.CodePage == 65001 || IsSingleByteAscii(obj.Encoding)) // UTF-8, or an ANSI code page given by the user
             WriteUtf8(obj, allocation, startComment, endComment, newLine, encoded);
         else
             throw new InvalidOperationException("Invalid encoding: " + obj.Encoding.CodePage);
+    }
+
+    private static bool IsSingleByteAscii(Encoding encoding)
+    {
+        //The signature is written as ASCII, so we only support single-byte encodings that encode ASCII as ASCII
+        if (!encoding.IsSingleByte)
+            return false;
+
+        Span<char> chars = stackalloc char[128];
+        Span<byte> bytes = stackalloc byte[128];
+
+        for (int i = 0; i < chars.Length; i++)
+            chars[i] = (char)i;
+
+        if (encoding.GetBytes(chars, bytes) != bytes.Length)
+            return false;
+
+        for (int i = 0; i < bytes.Length; i++)
+        {
+            if (bytes[i] != i)
+                return false;
+        }
+
+        return true;
     }
 
     bool IFormatHandler.ExtractHashFromSignedCms(SignedCms signedCms, [NotNullWhen(true)]out byte[]? digest, out HashAlgorithmName algo)

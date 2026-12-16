@@ -1,6 +1,11 @@
+using System.Security.Cryptography;
+using System.Security.Cryptography.Pkcs;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Genbox.FastCodeSign.Allocations;
 using Genbox.FastCodeSign.BundleHandlers;
+using Genbox.FastCodeSign.Handlers;
+using Genbox.FastCodeSign.Models;
 using Genbox.FastCodeSign.Tests.Code;
 
 namespace Genbox.FastCodeSign.Tests;
@@ -65,6 +70,55 @@ public class FormatAndBundleSecurityTests
         CodeSignProvider provider = CodeSignProvider.FromData(Encoding.UTF8.GetBytes(sb.ToString()), fileName: "script.ps1");
 
         Assert.Throws<InvalidDataException>(() => provider.GetSignature());
+    }
+
+    [Theory]
+    [InlineData(new byte[] { 0x23, 0x20, 0xE9, 0x0D, 0x0A })] //Windows-1252 'é' in the first 32 bytes
+    [InlineData(new byte[] { 0x23, 0x20, 0xC3, 0xA9, 0x20, 0xE9, 0x0D, 0x0A })] //Invalid UTF-8 in the first 32 bytes
+    [InlineData(new byte[] { 0x23, 0x23, 0x23, 0x23, 0x23, 0x23, 0x23, 0x23, 0x23, 0x23, 0x23, 0x23, 0x23, 0x23, 0x23, 0x23, 0x23, 0x23, 0x23, 0x23, 0x23, 0x23, 0x23, 0x23, 0x23, 0x23, 0x23, 0x23, 0x23, 0x23, 0x23, 0x23, 0x0D, 0x0A, 0xC3, 0xA9 })] //UTF-8 after the first 32 bytes
+    public void BomlessPowerShellDecodedWithAnsiCodePageIsRejected(byte[] data)
+    {
+        //Without a BOM, Windows only uses UTF-8 when the first 32 bytes are valid UTF-8 with non-ASCII characters. Otherwise, it uses the system ANSI code page.
+        CodeSignProvider provider = CodeSignProvider.FromData(data, fileName: "script.ps1");
+
+        Assert.Throws<InvalidDataException>(() => provider.ComputeHash());
+    }
+
+    [Fact]
+    public void BomlessUtf8PowerShellWithInvalidDataIsRejected()
+    {
+        byte[] data = [0x23, 0x20, 0xC3, 0xA9, 0x0D, 0x0A, .. Encoding.ASCII.GetBytes(new string('#', 32)), 0xE9, 0x0D, 0x0A];
+        CodeSignProvider provider = CodeSignProvider.FromData(data, fileName: "script.ps1");
+
+        Assert.Throws<InvalidDataException>(() => provider.ComputeHash());
+    }
+
+    [Fact]
+    public void BomlessUtf8PowerShellIsHashedAsUtf16()
+    {
+        const string script = "Write-Host 'héllo'\r\n";
+        CodeSignProvider provider = CodeSignProvider.FromData(Encoding.UTF8.GetBytes(script), fileName: "script.ps1");
+
+        Assert.Equal(SHA256.HashData(Encoding.Unicode.GetBytes(script)), provider.ComputeHash());
+    }
+
+    [Fact]
+    public void AnsiPowerShellWithExplicitEncodingCanBeSigned()
+    {
+        const string script = "Write-Host 'héllo'\r\n";
+        Encoding encoding = Encoding.Latin1;
+        byte[] data = encoding.GetBytes(script);
+        CodeSignProvider provider = CodeSignProvider.FromData(data, new PowerShellScriptFormatHandler(encoding));
+
+        //Windows hashes the UTF-16 text decoded with the code page
+        Assert.Equal(SHA256.HashData(Encoding.Unicode.GetBytes(script)), provider.ComputeHash());
+
+        using X509Certificate2 certificate = Constants.GetCert();
+        provider.WriteSignature(provider.CreateSignature(new SignOptions { Certificate = certificate }));
+
+        SignedCms? signedCms = provider.GetSignature();
+        Assert.NotNull(signedCms);
+        Assert.True(provider.HasValidSignature(signedCms));
     }
 
     [Fact]
