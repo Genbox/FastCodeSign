@@ -40,7 +40,7 @@ public class Entitlements
 
         byte[] buffer = new byte[8 + xmlBytes.Length];
         WriteUInt32BigEndian(buffer, (uint)CsMagic.Entitlements);
-        WriteUInt32BigEndian(buffer[4..], (uint)buffer.Length);
+        WriteUInt32BigEndian(buffer.AsSpan(4), (uint)buffer.Length);
         xmlBytes.CopyTo(buffer.AsSpan(8, xmlBytes.Length));
 
         return buffer;
@@ -91,7 +91,7 @@ public class Entitlements
 
         byte[] buffer = new byte[8 + asn1Bytes.Length];
         WriteUInt32BigEndian(buffer, (uint)CsMagic.EntitlementsDer);
-        WriteUInt32BigEndian(buffer[4..], (uint)buffer.Length);
+        WriteUInt32BigEndian(buffer.AsSpan(4), (uint)buffer.Length);
         asn1Bytes.CopyTo(buffer.AsSpan(8, asn1Bytes.Length));
 
         return buffer;
