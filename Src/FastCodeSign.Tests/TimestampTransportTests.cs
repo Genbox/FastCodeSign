@@ -1,3 +1,4 @@
+using System.Formats.Asn1;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -6,6 +7,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Genbox.FastCodeSign.Handlers;
 using Genbox.FastCodeSign.Models;
+using Genbox.FastCodeSign.Tests.Code;
 
 namespace Genbox.FastCodeSign.Tests;
 
@@ -82,6 +84,37 @@ public class TimestampTransportTests
         Assert.Equal(SignatureIntegrityStatus.Invalid, result.IntegrityStatus);
     }
 
+    [Theory]
+    [InlineData("Unsigned/MachO/macho_unsigned.dat", "macho_unsigned", "1.2.840.113549.1.9.16.2.14")]
+    [InlineData("Unsigned/WinPe/exe_unsigned.dat", "exe_unsigned.exe", "1.3.6.1.4.1.311.3.3.1")]
+    public async Task SignAsync_UsesTimestampAttributeOfFormat(string file, string fileName, string expectedOid)
+    {
+        // Apple's SecCmsSignerInfoAddTimeStamp stores the token as id-aa-timeStampToken, while Authenticode uses szOID_RFC3161_counterSign
+        using X509Certificate2 certificate = CreateCertificate();
+        using X509Certificate2 tsaCertificate = CreateTimestampCertificate();
+        using HttpClient client = new HttpClient(new TimestampAuthorityHandler(tsaCertificate));
+        byte[] data = await File.ReadAllBytesAsync(Path.Combine(Constants.FilesDir, file), TestContext.Current.CancellationToken);
+        CodeSignProvider provider = CodeSignProvider.FromData(data, fileName: fileName);
+
+        await provider.SignAsync(CreateOptions(certificate, client), cancellationToken: TestContext.Current.CancellationToken);
+
+        SignedCms? signature = provider.GetSignature();
+        Assert.NotNull(signature);
+        CryptographicAttributeObject attribute = Assert.Single(signature.SignerInfos[0].UnsignedAttributes.Cast<CryptographicAttributeObject>());
+        Assert.Equal(expectedOid, attribute.Oid.Value);
+
+        CodeSignVerificationResult result = provider.VerifySignature(new CodeSignVerificationOptions
+        {
+            TrustMode = X509ChainTrustMode.CustomRootTrust,
+            CustomTrustRoots = [certificate, tsaCertificate],
+            RevocationMode = X509RevocationMode.NoCheck,
+            ApplicationPolicyOids = []
+        });
+
+        Assert.Equal(SignatureIntegrityStatus.Valid, result.IntegrityStatus);
+        Assert.Equal(TimestampVerificationStatus.Trusted, Assert.Single(result.Signers[0].Timestamps).Status);
+    }
+
     private static CodeSignProvider CreateProvider() => CodeSignProvider.FromData(Encoding.UTF8.GetBytes("Write-Output 'timestamp transport test'\r\n"), new PowerShellScriptFormatHandler(Encoding.UTF8));
 
     private static SignOptions CreateOptions(X509Certificate2 certificate, HttpClient client) => new SignOptions
@@ -99,6 +132,52 @@ public class TimestampTransportTests
         using RSA key = RSA.Create(2048);
         CertificateRequest request = new CertificateRequest("CN=Timestamp Transport Test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+    }
+
+    private static X509Certificate2 CreateTimestampCertificate()
+    {
+        using RSA key = RSA.Create(2048);
+        CertificateRequest request = new CertificateRequest("CN=Timestamp Authority Test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.8")], true));
+        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+    }
+
+    /// <summary>A minimal RFC3161 timestamp authority</summary>
+    private sealed class TimestampAuthorityHandler(X509Certificate2 certificate) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            byte[] encodedRequest = await request.Content!.ReadAsByteArrayAsync(cancellationToken);
+            Assert.True(Rfc3161TimestampRequest.TryDecode(encodedRequest, out Rfc3161TimestampRequest? timestampRequest, out _));
+
+            Rfc3161TimestampTokenInfo tokenInfo = new Rfc3161TimestampTokenInfo(new Oid("1.2.3.4"), timestampRequest.HashAlgorithmId, timestampRequest.GetMessageHash(), new byte[] { 1 }, DateTimeOffset.UtcNow, nonce: timestampRequest.GetNonce());
+
+            // ESS signing-certificate-v2 (RFC 5035) with the default SHA-256 hash algorithm
+            AsnWriter essWriter = new AsnWriter(AsnEncodingRules.DER);
+            using (essWriter.PushSequence())
+            using (essWriter.PushSequence())
+            using (essWriter.PushSequence())
+                essWriter.WriteOctetString(SHA256.HashData(certificate.RawData));
+
+            CmsSigner signer = new CmsSigner(SubjectIdentifierType.IssuerAndSerialNumber, certificate);
+            signer.SignedAttributes.Add(new AsnEncodedData("1.2.840.113549.1.9.16.2.47", essWriter.Encode()));
+
+            SignedCms token = new SignedCms(new ContentInfo(new Oid("1.2.840.113549.1.9.16.1.4"), tokenInfo.Encode()));
+            token.ComputeSignature(signer);
+
+            AsnWriter writer = new AsnWriter(AsnEncodingRules.DER);
+            using (writer.PushSequence())
+            {
+                using (writer.PushSequence())
+                    writer.WriteInteger(0); // granted
+
+                writer.WriteEncodedValue(token.Encode());
+            }
+
+            ByteArrayContent content = new ByteArrayContent(writer.Encode());
+            content.Headers.ContentType = new MediaTypeHeaderValue("application/timestamp-reply");
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+        }
     }
 
     private sealed class TimestampResponseHandler(byte[] response, string contentType) : HttpMessageHandler

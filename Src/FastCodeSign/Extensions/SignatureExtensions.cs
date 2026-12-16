@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
+using Genbox.FastCodeSign.Internal;
+using Genbox.FastCodeSign.Internal.WinPe.Spc;
 using Genbox.FastCodeSign.Models;
 
 namespace Genbox.FastCodeSign.Extensions;
@@ -11,7 +13,7 @@ public static class SignatureExtensions
     {
         ArgumentNullException.ThrowIfNull(signature);
         ArgumentNullException.ThrowIfNull(timestampOptions);
-        await ApplyTimestampAsync(signature.SignedCmsSignatures.SelectMany(static signedCms => signedCms.SignerInfos.Cast<SignerInfo>()), timestampOptions, cancellationToken).ConfigureAwait(false);
+        await ApplyTimestampAsync(signature.SignedCmsSignatures, timestampOptions, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Applies an RFC3161 timestamp to every signer in a bundle signature.</summary>
@@ -20,10 +22,10 @@ public static class SignatureExtensions
         ArgumentNullException.ThrowIfNull(signature);
         ArgumentNullException.ThrowIfNull(timestampOptions);
 
-        await ApplyTimestampAsync(signature.Signatures.SelectMany(static item => item.SignedCmsSignatures).SelectMany(static signedCms => signedCms.SignerInfos.Cast<SignerInfo>()), timestampOptions, cancellationToken).ConfigureAwait(false);
+        await ApplyTimestampAsync(signature.Signatures.SelectMany(static item => item.SignedCmsSignatures), timestampOptions, cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task ApplyTimestampAsync(IEnumerable<SignerInfo> signerInfos, TimestampOptions timestampOptions, CancellationToken cancellationToken)
+    private static async Task ApplyTimestampAsync(IEnumerable<SignedCms> signedCmsSignatures, TimestampOptions timestampOptions, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(timestampOptions.TimestampAuthorityUri, nameof(timestampOptions));
         ValidateTimeout(timestampOptions.Timeout);
@@ -37,8 +39,13 @@ public static class SignatureExtensions
         try
         {
             List<(SignerInfo SignerInfo, AsnEncodedData Attribute)> attributes = new List<(SignerInfo, AsnEncodedData)>();
-            foreach (SignerInfo signerInfo in signerInfos)
-                attributes.Add((signerInfo, await GetTimestampAttributeAsync(signerInfo, timestampOptions, client, cancellationToken).ConfigureAwait(false)));
+            foreach (SignedCms signedCms in signedCmsSignatures)
+            {
+                string attributeOid = GetTimestampAttributeOid(signedCms);
+
+                foreach (SignerInfo signerInfo in signedCms.SignerInfos)
+                    attributes.Add((signerInfo, await GetTimestampAttributeAsync(signerInfo, attributeOid, timestampOptions, client, cancellationToken).ConfigureAwait(false)));
+            }
 
             cancellationToken.ThrowIfCancellationRequested();
             foreach ((SignerInfo signerInfo, AsnEncodedData attribute) in attributes)
@@ -50,19 +57,23 @@ public static class SignatureExtensions
         }
     }
 
-    private static Task<AsnEncodedData> GetTimestampAttributeAsync(SignerInfo signerInfo, TimestampOptions timestampOptions, HttpClient client, CancellationToken cancellationToken)
+    // Authenticode (PE and scripts) stores the RFC3161 token under szOID_RFC3161_counterSign. Everything else, such as Apple code
+    // signatures, uses id-aa-timeStampToken from RFC 3161 appendix A, which is what Apple's SecCmsSignerInfoAddTimeStamp writes.
+    private static string GetTimestampAttributeOid(SignedCms signedCms) => signedCms.ContentInfo.ContentType.Value == SpcIndirectDataContent.ObjectIdentifier.Value ? OidConstants.MsCounterSign : OidConstants.Rfc3161TimestampToken;
+
+    private static Task<AsnEncodedData> GetTimestampAttributeAsync(SignerInfo signerInfo, string attributeOid, TimestampOptions timestampOptions, HttpClient client, CancellationToken cancellationToken)
     {
         if (timestampOptions.Timeout is not TimeSpan timeout)
-            return signerInfo.GetTimestampAttributeAsync(timestampOptions.TimestampAuthorityUri, timestampOptions.HashAlgorithm, client, timestampOptions.MaximumResponseSizeBytes, timestampOptions.RequireResponseContentType, cancellationToken);
+            return signerInfo.GetTimestampAttributeAsync(timestampOptions.TimestampAuthorityUri, timestampOptions.HashAlgorithm, client, timestampOptions.MaximumResponseSizeBytes, timestampOptions.RequireResponseContentType, attributeOid, cancellationToken);
 
-        return GetTimestampAttributeWithTimeoutAsync(signerInfo, timestampOptions.TimestampAuthorityUri, timestampOptions.HashAlgorithm, client, timestampOptions.MaximumResponseSizeBytes, timestampOptions.RequireResponseContentType, timeout, cancellationToken);
+        return GetTimestampAttributeWithTimeoutAsync(signerInfo, attributeOid, timestampOptions.TimestampAuthorityUri, timestampOptions.HashAlgorithm, client, timestampOptions.MaximumResponseSizeBytes, timestampOptions.RequireResponseContentType, timeout, cancellationToken);
     }
 
-    private static async Task<AsnEncodedData> GetTimestampAttributeWithTimeoutAsync(SignerInfo signerInfo, Uri timestampAuthorityUri, HashAlgorithmName hashAlgorithm, HttpClient client, int maximumResponseSizeBytes, bool requireResponseContentType, TimeSpan timeout, CancellationToken cancellationToken)
+    private static async Task<AsnEncodedData> GetTimestampAttributeWithTimeoutAsync(SignerInfo signerInfo, string attributeOid, Uri timestampAuthorityUri, HashAlgorithmName hashAlgorithm, HttpClient client, int maximumResponseSizeBytes, bool requireResponseContentType, TimeSpan timeout, CancellationToken cancellationToken)
     {
         using CancellationTokenSource timeoutCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCancellation.CancelAfter(timeout);
-        return await signerInfo.GetTimestampAttributeAsync(timestampAuthorityUri, hashAlgorithm, client, maximumResponseSizeBytes, requireResponseContentType, timeoutCancellation.Token).ConfigureAwait(false);
+        return await signerInfo.GetTimestampAttributeAsync(timestampAuthorityUri, hashAlgorithm, client, maximumResponseSizeBytes, requireResponseContentType, attributeOid, timeoutCancellation.Token).ConfigureAwait(false);
     }
 
     private static void ValidateTimeout(TimeSpan? timeout)

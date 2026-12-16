@@ -107,7 +107,7 @@ public static class SignerInfoExtensions
     }
 
     /// <summary>
-    /// Countersign a SignerInfo using RFC3161.
+    /// Countersign a SignerInfo using RFC3161. The token is stored in the Authenticode attribute (1.3.6.1.4.1.311.3.3.1).
     /// </summary>
     /// <param name="signerInfo">The signer info</param>
     /// <param name="url">The URL of the timestamp server</param>
@@ -120,7 +120,7 @@ public static class SignerInfoExtensions
     }
 
     /// <summary>
-    /// Countersign a SignerInfo using RFC3161.
+    /// Countersign a SignerInfo using RFC3161. The token is stored in the Authenticode attribute (1.3.6.1.4.1.311.3.3.1).
     /// </summary>
     /// <param name="signerInfo">The signer info</param>
     /// <param name="timestampAuthorityUri">The URI of the timestamp server</param>
@@ -146,9 +146,9 @@ public static class SignerInfoExtensions
         }
     }
 
-    internal static async Task<AsnEncodedData> GetTimestampAttributeAsync(this SignerInfo signerInfo, Uri timestampAuthorityUri, HashAlgorithmName hashAlgorithm, HttpClient httpClient, CancellationToken cancellationToken) => await signerInfo.GetTimestampAttributeAsync(timestampAuthorityUri, hashAlgorithm, httpClient, TimestampOptions.DefaultMaximumResponseSizeBytes, false, cancellationToken).ConfigureAwait(false);
+    internal static async Task<AsnEncodedData> GetTimestampAttributeAsync(this SignerInfo signerInfo, Uri timestampAuthorityUri, HashAlgorithmName hashAlgorithm, HttpClient httpClient, CancellationToken cancellationToken) => await signerInfo.GetTimestampAttributeAsync(timestampAuthorityUri, hashAlgorithm, httpClient, TimestampOptions.DefaultMaximumResponseSizeBytes, false, OidConstants.MsCounterSign, cancellationToken).ConfigureAwait(false);
 
-    internal static async Task<AsnEncodedData> GetTimestampAttributeAsync(this SignerInfo signerInfo, Uri timestampAuthorityUri, HashAlgorithmName hashAlgorithm, HttpClient httpClient, int maximumResponseSizeBytes, bool requireResponseContentType, CancellationToken cancellationToken)
+    internal static async Task<AsnEncodedData> GetTimestampAttributeAsync(this SignerInfo signerInfo, Uri timestampAuthorityUri, HashAlgorithmName hashAlgorithm, HttpClient httpClient, int maximumResponseSizeBytes, bool requireResponseContentType, string attributeOid, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(signerInfo);
         ArgumentNullException.ThrowIfNull(timestampAuthorityUri);
@@ -165,7 +165,7 @@ public static class SignerInfoExtensions
 
         byte[] data = await SendRequestAsync(httpClient, timestampAuthorityUri, content, maximumResponseSizeBytes, requireResponseContentType, cancellationToken).ConfigureAwait(false);
         Rfc3161TimestampToken token = request.ProcessResponse(data, out _);
-        return new AsnEncodedData(OidConstants.MsCounterSign, token.AsSignedCms().Encode());
+        return new AsnEncodedData(attributeOid, token.AsSignedCms().Encode());
     }
 
     private static async Task<byte[]> SendRequestAsync(HttpClient client, Uri timestampAuthorityUri, ByteArrayContent content, int maximumResponseSizeBytes, bool requireResponseContentType, CancellationToken cancellationToken)
