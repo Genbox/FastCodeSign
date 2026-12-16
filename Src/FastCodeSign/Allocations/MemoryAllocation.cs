@@ -8,6 +8,10 @@ public sealed class MemoryAllocation(Memory<byte> data) : IAllocation
 {
     private Memory<byte> _data = data; //We keep this field because we ref it in SetLength()
 
+    internal Memory<byte> Data => _data;
+
+    internal void ReplaceWith(MemoryAllocation completed) => _data = completed._data;
+
     public Span<byte> GetSpan() => _data.Span;
 
     public void SetLength(uint length)

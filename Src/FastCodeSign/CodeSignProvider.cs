@@ -469,9 +469,14 @@ public class CodeSignProvider
 
         await stagedProvider.SignStagedAsync(signOptions, formatOptions, cancellationToken).ConfigureAwait(false);
 
-        byte[] result = stagedAllocation.GetSpan().ToArray();
-        Allocation.SetLength((uint)result.Length);
-        result.CopyTo(Allocation.GetSpan());
+        if (Allocation is MemoryAllocation memory)
+        {
+            memory.ReplaceWith(stagedAllocation);
+            return;
+        }
+
+        Allocation.SetLength((uint)stagedAllocation.Data.Length);
+        stagedAllocation.Data.Span.CopyTo(Allocation.GetSpan());
     }
 
     internal async Task SignStagedAsync(SignOptions signOptions, IFormatOptions? formatOptions, CancellationToken cancellationToken)

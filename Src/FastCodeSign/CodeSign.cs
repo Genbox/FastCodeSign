@@ -141,9 +141,10 @@ public static class CodeSign
 
     public static async Task<Memory<byte>> SignDataAsync(byte[] data, SignOptions signOptions, IFormatOptions? formatOptions, string? fileName = null, bool skipExtCheck = false, CancellationToken cancellationToken = default)
     {
-        CodeSignProvider provider = CodeSignProvider.FromData(data, null, fileName, skipExtCheck);
+        MemoryAllocation allocation = new MemoryAllocation(data);
+        CodeSignProvider provider = CodeSignProvider.FromAllocation(allocation, null, fileName, skipExtCheck);
         await provider.SignAsync(signOptions, formatOptions, cancellationToken).ConfigureAwait(false);
-        return provider.Allocation.GetSpan().ToArray();
+        return allocation.Data;
     }
 
     public static void SignBundle(string path, X509Certificate2 cert) => SignBundle(path, new SignOptions
