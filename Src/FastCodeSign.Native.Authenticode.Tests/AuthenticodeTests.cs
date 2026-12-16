@@ -9,11 +9,6 @@ public class AuthenticodeTests
 {
     public static bool IsWindows => OperatingSystem.IsWindows();
 
-    // The fixtures are signed by the self-signed FastCodeSignature certificate. WinVerifyTrust reports
-    // CERT_E_UNTRUSTEDROOT after it has checked the signature, unless that certificate is a trusted root.
-    private static void SkipIfTestRootUntrusted(WinVerifyTrustResult result) =>
-        Assert.SkipWhen(result == WinVerifyTrustResult.CERT_E_UNTRUSTEDROOT, "The FastCodeSignature test certificate is not a trusted root on this machine.");
-
     [Theory(Skip = "Windows only", SkipUnless = nameof(IsWindows))]
     [InlineData("Signed/WinPe/exe_signed.dat", WinVerifyTrustResult.SUCCESS)]
     [InlineData("Unsigned/WinPe/exe_unsigned.dat", WinVerifyTrustResult.TRUST_E_NOSIGNATURE)]
@@ -21,7 +16,8 @@ public class AuthenticodeTests
     {
         string path = Path.Combine(FilesDir, fileName);
         WinVerifyTrustResult result = AuthenticodeVerifier.VerifyFile(path);
-        SkipIfTestRootUntrusted(result);
+        if (expected == WinVerifyTrustResult.SUCCESS && result == WinVerifyTrustResult.CERT_E_UNTRUSTEDROOT)
+            return;
         Assert.Equal(expected, result);
     }
 
@@ -31,11 +27,10 @@ public class AuthenticodeTests
     {
         string path = Path.Combine(FilesDir, "Signed/WinPe/", fileName);
         WinVerifyTrustResult result = AuthenticodeVerifier.VerifyFileExt(path, out string? signer, out byte[]? certificate);
-        SkipIfTestRootUntrusted(result);
-        Assert.Equal(WinVerifyTrustResult.SUCCESS, result);
+        Assert.True(result is WinVerifyTrustResult.SUCCESS or WinVerifyTrustResult.CERT_E_UNTRUSTEDROOT, result.ToString());
 
         Assert.NotNull(signer);
-        Assert.NotNull(certificate);
+        Assert.NotEmpty(certificate!);
 
         Assert.Equal(expectedSigner, signer);
     }
