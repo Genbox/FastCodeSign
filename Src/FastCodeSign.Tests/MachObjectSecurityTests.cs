@@ -322,6 +322,28 @@ public class MachObjectSecurityTests
     }
 
     [Theory]
+    [InlineData(MachObjectSigningFlags.None, 0x20400U)]
+    [InlineData(MachObjectSigningFlags.HardenedRuntime, 0x20500U)] // With the runtime version, as codesign writes it
+    public void HardenedRuntimeWritesSdkVersion(MachObjectSigningFlags flags, uint expectedVersion)
+    {
+        byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"));
+        MachOContext context = (MachOContext)((IFormatHandler)new MachObjectFormatHandler()).GetContext(data);
+        Assert.NotEqual(0U, context.SdkVersion);
+
+        using X509Certificate2 certificate = Constants.GetCert();
+        byte[] codeDirectory = CodeSignProvider.FromData(data, new MachObjectFormatHandler()).CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho_unsigned", SigningFlags = flags }).SignedCms.ContentInfo.Content;
+
+        Assert.Equal(expectedVersion, BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(8)));
+        Assert.Equal(88U + (expectedVersion == 0x20500 ? 8U : 0U), BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(20))); // identOffset, after the header fields
+
+        if (expectedVersion == 0x20500)
+        {
+            Assert.Equal(context.SdkVersion, BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(88))); // runtime
+            Assert.Equal(0U, BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(92))); // preEncryptOffset
+        }
+    }
+
+    [Theory]
     [InlineData(4096, 0, 2048)] // The code limit ends exactly at the end of the patched header page
     [InlineData(6000, 4000, 4608)] // The load commands make the patch two pages, and the code limit ends inside the second
     public void SigningSmallFileWithinHeaderPages(int size, int fillerSize, int textSize)

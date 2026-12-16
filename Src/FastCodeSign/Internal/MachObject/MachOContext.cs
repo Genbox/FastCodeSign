@@ -1,6 +1,7 @@
 using Genbox.FastCodeSign.Abstracts;
 using Genbox.FastCodeSign.Internal.MachObject.Headers;
 using Genbox.FastCodeSign.Internal.MachObject.Headers.Enums;
+using static Genbox.FastCodeSign.Internal.MachObject.MachBinaryPrimitives;
 
 namespace Genbox.FastCodeSign.Internal.MachObject;
 
@@ -15,6 +16,9 @@ internal class MachOContext : IContext
     internal required CodeSignatureHeader? CodeSignature { get; init; }
     internal required Segment LinkEdit { get; init; }
     internal required Segment Text { get; init; }
+
+    /// <summary>The SDK version from LC_BUILD_VERSION or LC_VERSION_MIN_*, encoded as xxxx.yy.zz in nibbles, or 0 when there is none.</summary>
+    internal uint SdkVersion { get; init; }
 
     public required bool IsSigned { get; init; }
 
@@ -51,6 +55,7 @@ internal class MachOContext : IContext
         Segment? linkEdit = null;
         Segment? text = null;
         CodeSignatureHeader? codeSignature = null;
+        uint sdkVersion = 0;
 
         for (int i = 0; i < machHeader.NumberOfCommands; i++)
         {
@@ -104,6 +109,20 @@ internal class MachOContext : IContext
 
                     codeSignature = CodeSignatureHeader.Read(data[tempOffset..], tempOffset, le);
                     break;
+                case LoadCommandType.BUILD_VERSION:
+                    // build_version_command { cmd, cmdsize, platform, minos, sdk, ntools }
+                    if (lcHeader.Size < 24)
+                        throw new InvalidDataException("The Mach Object build version load command is truncated.");
+
+                    sdkVersion = ReadU32(data[(offset + 16)..], le);
+                    break;
+                case LoadCommandType.VERSION_MIN_MACOSX or LoadCommandType.VERSION_MIN_IPHONEOS or LoadCommandType.VERSION_MIN_TVOS or LoadCommandType.VERSION_MIN_WATCHOS:
+                    // version_min_command { cmd, cmdsize, version, sdk }
+                    if (lcHeader.Size < 16)
+                        throw new InvalidDataException("The Mach Object minimum version load command is truncated.");
+
+                    sdkVersion = ReadU32(data[(offset + 12)..], le);
+                    break;
             }
 
             //Add the size of the header to the offset so that it starts at the data for the load command
@@ -132,7 +151,8 @@ internal class MachOContext : IContext
             MachHeader = machHeader,
             CodeSignature = codeSignature,
             LinkEdit = linkEdit,
-            Text = text
+            Text = text,
+            SdkVersion = sdkVersion
         };
     }
 }

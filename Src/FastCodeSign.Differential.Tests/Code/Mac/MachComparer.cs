@@ -21,7 +21,6 @@ internal static class MachComparer
     private const string CdHashesOid = "1.2.840.113635.100.9.2";
     private const uint EntitlementsSlot = 5;
     private const uint EntitlementsDerSlot = 7;
-    private const uint RuntimeFlag = 0x10000;
     private const int CmsSizeEstimate = 18000;
 
     private static readonly byte[] DerNull = [0x05, 0x00];
@@ -363,11 +362,6 @@ internal static class MachComparer
         CodeDirectory od = CodeDirectory.Read(o);
         List<string> fields = [];
 
-        // codesign writes version 0x20500 with the runtime field for the hardened runtime; the fields after the version-0x20400 ones shift the rest by 8 bytes
-        bool runtimeVersion = cd.Version == 0x20500 && od.Version == 0x20400 && ctx.Case.Runtime && (cd.Flags & RuntimeFlag) != 0 && cd.Get("runtime") is not "0x0"
-                              && Tolerate(MacKnownDifference.RuntimeVersion, ref observed);
-        int versionShift = runtimeVersion ? 8 : 0;
-
         // codesign has no entitlement slots in a library: only Info and Requirements
         int specialShift = ctx.LibraryEntitlements && cd.SpecialSlots.Length == 2 && od.SpecialSlots.Length == 7 ? (cd.SpecialSlots.Length - od.SpecialSlots.Length) * cd.HashSize : 0;
 
@@ -378,10 +372,7 @@ internal static class MachComparer
 
             bool known = field switch
             {
-                "version" or "runtime" or "preEncryptOffset" => runtimeVersion,
-                "length" or "hashOffset" => cv is uint cl && ov is uint ol && cl == ol + versionShift + specialShift,
-                "identOffset" => cv is uint ci && ov is uint oi && ci == oi + versionShift,
-                "teamOffset" => cv is uint ct && ov is uint ot && ((ct == 0 && ot == 0) || ct == ot + versionShift),
+                "length" or "hashOffset" => cv is uint cl && ov is uint ol && cl == ol + specialShift,
                 "nSpecialSlots" => specialShift != 0,
                 _ => false
             };

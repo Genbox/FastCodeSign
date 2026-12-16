@@ -16,12 +16,6 @@ internal enum MacKnownDifference
     AbsentDigestParameters = 2,
 
     /// <summary>
-    /// With the hardened runtime, codesign writes CodeDirectory version 0x20500 and puts the SDK version from LC_BUILD_VERSION in its runtime field.
-    /// FastCodeSign writes version 0x20400, which has no runtime field. A FastCodeSign defect: the runtime version tells the system which hardened runtime rules apply.
-    /// </summary>
-    RuntimeVersion = 8,
-
-    /// <summary>
     /// codesign embeds the entitlements file as given. FastCodeSign serializes the entitlements itself, with other whitespace and an encoding name in lower case,
     /// so the XML entitlements blob and its special slot hash differ although the plist is the same. The DER entitlements are equal.
     /// </summary>

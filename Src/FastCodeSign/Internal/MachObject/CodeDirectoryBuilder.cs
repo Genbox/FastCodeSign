@@ -11,7 +11,6 @@ internal static class CodeDirectoryBuilder
 {
     private const int CmsSizeEst = 18_000;
     internal const int PageSize = 4096;
-    private const Supports UseVersion = Supports.SupportsExecSegment;
 
     internal static MachObjectInfo Build(MachOContext context, ReadOnlySpan<byte> data, HashAlgorithmName hashAlgo, MachSigningInputs inputs, out byte[] cdBlob, out byte[] cdHash)
     {
@@ -51,14 +50,18 @@ internal static class CodeDirectoryBuilder
         if (context.MachHeader.FileType != MachFileType.Execute)
             segFlags = ExecSegFlags.None;
 
+        // With the hardened runtime, codesign writes version 0x20500 with the SDK version in the runtime field, which tells the system which hardened runtime
+        // rules apply. Without an SDK version it writes 0x20400 (CodeDirectory::Builder in Security)
+        Supports version = inputs.DirectoryFlags.HasFlag(CdFlags.Runtime) && context.SdkVersion != 0 ? Supports.SupportsPreEncrypt : Supports.SupportsExecSegment;
+
         ulong codeLimit = Align(linkEditEnd, 16); // Start of SuperBlob (16 byte aligned)
-        int cdSize = GetCodeDirectorySize(hashAlgo, identifier, teamId, codeLimit, maxSlot, out int idOffset, out int teamIdOffset, out int hashesOffset);
+        int cdSize = GetCodeDirectorySize(version, hashAlgo, identifier, teamId, codeLimit, maxSlot, out int idOffset, out int teamIdOffset, out int hashesOffset);
 
         cdBlob = new byte[cdSize];
         blobs.Add(CsSlot.CodeDirectory, cdBlob);
 
         Span<byte> cdSpan = cdBlob.AsSpan();
-        WriteCodeDirectoryHeader(ref cdSpan, identifier, teamId, hashAlgo, maxSlot, codeLimit, context.Text, inputs.DirectoryFlags, segFlags, cdSize, idOffset, teamIdOffset, hashesOffset);
+        WriteCodeDirectoryHeader(ref cdSpan, version, context.SdkVersion, identifier, teamId, hashAlgo, maxSlot, codeLimit, context.Text, inputs.DirectoryFlags, segFlags, cdSize, idOffset, teamIdOffset, hashesOffset);
 
         uint sbSize = Align((uint)(SuperBlobHeader.StructSize // SuperBlob header size
                                    + BlobWrapper.StructSize + CmsSizeEst //CMS wrapper header size + estimated cms size
@@ -147,14 +150,14 @@ internal static class CodeDirectoryBuilder
         }
     }
 
-    private static void WriteCodeDirectoryHeader(ref Span<byte> span, string identifier, string? teamId, HashAlgorithmName hashAlgorithm, int maxSlot, ulong codeLimit, Segment textSeg, CdFlags codeDirectoryFlags, ExecSegFlags segmentFlags, int cdSize, int idOffset, int teamIdOffset, int hashesOffset)
+    private static void WriteCodeDirectoryHeader(ref Span<byte> span, Supports version, uint sdkVersion, string identifier, string? teamId, HashAlgorithmName hashAlgorithm, int maxSlot, ulong codeLimit, Segment textSeg, CdFlags codeDirectoryFlags, ExecSegFlags segmentFlags, int cdSize, int idOffset, int teamIdOffset, int hashesOffset)
     {
         //The first header is the code directory header. It contains the size of the rest of the header.
         CodeDirectoryHeader header = new CodeDirectoryHeader
         {
             Magic = CsMagic.CodeDirectory,
             Length = (uint)cdSize,
-            Version = UseVersion,
+            Version = version,
             Flags = codeDirectoryFlags,
             HashOffset = (uint)hashesOffset,
             IdentOffset = (uint)idOffset,
@@ -171,21 +174,21 @@ internal static class CodeDirectoryBuilder
         header.Write(span);
         span = span[CodeDirectoryHeader.StructSize..];
 
-        if (UseVersion >= Supports.SupportsScatter)
+        if (version >= Supports.SupportsScatter)
         {
             ScatterHeader scatterHeader = new ScatterHeader { ScatterOffset = 0 };
             scatterHeader.Write(span);
             span = span[ScatterHeader.StructSize..];
         }
 
-        if (UseVersion >= Supports.SupportsTeamId)
+        if (version >= Supports.SupportsTeamId)
         {
             TeamIdHeader teamIdHeader = new TeamIdHeader { TeamOffset = (uint)teamIdOffset };
             teamIdHeader.Write(span);
             span = span[TeamIdHeader.StructSize..];
         }
 
-        if (UseVersion >= Supports.SupportsCodeLimit64)
+        if (version >= Supports.SupportsCodeLimit64)
         {
             //Note: For some reason, CodeSign sets this to 0, so I do too.
             CodeLimit64Header codeLimit64Header = new CodeLimit64Header { Spare3 = 0, CodeLimit64 = 0 }; // The full 64bit code limit
@@ -193,11 +196,18 @@ internal static class CodeDirectoryBuilder
             span = span[CodeLimit64Header.StructSize..];
         }
 
-        if (UseVersion >= Supports.SupportsExecSegment)
+        if (version >= Supports.SupportsExecSegment)
         {
             ExecSegmentHeader execSegmentHeader = new ExecSegmentHeader { ExecSegBase = textSeg.FileOffset, ExecSegLimit = textSeg.FileSize, ExecSegFlags = segmentFlags };
             execSegmentHeader.Write(span);
             span = span[ExecSegmentHeader.StructSize..];
+        }
+
+        if (version >= Supports.SupportsPreEncrypt)
+        {
+            RuntimeHeader runtimeHeader = new RuntimeHeader { Runtime = sdkVersion, PreEncryptOffset = 0 };
+            runtimeHeader.Write(span);
+            span = span[RuntimeHeader.StructSize..];
         }
 
         //Now we have written the fixed length headers. It is time to write the variable length strings.
@@ -208,7 +218,7 @@ internal static class CodeDirectoryBuilder
         span = span[(idBytes.Length + 1)..]; //+1 for null byte
 
         //Then write the team id (if any)
-        if (UseVersion >= Supports.SupportsTeamId && !string.IsNullOrEmpty(teamId)) //Must match GetCodeDirectorySize. An empty team id is omitted, like Apple's CodeDirectory builder does.
+        if (version >= Supports.SupportsTeamId && !string.IsNullOrEmpty(teamId)) //Must match GetCodeDirectorySize. An empty team id is omitted, like Apple's CodeDirectory builder does.
         {
             byte[] teamIdBytes = Encoding.UTF8.GetBytes(teamId);
             teamIdBytes.CopyTo(span);
@@ -279,14 +289,15 @@ internal static class CodeDirectoryBuilder
         }
     }
 
-    private static int GetCodeDirectorySize(HashAlgorithmName hashAlgorithm, string identifier, string? teamId, ulong codeLimit, int specialSlotCount, out int idOffset, out int teamIdOffset, out int hashesOffset)
+    private static int GetCodeDirectorySize(Supports version, HashAlgorithmName hashAlgorithm, string identifier, string? teamId, ulong codeLimit, int specialSlotCount, out int idOffset, out int teamIdOffset, out int hashesOffset)
     {
         //Static sizes
         int cdSize = CodeDirectoryHeader.StructSize;
-        if (UseVersion >= Supports.SupportsScatter) cdSize += ScatterHeader.StructSize;
-        if (UseVersion >= Supports.SupportsTeamId) cdSize += TeamIdHeader.StructSize;
-        if (UseVersion >= Supports.SupportsCodeLimit64) cdSize += CodeLimit64Header.StructSize;
-        if (UseVersion >= Supports.SupportsExecSegment) cdSize += ExecSegmentHeader.StructSize;
+        if (version >= Supports.SupportsScatter) cdSize += ScatterHeader.StructSize;
+        if (version >= Supports.SupportsTeamId) cdSize += TeamIdHeader.StructSize;
+        if (version >= Supports.SupportsCodeLimit64) cdSize += CodeLimit64Header.StructSize;
+        if (version >= Supports.SupportsExecSegment) cdSize += ExecSegmentHeader.StructSize;
+        if (version >= Supports.SupportsPreEncrypt) cdSize += RuntimeHeader.StructSize;
 
         idOffset = cdSize; //Save the offset for the team id
 
@@ -294,7 +305,7 @@ internal static class CodeDirectoryBuilder
         cdSize += Encoding.UTF8.GetByteCount(identifier) + 1; //+1 for null byte
 
         //TeamId
-        if (UseVersion >= Supports.SupportsTeamId && !string.IsNullOrEmpty(teamId))
+        if (version >= Supports.SupportsTeamId && !string.IsNullOrEmpty(teamId))
         {
             teamIdOffset = cdSize; //Save the offset right after the identifier
             cdSize += Encoding.UTF8.GetByteCount(teamId) + 1;
