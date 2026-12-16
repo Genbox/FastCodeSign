@@ -467,22 +467,27 @@ public class CodeSignProvider
         MemoryAllocation stagedAllocation = new MemoryAllocation(Allocation.GetSpan().ToArray());
         CodeSignProvider stagedProvider = new CodeSignProvider(_handler, stagedAllocation, _fileName);
 
-        if (stagedProvider.HasSignature())
-        {
-            if (signOptions.ExistingSignatureBehavior == ExistingSignatureBehavior.Fail)
-                throw new InvalidOperationException("The file already contains a signature.");
-            stagedProvider.TryRemoveSignature(true);
-        }
-
-        Signature signature = stagedProvider.CreateSignature(signOptions, formatOptions);
-        if (signOptions.Timestamp != null)
-            await signature.ApplyTimestampAsync(signOptions.Timestamp, cancellationToken).ConfigureAwait(false);
-        cancellationToken.ThrowIfCancellationRequested();
-        stagedProvider.WriteSignature(signature);
+        await stagedProvider.SignStagedAsync(signOptions, formatOptions, cancellationToken).ConfigureAwait(false);
 
         byte[] result = stagedAllocation.GetSpan().ToArray();
         Allocation.SetLength((uint)result.Length);
         result.CopyTo(Allocation.GetSpan());
+    }
+
+    internal async Task SignStagedAsync(SignOptions signOptions, IFormatOptions? formatOptions, CancellationToken cancellationToken)
+    {
+        if (HasSignature())
+        {
+            if (signOptions.ExistingSignatureBehavior == ExistingSignatureBehavior.Fail)
+                throw new InvalidOperationException("The file already contains a signature.");
+            TryRemoveSignature(true);
+        }
+
+        Signature signature = CreateSignature(signOptions, formatOptions);
+        if (signOptions.Timestamp != null)
+            await signature.ApplyTimestampAsync(signOptions.Timestamp, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        WriteSignature(signature);
     }
 
     private SignedCms DecodeSignature(IContext context, ReadOnlySpan<byte> data, ReadOnlySpan<byte> signatureBytes)

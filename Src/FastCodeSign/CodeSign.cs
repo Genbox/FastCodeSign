@@ -5,8 +5,6 @@ using System.Security.Cryptography.X509Certificates;
 using Genbox.FastCodeSign.Abstracts;
 using Genbox.FastCodeSign.Allocations;
 using Genbox.FastCodeSign.BundleHandlers;
-using Genbox.FastCodeSign.Enums;
-using Genbox.FastCodeSign.Extensions;
 using Genbox.FastCodeSign.Models;
 
 namespace Genbox.FastCodeSign;
@@ -78,18 +76,7 @@ public static class CodeSign
             {
                 CodeSignProvider provider = CodeSignProvider.FromAllocation(allocation, null, Path.GetFileName(fullPath), skipExtCheck);
 
-                if (provider.HasSignature())
-                {
-                    if (signOptions.ExistingSignatureBehavior == ExistingSignatureBehavior.Fail)
-                        throw new InvalidOperationException("The file already contains a signature.");
-                    provider.TryRemoveSignature(true);
-                }
-
-                Signature signature = provider.CreateSignature(signOptions, formatOptions);
-                if (signOptions.Timestamp != null)
-                    await signature.ApplyTimestampAsync(signOptions.Timestamp, cancellationToken).ConfigureAwait(false);
-                cancellationToken.ThrowIfCancellationRequested();
-                provider.WriteSignature(signature);
+                await provider.SignStagedAsync(signOptions, formatOptions, cancellationToken).ConfigureAwait(false);
             }
 
             File.SetCreationTimeUtc(temporaryPath, creationTimeUtc);
