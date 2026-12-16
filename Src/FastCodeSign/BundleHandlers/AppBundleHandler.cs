@@ -41,46 +41,21 @@ public sealed class AppBundleHandler : IBundleHandler
         if (!obj.HasValidFrameworkRoot())
             throw new InvalidDataException($"Unsealed contents are present in the root directory of the framework '{obj.BundlePath}'.");
 
-        Requirements? req = opt.Requirements;
-
-        if (req == null)
-        {
-            if (signOptions.Certificate.IsAppleDeveloperCertificate())
-                req = Requirements.CreateAppleDevDefault(obj.Identifier, signOptions.Certificate);
-            else
-                req = Requirements.CreateDefault(obj.Identifier, signOptions.Certificate);
-        }
-
-        byte[] requirementsBytes = req.ToArray();
-
-        Entitlements? entitlements = opt.Entitlements;
-
-        ExecSegFlags segmentFlags = ExecSegFlags.MainBinary;
-        byte[]? entitlementsXmlBytes = null;
-        byte[]? entitlementsDerBytes = null;
-
-        if (entitlements != null)
-        {
-            segmentFlags |= MachObjectFormatHandler.GetExecSegFlags(entitlements);
-            entitlementsXmlBytes = entitlements.EncodeAsXml();
-            entitlementsDerBytes = entitlements.EncodeAsDer();
-        }
-
+        MachSigningInputs inputs = new MachSigningInputs(signOptions.Certificate, obj.Identifier, opt.TeamId, opt.SigningFlags, opt.Requirements, opt.Entitlements);
         Dictionary<string, object> signingRules2 = opt.ResourcesPropertyList?.TryGetValue("rules2", out object? customRules) == true && customRules is Dictionary<string, object> customRules2 ? customRules2 : BuildRules2(obj.IsShallow);
 
         // FCS-002: Nested code is signed before the parent envelope captures its CodeDirectory hash.
-        string? teamId = opt.TeamId ?? (signOptions.Certificate.IsAppleDeveloperCertificate() ? signOptions.Certificate.GetTeamId() : null);
-        CdFlags codeDirectoryFlags = MachObjectFormatHandler.GetCodeDirectoryFlags(opt.SigningFlags);
-        SignNestedCode(obj, signOptions, signingRules2, teamId, opt.SigningFlags);
+        SignNestedCode(obj, signOptions, signingRules2, inputs.TeamId, opt.SigningFlags);
 
         Dictionary<string, object> pList = opt.ResourcesPropertyList ?? BuildPList(obj, signOptions.Certificate);
-        byte[] resourcesBytes = SerializePList(pList);
+        byte[] resourcesBytes = PListSerializer.Serialize(pList);
 
         Dictionary<string, object>? propertyList = opt.InfoPropertyList;
         byte[] infoBytes = File.ReadAllBytes(obj.InfoPlistPath);
-        if (propertyList != null && !SerializePList(propertyList).AsSpan().SequenceEqual(infoBytes))
+        if (propertyList != null && !PListSerializer.Serialize(propertyList).AsSpan().SequenceEqual(infoBytes))
             throw new InvalidOperationException("InfoPropertyList must serialize to the exact on-disk Info.plist bytes.");
 
+        inputs = inputs with { Resources = resourcesBytes, Info = infoBytes };
         IFormatHandler handler = new MachObjectFormatHandler();
         using FileAllocation file = new FileAllocation(obj.BundleExecutablePath);
         ReadOnlySpan<byte> dataSpan = file.GetReadOnlySpan();
@@ -92,7 +67,7 @@ public sealed class AppBundleHandler : IBundleHandler
         {
             ReadOnlySpan<byte> objSpan = objs[i].GetSpan(dataSpan);
             MachOContext machOContext = (MachOContext)handler.GetContext(objSpan);
-            signatures[i] = MachObjectFormatHandler.CreateSignature(machOContext, objSpan, signOptions, obj.Identifier, teamId, codeDirectoryFlags, segmentFlags, requirementsBytes, entitlementsXmlBytes, entitlementsDerBytes, resourcesBytes, infoBytes, null);
+            signatures[i] = MachObjectFormatHandler.CreateSignature(machOContext, objSpan, signOptions, inputs);
         }
 
         // Sign the resources
@@ -521,9 +496,7 @@ public sealed class AppBundleHandler : IBundleHandler
             if (sealEntry.NestedCode != null)
             {
                 NestedCode nested = sealEntry.NestedCode;
-                Requirements nestedRequirement = certificate.IsAppleDeveloperCertificate()
-                    ? Requirements.CreateAppleDevDefault(nested.Identifier, certificate)
-                    : Requirements.CreateDefault(nested.Identifier, certificate);
+                Requirements nestedRequirement = MachSigningInputs.DefaultRequirements(nested.Identifier, certificate);
 
                 Dictionary<string, object> nestedValue = new Dictionary<string, object>(StringComparer.Ordinal) { { "cdhash", GetExecutableCdHash(nested.ExecutablePath) } };
 
@@ -619,8 +592,7 @@ public sealed class AppBundleHandler : IBundleHandler
             anySigned |= isSigned;
         }
 
-        Requirements requirements = CreateRequirements(nested.Identifier, signOptions.Certificate);
-        byte[] requirementBytes = requirements.ToArray();
+        MachSigningInputs inputs = new MachSigningInputs(signOptions.Certificate, nested.Identifier, teamId, signingFlags);
 
         if (anySigned)
         {
@@ -636,15 +608,11 @@ public sealed class AppBundleHandler : IBundleHandler
         {
             ReadOnlySpan<byte> slice = machObjects[i].GetSpan(data);
             MachOContext machContext = (MachOContext)handler.GetContext(slice);
-            signatures[i] = MachObjectFormatHandler.CreateSignature(machContext, slice, signOptions, nested.Identifier, teamId, MachObjectFormatHandler.GetCodeDirectoryFlags(signingFlags), ExecSegFlags.MainBinary, requirementBytes, ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty, null);
+            signatures[i] = MachObjectFormatHandler.CreateSignature(machContext, slice, signOptions, inputs);
         }
 
         MachObjectSignatureHelper.WriteSignatures(allocation, machObjects, signatures);
     }
-
-    private static Requirements CreateRequirements(string identifier, X509Certificate2 certificate) => certificate.IsAppleDeveloperCertificate()
-        ? Requirements.CreateAppleDevDefault(identifier, certificate)
-        : Requirements.CreateDefault(identifier, certificate);
 
     private static void RemoveMachSignatures(FileAllocation allocation, ReadOnlySpan<byte> data, MachObject[] machObjects, IFormatHandler handler)
     {
@@ -929,13 +897,6 @@ public sealed class AppBundleHandler : IBundleHandler
 
         fullPath = candidate;
         return true;
-    }
-
-    private static byte[] SerializePList(Dictionary<string, object> pList)
-    {
-        using MemoryStream stream = new MemoryStream();
-        PListSerializer.Serialize(pList, stream);
-        return stream.ToArray();
     }
 
     private static string NormalizeRelativePath(string path) => path.Replace(Path.DirectorySeparatorChar, '/').Replace(Path.AltDirectorySeparatorChar, '/');

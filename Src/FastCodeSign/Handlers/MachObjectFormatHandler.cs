@@ -349,55 +349,12 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         if (identifier == null!)
             throw new InvalidOperationException($"Identifier cannot be null. Please supply a filename or set the identifier directly on {nameof(MachObjectFormatHandler)}");
 
-        Requirements? req = opt.Requirements;
-
-        if (req == null)
+        MachSigningInputs inputs = new MachSigningInputs(signOptions.Certificate, identifier, opt.TeamId, opt.SigningFlags, opt.Requirements, opt.Entitlements)
         {
-            if (signOptions.Certificate.IsAppleDeveloperCertificate())
-                req = Requirements.CreateAppleDevDefault(identifier, signOptions.Certificate);
-            else
-                req = Requirements.CreateDefault(identifier, signOptions.Certificate);
-        }
-
-        byte[] requirementsBytes = req.ToArray();
-
-        Entitlements? entitlements = opt.Entitlements;
-
-        ExecSegFlags segmentFlags = ExecSegFlags.MainBinary;
-        byte[]? entitlementsXmlBytes = null;
-        byte[]? entitlementsDerBytes = null;
-
-        if (entitlements != null)
-        {
-            segmentFlags |= GetExecSegFlags(entitlements);
-            entitlementsXmlBytes = entitlements.EncodeAsXml();
-            entitlementsDerBytes = entitlements.EncodeAsDer();
-        }
-
-        using MemoryStream ms = new MemoryStream();
-
-        Dictionary<string, object>? resourceSeal = opt.ResourcesPropertyList;
-        byte[]? resourcesBytes = null;
-
-        if (resourceSeal != null)
-        {
-            ms.SetLength(0);
-            PListSerializer.Serialize(resourceSeal, ms);
-            resourcesBytes = ms.ToArray();
-        }
-
-        Dictionary<string, object>? propertyList = opt.InfoPropertyList;
-        byte[]? infoBytes = null;
-
-        if (propertyList != null)
-        {
-            ms.SetLength(0);
-            PListSerializer.Serialize(propertyList, ms);
-            infoBytes = ms.ToArray();
-        }
-
-        string? teamId = opt.TeamId ?? (signOptions.Certificate.IsAppleDeveloperCertificate() ? signOptions.Certificate.GetTeamId() : null);
-        return CreateSignature(obj, data, signOptions, identifier, teamId, GetCodeDirectoryFlags(opt.SigningFlags), segmentFlags, requirementsBytes, entitlementsXmlBytes, entitlementsDerBytes, resourcesBytes, infoBytes, configureSigner);
+            Resources = opt.ResourcesPropertyList == null ? default : PListSerializer.Serialize(opt.ResourcesPropertyList),
+            Info = opt.InfoPropertyList == null ? default : PListSerializer.Serialize(opt.InfoPropertyList)
+        };
+        return CreateSignature(obj, data, signOptions, inputs, configureSigner);
     }
 
     bool IFormatHandler.ExtractHashFromSignedCms(SignedCms signedCms, [NotNullWhen(true)]out byte[]? digest, out HashAlgorithmName algo)
@@ -548,29 +505,30 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         throw new InvalidOperationException($"The Mach-O signature does not contain slot {slot}.");
     }
 
-    internal static Signature CreateSignature(MachOContext context, ReadOnlySpan<byte> data, SignOptions signOptions, string identifier, string? teamId, CdFlags codeDirectoryFlags, ExecSegFlags segFlags, ReadOnlyMemory<byte> requirements, ReadOnlyMemory<byte> entitlementsXml, ReadOnlyMemory<byte> entitlementsDer, ReadOnlyMemory<byte> resources, ReadOnlyMemory<byte> info, Action<CmsSigner>? configureSigner)
+    internal static Signature CreateSignature(MachOContext context, ReadOnlySpan<byte> data, SignOptions signOptions, MachSigningInputs inputs, Action<CmsSigner>? configureSigner = null)
     {
-        if (identifier == null!)
-            throw new ArgumentNullException(nameof(identifier), $"Identifier cannot be null. Please supply a filename or set the identifier directly on {nameof(MachObjectFormatHandler)}");
+        string identifier = inputs.Identifier;
+        string? teamId = inputs.TeamId;
+        ExecSegFlags segFlags = inputs.SegmentFlags;
 
         //Build the SuperBlob
         SortedList<CsSlot, ReadOnlyMemory<byte>> blobs = new SortedList<CsSlot, ReadOnlyMemory<byte>>();
 
-        if (!requirements.IsEmpty)
-            blobs.Add(CsSlot.Requirements, requirements);
+        if (!inputs.RequirementBytes.IsEmpty)
+            blobs.Add(CsSlot.Requirements, inputs.RequirementBytes);
 
-        if (!entitlementsDer.IsEmpty)
-            blobs.Add(CsSlot.EntitlementsDer, entitlementsDer);
+        if (!inputs.EntitlementsDer.IsEmpty)
+            blobs.Add(CsSlot.EntitlementsDer, inputs.EntitlementsDer);
 
-        if (!entitlementsXml.IsEmpty)
-            blobs.Add(CsSlot.Entitlements, entitlementsXml);
+        if (!inputs.EntitlementsXml.IsEmpty)
+            blobs.Add(CsSlot.Entitlements, inputs.EntitlementsXml);
 
         SortedList<CsSlot, ReadOnlyMemory<byte>> specialSlots = new SortedList<CsSlot, ReadOnlyMemory<byte>>(blobs);
-        if (!resources.IsEmpty)
-            specialSlots.Add(CsSlot.ResourceDir, resources);
+        if (!inputs.Resources.IsEmpty)
+            specialSlots.Add(CsSlot.ResourceDir, inputs.Resources);
 
-        if (!info.IsEmpty)
-            specialSlots.Add(CsSlot.Info, info);
+        if (!inputs.Info.IsEmpty)
+            specialSlots.Add(CsSlot.Info, inputs.Info);
 
         // FCS-002: Info.plist and CodeResources are external special-slot inputs, not embedded SuperBlob payloads.
         int maxSlot = specialSlots.Count == 0 ? 0 : specialSlots.Max(x => (int)x.Key);
@@ -593,7 +551,7 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         blobs.Add(CsSlot.CodeDirectory, cdBlob);
 
         Span<byte> cdSpan = cdBlob.AsSpan();
-        WriteCodeDirectoryHeader(ref cdSpan, identifier, teamId, hashAlgo, maxSlot, codeLimit, context.Text, codeDirectoryFlags, segFlags, cdSize, idOffset, teamIdOffset, hashesOffset);
+        WriteCodeDirectoryHeader(ref cdSpan, identifier, teamId, hashAlgo, maxSlot, codeLimit, context.Text, inputs.DirectoryFlags, segFlags, cdSize, idOffset, teamIdOffset, hashesOffset);
 
         uint sbSize = Align((uint)(SuperBlobHeader.StructSize // SuperBlob header size
                                    + BlobWrapper.StructSize + CmsSizeEst //CMS wrapper header size + estimated cms size
@@ -710,29 +668,6 @@ public sealed class MachObjectFormatHandler : IFormatHandler
             return w.Encode();
         }
     }
-
-    internal static ExecSegFlags GetExecSegFlags(Entitlements entitlements)
-    {
-        ExecSegFlags flags = ExecSegFlags.MainBinary;
-
-        // FCS-005: ExecSeg permissions require the exact case-sensitive entitlement key with boolean true.
-        if (entitlements.IsEnabled("get-task-allow")) flags |= ExecSegFlags.AllowUnsigned;
-        if (entitlements.IsEnabled("run-unsigned-code")) flags |= ExecSegFlags.AllowUnsigned;
-        if (entitlements.IsEnabled("com.apple.private.cs.debugger")) flags |= ExecSegFlags.Debugger;
-        if (entitlements.IsEnabled("dynamic-codesigning")) flags |= ExecSegFlags.Jit;
-        if (entitlements.IsEnabled("com.apple.private.skip-library-validation")) flags |= ExecSegFlags.SkipLibraryValidation;
-        if (entitlements.IsEnabled("com.apple.private.amfi.can-load-cdhash")) flags |= ExecSegFlags.CanLoadCdHash;
-        if (entitlements.IsEnabled("com.apple.private.amfi.can-execute-cdhash")) flags |= ExecSegFlags.CanExecuteCdHash;
-
-        return flags;
-    }
-
-    internal static CdFlags GetCodeDirectoryFlags(MachObjectSigningFlags flags) => flags switch
-    {
-        MachObjectSigningFlags.None => CdFlags.None,
-        MachObjectSigningFlags.HardenedRuntime => CdFlags.Runtime,
-        _ => throw new ArgumentOutOfRangeException(nameof(flags))
-    };
 
     private static void WriteHeaders(Span<byte> span, MachOContext obj, ulong codeLimit, int padLength, uint sbSize)
     {

@@ -7,6 +7,13 @@ namespace Genbox.FastCodeSign.Internal.MachObject;
 
 internal static class PListSerializer
 {
+    internal static byte[] Serialize(Dictionary<string, object> values)
+    {
+        using MemoryStream stream = new MemoryStream();
+        Serialize(values, stream);
+        return stream.ToArray();
+    }
+
     // See https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/PropertyLists/AboutPropertyLists/AboutPropertyLists.html
 
     // This is a simple property list serializer with certain limitations:
