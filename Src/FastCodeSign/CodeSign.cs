@@ -114,7 +114,12 @@ public static class CodeSign
         {
             try
             {
-                File.Delete(temporaryPath);
+                //The staging file has the attributes of the source, which might include ReadOnly
+                if (File.Exists(temporaryPath))
+                {
+                    File.SetAttributes(temporaryPath, FileAttributes.Normal);
+                    File.Delete(temporaryPath);
+                }
             }
             catch (IOException)
             {

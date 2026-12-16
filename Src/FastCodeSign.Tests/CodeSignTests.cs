@@ -43,6 +43,39 @@ public class CodeSignTests
     }
 
     [Fact]
+    public void SignFileDoesNotLeaveStagingFileForReadOnlyFile()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "FastCodeSign-" + Path.GetRandomFileName());
+        Directory.CreateDirectory(directory);
+        string dstFile = Path.Combine(directory, "script.ps1");
+        File.WriteAllText(dstFile, "Write-Host 'Hello World'\r\n");
+        File.SetAttributes(dstFile, FileAttributes.ReadOnly);
+
+        try
+        {
+            using X509Certificate2 certificate = Constants.GetCert();
+
+            try
+            {
+                CodeSign.SignFile(dstFile, certificate);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                //Windows does not allow replacing a read-only file
+            }
+
+            Assert.Equal([dstFile], Directory.GetFiles(directory));
+        }
+        finally
+        {
+            foreach (string file in Directory.GetFiles(directory))
+                File.SetAttributes(file, FileAttributes.Normal);
+
+            Directory.Delete(directory, true);
+        }
+    }
+
+    [Fact]
     public void SignDataTest()
     {
         using X509Certificate2 certificate = Constants.GetCert();
