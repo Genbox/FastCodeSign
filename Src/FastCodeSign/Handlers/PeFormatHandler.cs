@@ -56,6 +56,13 @@ public sealed class PeFormatHandler : IFormatHandler
 
         // dwLength includes padding to an 8-byte boundary, but the SignedCms decoder expects the precise ASN.1 object.
         int asn1Length = Asn1Helper.GetAsn1SequenceEncodedLength(certWithPadding);
+
+        // The image hash excludes the certificate table, so anything after the PKCS#7 structure is unauthenticated.
+        // Like WinVerifyTrust with EnableCertPaddingCheck (CVE-2013-3900, advisory 2915720), only zero padding is allowed there.
+        // This includes the table space after dwLength, as some signers only pad the directory size to eight bytes.
+        if (certWithPadding[asn1Length..].ContainsAnyExcept((byte)0) || winCertTable[(int)winCert.Length..].ContainsAnyExcept((byte)0))
+            throw new InvalidDataException("The certificate table contains non-zero data after the PKCS#7 signature.");
+
         return certWithPadding[..asn1Length];
     }
 

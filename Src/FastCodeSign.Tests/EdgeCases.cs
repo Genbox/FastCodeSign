@@ -144,6 +144,50 @@ public class EdgeCases
         Assert.Throws<InvalidFileException>(() => handler.GetContext(data));
     }
 
+    [Theory]
+    [InlineData(0, 0x00, true, SignatureIntegrityStatus.Valid)]
+    [InlineData(8, 0x00, false, SignatureIntegrityStatus.Valid)]
+    [InlineData(8, 0xCC, false, SignatureIntegrityStatus.Invalid)]
+    [InlineData(4096, 0xCC, true, SignatureIntegrityStatus.Invalid)]
+    public void PeCertificateTable_WithDataAfterSignature_IsRejected(int appended, byte value, bool extendEntry, SignatureIntegrityStatus expected)
+    {
+        // CVE-2013-3900: the image hash excludes the certificate table, so bytes appended to it are not signed.
+        // Only zero padding is allowed, both inside the WIN_CERTIFICATE and in the table after dwLength.
+        byte[] source = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Signed/WinPe/exe_signed.dat"));
+        byte[] data = new byte[source.Length + appended];
+        source.CopyTo(data, 0);
+        data.AsSpan(source.Length).Fill(value);
+
+        int entry = GetSecurityDirectoryOffset(data);
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(entry + 4), BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(entry + 4)) + appended);
+
+        if (extendEntry)
+        {
+            int table = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(entry));
+            BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(table), BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(table)) + appended);
+        }
+
+        CodeSignProvider provider = CodeSignProvider.FromData(data, new PeFormatHandler());
+        Assert.Equal(expected, provider.VerifySignature().IntegrityStatus);
+    }
+
+    [Fact]
+    public void PeCertificateTable_WithNonZeroPadding_IsRejected()
+    {
+        // The fixture has two bytes of padding after the PKCS#7 structure, and the table ends at the end of the file
+        byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Signed/WinPe/exe_signed.dat"));
+        data[^1] = 0x01;
+
+        CodeSignProvider provider = CodeSignProvider.FromData(data, new PeFormatHandler());
+        Assert.Equal(SignatureIntegrityStatus.Invalid, provider.VerifySignature().IntegrityStatus);
+    }
+
+    private static int GetSecurityDirectoryOffset(ReadOnlySpan<byte> data)
+    {
+        int optional = BinaryPrimitives.ReadInt32LittleEndian(data[60..]) + 24;
+        return optional + (BinaryPrimitives.ReadUInt16LittleEndian(data[optional..]) == 0x10b ? 96 : 112) + 32;
+    }
+
     private static byte[] CreatePeHeader(int magic, int optionalSize, int directories)
     {
         const int pe = 64;
