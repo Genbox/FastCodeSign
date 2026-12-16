@@ -5,6 +5,7 @@ using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Genbox.FastCodeSign.Abstracts;
+using Genbox.FastCodeSign.Allocations;
 using Genbox.FastCodeSign.Enums;
 using Genbox.FastCodeSign.Handlers;
 using Genbox.FastCodeSign.Helpers;
@@ -199,6 +200,36 @@ public class MachObjectSecurityTests
 
         Assert.Equal(0U, BinaryPrimitives.ReadUInt32BigEndian(withEmpty.AsSpan(48))); // teamOffset
         Assert.Equal(withNull, withEmpty);
+    }
+
+    [Theory]
+    [InlineData(4096, 0, 2048)] // The code limit ends exactly at the end of the patched header page
+    [InlineData(6000, 4000, 4608)] // The load commands make the patch two pages, and the code limit ends inside the second
+    public void SigningSmallFileWithinHeaderPages(int size, int fillerSize, int textSize)
+    {
+        byte[] data = new byte[size];
+        BinaryPrimitives.WriteUInt32BigEndian(data, 0xcffaedfe);
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(4), (uint)CpuType.X86_64);
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(8), 3);
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(12), 2); // MH_EXECUTE
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(16), fillerSize == 0 ? 2U : 3U);
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(20), (uint)(144 + fillerSize));
+        WriteSegment(data, 32, "__TEXT", 0, (ulong)textSize);
+        WriteSegment(data, 104, "__LINKEDIT", (ulong)textSize, (ulong)(size - textSize));
+
+        if (fillerSize != 0)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(176), 0x31); // LC_NOTE
+            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(180), (uint)fillerSize);
+        }
+
+        MemoryAllocation allocation = new MemoryAllocation(data);
+        CodeSignProvider provider = CodeSignProvider.FromAllocation(allocation, new MachObjectFormatHandler());
+        using X509Certificate2 certificate = Constants.GetCert();
+
+        provider.WriteSignature(provider.CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "small" }));
+
+        Assert.True(provider.HasValidSignature(provider.GetSignature()!));
     }
 
     private static void WriteFatArch(Span<byte> data, int offset, uint sliceOffset)

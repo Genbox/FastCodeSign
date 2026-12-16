@@ -603,9 +603,13 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         //Create a temporary storage for patching the header (paged aligned to make things easier down the road)
 
         //The length is headerSize + sizeOfCommands + loadCommandHeaderSize + codeSignatureHeaderSize
-        byte[] patch = new byte[Align((uint)((context.Is64Bit ? 32 : 28) + context.MachHeader.SizeOfCommands + LoadCommandHeader.StructSize + CodeSignatureHeader.StructSize), PageSize)];
-        data[..patch.Length].CopyTo(patch);
-        data = data[patch.Length..]; //Advance data by the page size
+        uint headerLength = (uint)((context.Is64Bit ? 32 : 28) + context.MachHeader.SizeOfCommands + LoadCommandHeader.StructSize + CodeSignatureHeader.StructSize);
+        if (headerLength > (ulong)data.Length)
+            throw new InvalidDataException("The Mach Object does not have enough header padding for a code signature load command.");
+
+        byte[] patch = new byte[Align(headerLength, PageSize)];
+        data[..Math.Min(patch.Length, data.Length)].CopyTo(patch); //Bytes after the end of the file are the zero padding up to codeLimit
+        data = data[Math.Min(patch.Length, data.Length)..]; //Advance data by the page size
 
         int padLen = checked((int)(codeLimit - linkEditEnd));
         WriteHeaders(patch, context, codeLimit, padLen, sbSize);
@@ -617,8 +621,12 @@ public sealed class MachObjectFormatHandler : IFormatHandler
             byte hashSize = hashAlgo.GetSize();
 
             HashSpecialSlots(ref cdSpan, specialSlots, maxSlot, hasher, hashSize);
-            HashCodeSlotsPatch(ref cdSpan, patch, hasher, hashSize);
-            HashCodeSlots(cdSpan, data, padLen, codeLimit - (ulong)patch.Length, hasher, hashSize);
+
+            //The code range may end inside the patched header pages. Only hash what is within codeLimit.
+            HashCodeSlotsPatch(ref cdSpan, patch.AsSpan(0, (int)Math.Min((ulong)patch.Length, codeLimit)), hasher, hashSize);
+
+            if (codeLimit > (ulong)patch.Length)
+                HashCodeSlots(cdSpan, data, padLen, codeLimit - (ulong)patch.Length, hasher, hashSize);
 
             hasher.AppendData(cdBlob);
             cdHash = hasher.GetHashAndReset();
@@ -858,17 +866,14 @@ public sealed class MachObjectFormatHandler : IFormatHandler
 
     private static void HashCodeSlotsPatch(ref Span<byte> span, ReadOnlySpan<byte> patch, IncrementalHash hasher, int hashSize)
     {
-        Debug.Assert(patch.Length % PageSize == 0, "patch must be a whole-number of pages");
-
         //If there is a patch, it means we are running in virtual hashing mode.
         // When true: We need to use the patch, and pad the last page to 4096
         // When false: Run on the original data only, and assume already padded to 4096
 
-        long numPages = patch.Length / PageSize;
-
-        for (int i = 0; i < numPages; i++)
+        //The patch is a whole number of pages, unless the code limit ends inside it. In that case the last page is partial, like the last page of the code.
+        for (int offset = 0; offset < patch.Length; offset += PageSize)
         {
-            hasher.AppendData(patch.Slice(i * PageSize, PageSize));
+            hasher.AppendData(patch.Slice(offset, Math.Min(PageSize, patch.Length - offset)));
             hasher.GetHashAndReset().AsSpan(0, hashSize).CopyTo(span);
             span = span[hashSize..];
         }
