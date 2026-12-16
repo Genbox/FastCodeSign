@@ -1,5 +1,7 @@
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using Genbox.FastCodeSign.BundleHandlers;
 using Genbox.FastCodeSign.Internal.MachObject;
 using Genbox.FastCodeSign.Models;
 using Genbox.FastCodeSign.Tests.Code;
@@ -168,6 +170,93 @@ public class AppBundleSealTests
     }
 
     [Fact]
+    public void ResourceRulesFollowAppleSemantics()
+    {
+        string bundle = CreateBundle();
+
+        try
+        {
+            string resources = Path.Combine(bundle, "Contents", "Resources");
+            string config = Path.Combine(resources, "config.json");
+            string log = Path.Combine(resources, "debug", "log.txt");
+            File.WriteAllText(config, "{}");
+            Directory.CreateDirectory(Path.GetDirectoryName(log)!);
+            File.WriteAllText(log, "log");
+
+            // A false rule omits and has the default weight 1, so it beats the weight 0 include. Info.plist matches no rule, so it is not sealed.
+            Dictionary<string, object> rules2 = new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                { "^Resources/", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 0.0 } } },
+                { "^Resources/debug/", false }
+            };
+
+            Dictionary<string, object> files2 = new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                { "Resources/config.json", new Dictionary<string, object>(StringComparer.Ordinal) { { "hash2", SHA256.HashData(File.ReadAllBytes(config)) } } }
+            };
+
+            Dictionary<string, object> resourcesPropertyList = new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                { "files", new Dictionary<string, object>(StringComparer.Ordinal) },
+                { "files2", files2 },
+                { "rules", new Dictionary<string, object>(StringComparer.Ordinal) },
+                { "rules2", rules2 }
+            };
+
+            using (X509Certificate2 certificate = Constants.GetCert())
+            {
+                CodeSignBundleProvider provider = CodeSignProvider.FromBundle(bundle);
+                provider.WriteSignature(provider.CreateSignature(new SignOptions { Certificate = certificate }, new AppBundleOptions { ResourcesPropertyList = resourcesPropertyList }));
+            }
+
+            Assert.True(CodeSignProvider.FromBundle(bundle).HasValidSignature());
+
+            File.WriteAllText(log, "changed");
+            Assert.True(CodeSignProvider.FromBundle(bundle).HasValidSignature());
+
+            File.WriteAllText(config, "[]");
+            Assert.False(CodeSignProvider.FromBundle(bundle).HasValidSignature());
+        }
+        finally
+        {
+            Directory.Delete(bundle, true);
+        }
+    }
+
+    [Fact]
+    public void SealedResourceOutsideTheRulesIsMissing()
+    {
+        string bundle = CreateBundle();
+
+        try
+        {
+            string log = Path.Combine(bundle, "Contents", "Resources", "debug", "log.txt");
+            Directory.CreateDirectory(Path.GetDirectoryName(log)!);
+            File.WriteAllText(log, "log");
+
+            Dictionary<string, object> rules2 = new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                { "^Resources/", true },
+                { "^Resources/debug/", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 10.0 } } }
+            };
+
+            // The scan omits the file, so its seal is left over. Like Apple's validator, that is a missing resource unless the seal is optional.
+            Dictionary<string, object> seal = new Dictionary<string, object>(StringComparer.Ordinal) { { "hash2", SHA256.HashData(File.ReadAllBytes(log)) } };
+            SignBundle(bundle, rules2, new Dictionary<string, object>(StringComparer.Ordinal) { { "Resources/debug/log.txt", seal } });
+            Assert.False(CodeSignProvider.FromBundle(bundle).HasValidSignature());
+
+            CodeSignProvider.FromBundle(bundle).RemoveSignature();
+            seal.Add("optional", true);
+            SignBundle(bundle, rules2, new Dictionary<string, object>(StringComparer.Ordinal) { { "Resources/debug/log.txt", seal } });
+            Assert.True(CodeSignProvider.FromBundle(bundle).HasValidSignature());
+        }
+        finally
+        {
+            Directory.Delete(bundle, true);
+        }
+    }
+
+    [Fact]
     public void AppleSignedFrameworkRootIsValidated()
     {
         string bundle = Path.Combine(Path.GetTempPath(), $"FastCodeSign-{Guid.NewGuid():N}.app");
@@ -222,5 +311,20 @@ public class AppBundleSealTests
         using X509Certificate2 certificate = Constants.GetCert();
         CodeSignBundleProvider provider = CodeSignProvider.FromBundle(bundle);
         provider.WriteSignature(provider.CreateSignature(new SignOptions { Certificate = certificate }));
+    }
+
+    private static void SignBundle(string bundle, Dictionary<string, object> rules2, Dictionary<string, object> files2)
+    {
+        Dictionary<string, object> resourcesPropertyList = new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            { "files", new Dictionary<string, object>(StringComparer.Ordinal) },
+            { "files2", files2 },
+            { "rules", new Dictionary<string, object>(StringComparer.Ordinal) },
+            { "rules2", rules2 }
+        };
+
+        using X509Certificate2 certificate = Constants.GetCert();
+        CodeSignBundleProvider provider = CodeSignProvider.FromBundle(bundle);
+        provider.WriteSignature(provider.CreateSignature(new SignOptions { Certificate = certificate }, new AppBundleOptions { ResourcesPropertyList = resourcesPropertyList }));
     }
 }

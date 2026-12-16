@@ -274,17 +274,25 @@ public sealed class AppBundleHandler : IBundleHandler
         if (!pList.TryGetValue("files2", out object? filesObject) || filesObject is not Dictionary<string, object> files2 || !pList.TryGetValue("rules2", out object? rulesObject) || rulesObject is not Dictionary<string, object> rules2)
             return false;
 
+        if (!AreRulesValid(rules2))
+            return false;
+
         string contents = context.ContentsPath;
+        HashSet<string> scanned = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (SealEntry entry in EnumerateSealableEntries(context, rules2))
         {
             string relativePath = entry.RelativePath;
             RuleDecision rule = EvaluateRule(rules2, relativePath);
-            if (!rule.Matched || (entry.NestedCode != null && !rule.Nested))
-                return false;
 
-            if (rule.Omit)
+            // Like Apple's ResourceBuilder, entries that no rule matches or that an omit rule matches are not part of the seal.
+            if (!rule.Matched || rule.Omit)
                 continue;
+
+            scanned.Add(relativePath);
+
+            if (entry.NestedCode != null && !rule.Nested)
+                return false;
 
             if (!files2.TryGetValue(relativePath, out object? value))
                 return false;
@@ -295,6 +303,15 @@ public sealed class AppBundleHandler : IBundleHandler
 
         foreach ((string relativePath, object value) in files2)
         {
+            // Like Apple's validateResources, a sealed entry that the scan did not reach is left over: it is missing unless it is optional.
+            if (!scanned.Contains(relativePath))
+            {
+                if (IsOptionalEntry(value))
+                    continue;
+
+                return false;
+            }
+
             if (!ValidateFiles2Entry(contents, relativePath, value))
                 return false;
         }
@@ -498,7 +515,7 @@ public sealed class AppBundleHandler : IBundleHandler
             string relative = sealEntry.RelativePath;
             string entry = sealEntry.FullPath;
             RuleDecision rule = EvaluateRule(rules2, relative);
-            if (rule.Omit)
+            if (!rule.Matched || rule.Omit)
                 continue;
 
             if (sealEntry.NestedCode != null)
@@ -806,6 +823,8 @@ public sealed class AppBundleHandler : IBundleHandler
             { @"^version\.plist$", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 20.0 } } }
         };
 
+    // Mirrors Apple's ResourceBuilder::addRule and findRule: true includes and false omits, a missing weight is 1, a strictly greater weight wins
+    // (so the first match wins a tie), and a path that matches no rule is not part of the seal.
     private static RuleDecision EvaluateRule(Dictionary<string, object> rules, string relativePath)
     {
         RuleDecision result = default;
@@ -819,24 +838,61 @@ public sealed class AppBundleHandler : IBundleHandler
             {
                 matches = Regex.IsMatch(relativePath, pattern, RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, RegexTimeout);
             }
-            catch (ArgumentException)
+            catch (ArgumentException ex)
             {
-                return new RuleDecision(false, false, false, false);
+                throw new InvalidDataException($"The resource rule '{pattern}' is not a valid regular expression.", ex);
             }
 
             if (!matches)
                 continue;
 
-            Dictionary<string, object>? options = value as Dictionary<string, object>;
-            double weight = options != null && options.TryGetValue("weight", out object? weightValue) ? Convert.ToDouble(weightValue, CultureInfo.InvariantCulture) : 0;
-            if (weight < selectedWeight)
+            RuleDecision decision;
+            double weight = 1;
+
+            if (value is bool include)
+                decision = new RuleDecision(true, !include, false, false);
+            else if (value is Dictionary<string, object> options)
+            {
+                if (options.TryGetValue("weight", out object? weightValue))
+                    weight = Convert.ToDouble(weightValue, CultureInfo.InvariantCulture);
+
+                decision = new RuleDecision(true, options.TryGetValue("omit", out object? omit) && omit is true, options.TryGetValue("nested", out object? nested) && nested is true, options.TryGetValue("optional", out object? optional) && optional is true);
+            }
+            else
+                throw new InvalidDataException($"The resource rule '{pattern}' must be a boolean or a dictionary.");
+
+            if (weight <= selectedWeight)
                 continue;
 
             selectedWeight = weight;
-            result = new RuleDecision(true, options?.TryGetValue("omit", out object? omit) == true && omit is true, options?.TryGetValue("nested", out object? nested) == true && nested is true, options?.TryGetValue("optional", out object? optional) == true && optional is true);
+            result = decision;
         }
 
         return result;
+    }
+
+    // Apple rejects resource rules that are not a regular expression mapped to a boolean or a dictionary (errSecCSResourceRulesInvalid).
+    private static bool AreRulesValid(Dictionary<string, object> rules)
+    {
+        foreach ((string pattern, object value) in rules)
+        {
+            if (value is not (bool or Dictionary<string, object>))
+                return false;
+
+            if (value is Dictionary<string, object> options && options.TryGetValue("weight", out object? weight) && weight is not (long or double))
+                return false;
+
+            try
+            {
+                _ = new Regex(pattern, RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, RegexTimeout);
+            }
+            catch (ArgumentException)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static bool PathExists(string path)
@@ -854,6 +910,8 @@ public sealed class AppBundleHandler : IBundleHandler
     }
 
     private static bool IsRegularFile(string path) => File.Exists(path) && (File.GetAttributes(path) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) == FileAttributes.None;
+
+    private static bool IsOptionalEntry(object value) => value is Dictionary<string, object> dict && dict.TryGetValue("optional", out object? optional) && optional is true;
 
     private static bool IsNestedEntry(object value) => value is Dictionary<string, object> dict && dict.TryGetValue("cdhash", out object? cdhash) && cdhash is byte[];
 
