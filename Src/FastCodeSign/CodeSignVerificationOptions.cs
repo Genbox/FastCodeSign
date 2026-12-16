@@ -8,7 +8,7 @@ public sealed class CodeSignVerificationOptions
     private readonly IReadOnlyList<string> _applicationPolicyOids = Array.AsReadOnly(new[] { "1.3.6.1.5.5.7.3.3" });
     private readonly IReadOnlyList<X509Certificate2> _customTrustRoots = Array.AsReadOnly(Array.Empty<X509Certificate2>());
 
-    /// <summary>Gets or sets the time used when no trusted RFC3161 timestamp is used.</summary>
+    /// <summary>Gets or sets the time used when no trusted timestamp is used.</summary>
     public DateTime? VerificationTime { get; init; }
 
     public X509RevocationMode RevocationMode { get; init; } = X509RevocationMode.Online;
@@ -29,6 +29,6 @@ public sealed class CodeSignVerificationOptions
         init => _applicationPolicyOids = Array.AsReadOnly((value ?? Array.Empty<string>()).ToArray());
     }
 
-    /// <summary>Gets or sets whether a trusted RFC3161 timestamp determines the signing certificate validation time.</summary>
+    /// <summary>Gets or sets whether a trusted timestamp (RFC3161 or Authenticode PKCS#9 counter-signature) determines the signing certificate validation time.</summary>
     public bool UseTimestampTime { get; init; } = true;
 }

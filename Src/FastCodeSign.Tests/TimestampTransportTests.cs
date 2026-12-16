@@ -45,7 +45,7 @@ public class TimestampTransportTests
     }
 
     [Fact]
-    public void VerifySignature_IncludesNestedAndConventionalCounterSigners()
+    public void VerifySignature_IncludesNestedSignersAndCounterSignatureTimestamps()
     {
         using X509Certificate2 certificate = CreateCertificate();
         CodeSignProvider provider = CreateProvider();
@@ -67,7 +67,39 @@ public class TimestampTransportTests
         });
 
         Assert.Equal(SignatureIntegrityStatus.Valid, result.IntegrityStatus);
-        Assert.Equal(3, result.Signers.Count);
+        // The PKCS#9 counter-signature is an Authenticode timestamp of the primary signer, not a signer of the file
+        Assert.Equal(2, result.Signers.Count);
+        Assert.Single(result.Signers[0].Timestamps);
+    }
+
+    [Fact]
+    public void VerifySignature_TrustsLegacyCounterSignatureWithTimeStampingCertificate()
+    {
+        // Legacy Authenticode timestamps are PKCS#9 counter-signatures. The TSA certificate only has the time stamping EKU,
+        // and both certificates have expired, so the chains only build at the time the counter-signature asserts.
+        using X509Certificate2 certificate = CreateCertificate(-10, -5);
+        using X509Certificate2 tsaCertificate = CreateTimestampCertificate(-10, -5);
+        DateTime signingTime = DateTime.UtcNow.AddDays(-7);
+
+        CodeSignProvider provider = CreateProvider();
+        Signature signature = provider.CreateSignature(new SignOptions { Certificate = certificate });
+        CmsSigner counterSigner = new CmsSigner(SubjectIdentifierType.IssuerAndSerialNumber, tsaCertificate);
+        counterSigner.SignedAttributes.Add(new Pkcs9SigningTime(signingTime));
+        signature.SignedCms.SignerInfos[0].ComputeCounterSignature(counterSigner);
+        provider.WriteSignature(signature);
+
+        CodeSignVerificationResult result = provider.VerifySignature(new CodeSignVerificationOptions
+        {
+            TrustMode = X509ChainTrustMode.CustomRootTrust,
+            CustomTrustRoots = [certificate, tsaCertificate],
+            RevocationMode = X509RevocationMode.NoCheck
+        });
+
+        Assert.True(result.Success);
+        SignerVerificationResult signer = Assert.Single(result.Signers);
+        TimestampVerificationResult timestamp = Assert.Single(signer.Timestamps);
+        Assert.Equal(TimestampVerificationStatus.Trusted, timestamp.Status);
+        Assert.Equal(signingTime, timestamp.Timestamp!.Value.UtcDateTime, TimeSpan.FromSeconds(1));
     }
 
     [Fact]
@@ -127,19 +159,19 @@ public class TimestampTransportTests
         }
     };
 
-    private static X509Certificate2 CreateCertificate()
+    private static X509Certificate2 CreateCertificate(int validFromDays = -1, int validToDays = 1)
     {
         using RSA key = RSA.Create(2048);
         CertificateRequest request = new CertificateRequest("CN=Timestamp Transport Test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(validFromDays), DateTimeOffset.UtcNow.AddDays(validToDays));
     }
 
-    private static X509Certificate2 CreateTimestampCertificate()
+    private static X509Certificate2 CreateTimestampCertificate(int validFromDays = -1, int validToDays = 1)
     {
         using RSA key = RSA.Create(2048);
         CertificateRequest request = new CertificateRequest("CN=Timestamp Authority Test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.8")], true));
-        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(validFromDays), DateTimeOffset.UtcNow.AddDays(validToDays));
     }
 
     /// <summary>A minimal RFC3161 timestamp authority</summary>

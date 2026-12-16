@@ -245,7 +245,7 @@ public class CodeSignProvider
         if (++traversal.SignerCount > MaximumVerifiedSigners)
             throw new InvalidDataException("The CMS signature contains too many signers.");
 
-        List<TimestampVerificationResult> timestamps = VerifyTimestamps(signerInfo, options);
+        List<TimestampVerificationResult> timestamps = VerifyTimestamps(signerInfo, certificates, options);
         X509Certificate2? certificate = signerInfo.Certificate;
 
         if (certificate == null)
@@ -272,12 +272,6 @@ public class CodeSignProvider
             }
         }
 
-        foreach (SignerInfo counterSigner in signerInfo.CounterSignerInfos)
-        {
-            counterSigner.CheckSignature(true);
-            VerifySigner(context, data, counterSigner, certificates, signatureIndex, options, signers, traversal, depth + 1);
-        }
-
         foreach (CryptographicAttributeObject attribute in signerInfo.UnsignedAttributes)
         {
             if (attribute.Oid.Value != OidConstants.MsNestedSignature)
@@ -288,9 +282,14 @@ public class CodeSignProvider
         }
     }
 
-    private static List<TimestampVerificationResult> VerifyTimestamps(SignerInfo signerInfo, CodeSignVerificationOptions options)
+    private static List<TimestampVerificationResult> VerifyTimestamps(SignerInfo signerInfo, X509Certificate2Collection certificates, CodeSignVerificationOptions options)
     {
         List<TimestampVerificationResult> results = new List<TimestampVerificationResult>();
+
+        // Docs/authenticode_pe.pdf, "Authenticode Timestamp" and "Timestamp Processing": a PKCS#9 countersignature is a legacy
+        // timestamp. Its certificate must chain with the time stamping EKU, and it is checked at the time it asserts.
+        foreach (SignerInfo counterSigner in signerInfo.CounterSignerInfos)
+            results.Add(VerifyCounterSignature(counterSigner, certificates, options));
 
         foreach (CryptographicAttributeObject attribute in signerInfo.UnsignedAttributes)
         {
@@ -333,6 +332,48 @@ public class CodeSignProvider
         }
 
         return results;
+    }
+
+    private static TimestampVerificationResult VerifyCounterSignature(SignerInfo counterSigner, X509Certificate2Collection certificates, CodeSignVerificationOptions options)
+    {
+        X509Certificate2? certificate = counterSigner.Certificate;
+
+        try
+        {
+            // Also checks that the messageDigest attribute is the hash of the parent signer's encryptedDigest
+            counterSigner.CheckSignature(true);
+        }
+        catch (CryptographicException ex)
+        {
+            return new TimestampVerificationResult(TimestampVerificationStatus.Invalid, null, certificate, [], ex.Message);
+        }
+
+        DateTimeOffset? signingTime = null;
+
+        foreach (CryptographicAttributeObject attribute in counterSigner.SignedAttributes)
+        {
+            foreach (AsnEncodedData value in attribute.Values)
+            {
+                if (value is Pkcs9SigningTime time)
+                    signingTime = new DateTimeOffset(time.SigningTime.ToUniversalTime(), TimeSpan.Zero);
+            }
+        }
+
+        if (certificate == null)
+            return new TimestampVerificationResult(TimestampVerificationStatus.Invalid, signingTime, null, [], "The counter-signature certificate is not present in the CMS.");
+
+        if (signingTime is not DateTimeOffset timestamp)
+            return new TimestampVerificationResult(TimestampVerificationStatus.Invalid, null, certificate, [], "The counter-signature does not contain a signing time.");
+
+        try
+        {
+            bool trusted = BuildChain(certificate, certificates, options, timestamp.UtcDateTime, [TimeStampingEkuOid], out X509ChainStatus[] statuses);
+            return new TimestampVerificationResult(trusted ? TimestampVerificationStatus.Trusted : TimestampVerificationStatus.Untrusted, timestamp, certificate, statuses, trusted ? null : "The counter-signature certificate chain is not trusted.");
+        }
+        catch (Exception ex) when (ex is CryptographicException or ArgumentException)
+        {
+            return new TimestampVerificationResult(TimestampVerificationStatus.Invalid, timestamp, certificate, [], ex.Message);
+        }
     }
 
     private static SignedCms DecodeNestedCms(ReadOnlySpan<byte> encoded)
