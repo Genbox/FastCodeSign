@@ -5,7 +5,7 @@
       Value: 1.3.6.1.4.1.311.2.1.4,
       FriendlyName: SPC_INDIRECT_DATA_OBJID
     },
-    Content: ME0wGAYKKwYBBAGCNwIBDzAKAwIAAKAEogKAADAxMA0GCWCGSAFlAwQCAQUABCAP1rqoNTgwTLbeLRSQFazA2iaMjQzChRdqpjgjKewaoA==
+    Content: MEwwFwYKKwYBBAGCNwIBDzAJAwEAoASiAoAAMDEwDQYJYIZIAWUDBAIBBQAEIA/Wuqg1ODBMtt4tFJAVrMDaJoyNDMKFF2qmOCMp7Bqg
   },
   Detached: false,
   Certificates: [
@@ -146,7 +146,7 @@
           },
           Values: [
             {
-              MessageDigest: VOHpgIaj+DEPv6UlYqGmMcgrhrBnmmlecq3523m5FJU=,
+              MessageDigest: AqXoM8pvelt4skIY4DxMgwF+EtmHKZTJV7b4Tpyq2t4=,
               Oid: {
                 Value: 1.2.840.113549.1.9.4,
                 FriendlyName: Message Digest

@@ -173,7 +173,8 @@ public sealed class PeFormatHandler : IFormatHandler
 
         // "SpcIndirectDataContent" and "SpcPeImageData" (Docs/authenticode_pe.pdf, pp. 9-10)
         // define the CMS content that carries the PE digest and its algorithm.
-        SpcIndirectDataContent dataContent = new SpcIndirectDataContent(new SpcPeImageData(SpcPeImageFlags.IncludeResources, new SpcLink(File: new SpcString(Unicode: ""))).Encode(),
+        // The flags are ignored when hashing. Windows (SignerSignEx3) sets none, so do the same.
+        SpcIndirectDataContent dataContent = new SpcIndirectDataContent(new SpcPeImageData(SpcPeImageFlags.None, new SpcLink(File: new SpcString(Unicode: ""))).Encode(),
             SpcPeImageData.ObjectIdentifier,
             signer.DigestAlgorithm,
             hash,

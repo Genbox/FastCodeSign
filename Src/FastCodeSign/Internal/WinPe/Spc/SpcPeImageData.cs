@@ -19,7 +19,7 @@ namespace Genbox.FastCodeSign.Internal.WinPe.Spc;
 /// }
 /// ]]>
 /// </summary>
-/// <param name="Flags">This field specifies which portions of the Windows PE file are hashed. It is a 2-bit value that is set to one of the SpcPeImageData flags. Although flags is always present, it is ignored when calculating the file hash for both signing and verification purposes.</param>
+/// <param name="Flags">This field specifies which portions of the Windows PE file are hashed. Although flags is always present, it is ignored when calculating the file hash for both signing and verification purposes.</param>
 /// <param name="File">This field is always set to an SPCLink structure, even though the ASN.1 definitions designate file as optional.</param>
 [StructLayout(LayoutKind.Auto)]
 internal readonly record struct SpcPeImageData(SpcPeImageFlags Flags, SpcLink File)
@@ -33,7 +33,8 @@ internal readonly record struct SpcPeImageData(SpcPeImageFlags Flags, SpcLink Fi
 
         using (writer.PushSequence())
         {
-            writer.WriteBitString([(byte)Flags]);
+            // A named bit list: DER removes trailing zero bits, so no flags encode as an empty BIT STRING (03 01 00)
+            writer.WriteNamedBitList(Flags);
 
             using (writer.PushSequence(new Asn1Tag(TagClass.ContextSpecific, 0, true)))
                 writer.WriteEncodedValue(File.Encode());

@@ -16,9 +16,6 @@ internal enum KnownDifference
     /// </summary>
     EncapsulatedContentForm = 1,
 
-    /// <summary>FastCodeSign encodes the empty SpcPeImageFlags as 03 02 00 00. DER requires the trailing zero bits of a named bit list to be removed: 03 01 00, as Windows writes.</summary>
-    PeImageFlagsEncoding = 2,
-
     /// <summary>FastCodeSign omits the NULL parameters of the rsaEncryption signature AlgorithmIdentifier. Windows includes them, and RFC 3370 section 3.2 requires them.</summary>
     MissingRsaNullParameters = 4,
 

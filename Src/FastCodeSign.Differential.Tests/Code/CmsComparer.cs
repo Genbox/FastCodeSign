@@ -19,10 +19,6 @@ internal static class CmsComparer
     private const string EcPublicKeyOid = "1.2.840.10045.2.1";
     private static readonly byte[] Null = [0x05, 0x00];
 
-    // The empty SpcPeImageFlags: DER (Windows) and FastCodeSign's encoding with one unused zero byte
-    private static readonly byte[] EmptyFlagsDer = [0x03, 0x01, 0x00];
-    private static readonly byte[] EmptyFlagsPadded = [0x03, 0x02, 0x00, 0x00];
-
     private static readonly Dictionary<string, HashAlgorithmName> DigestOids = new Dictionary<string, HashAlgorithmName>(StringComparer.Ordinal)
     {
         ["1.3.14.3.2.26"] = HashAlgorithmName.SHA1,
@@ -178,10 +174,7 @@ internal static class CmsComparer
 
             CheckBytes(diffs, "SpcPeImageData file", wFile, oFile);
 
-            bool knownFlags = wFlags.AsSpan().SequenceEqual(EmptyFlagsDer) && oFlags.AsSpan().SequenceEqual(EmptyFlagsPadded) && Tolerate(KnownDifference.PeImageFlagsEncoding, ref observed);
-
-            if (!knownFlags)
-                CheckBytes(diffs, "SpcPeImageData flags", wFlags, oFlags);
+            CheckBytes(diffs, "SpcPeImageData flags", wFlags, oFlags);
 
             return;
         }
