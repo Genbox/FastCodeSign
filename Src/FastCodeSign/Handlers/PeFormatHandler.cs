@@ -180,10 +180,7 @@ public sealed class PeFormatHandler : IFormatHandler
             hash,
             null);
 
-        ContentInfo contentInfo = new ContentInfo(SpcIndirectDataContent.ObjectIdentifier, dataContent.Encode());
-        SignedCms signed = new SignedCms(contentInfo, false);
-        signed.ComputeSignature(signer, signOptions.Silent);
-        return new Signature(signed, null);
+        return new Signature(AuthenticodeCms.Sign(dataContent, signer, signOptions.Silent), null);
     }
 
     bool IFormatHandler.ExtractHashFromSignedCms(SignedCms signedCms, [NotNullWhen(true)]out byte[]? digest, out HashAlgorithmName algo)

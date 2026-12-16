@@ -7,6 +7,7 @@ internal static class OidConstants
     internal const string SHA256 = "2.16.840.1.101.3.4.2.1";
     internal const string SHA384 = "2.16.840.1.101.3.4.2.2";
     internal const string SHA512 = "2.16.840.1.101.3.4.2.3";
+    internal const string RsaEncryption = "1.2.840.113549.1.1.1";
 
     internal const string OrganizationalUnit = "2.5.4.11";
 

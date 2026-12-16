@@ -9,6 +9,7 @@ using Genbox.FastCodeSign.Internal;
 using Genbox.FastCodeSign.Internal.Extensions;
 using Genbox.FastCodeSign.Internal.Helpers;
 using Genbox.FastCodeSign.Internal.TextFile;
+using Genbox.FastCodeSign.Internal.WinPe;
 using Genbox.FastCodeSign.Internal.WinPe.Spc;
 using Genbox.FastCodeSign.Models;
 
@@ -156,10 +157,7 @@ public abstract class TextFormatHandler(string commentStart, string commentEnd, 
             hash,
             null);
 
-        ContentInfo contentInfo = new ContentInfo(SpcIndirectDataContent.ObjectIdentifier, dataContent.Encode());
-        SignedCms signed = new SignedCms(contentInfo, false);
-        signed.ComputeSignature(signer, signOptions.Silent);
-        return new Signature(signed, null);
+        return new Signature(AuthenticodeCms.Sign(dataContent, signer, signOptions.Silent), null);
     }
 
     private static void WriteUtf8(TextContext obj, IAllocation allocation, ReadOnlySpan<byte> startComment, ReadOnlySpan<byte> endComment, ReadOnlySpan<byte> newLine, byte[] encoded)
