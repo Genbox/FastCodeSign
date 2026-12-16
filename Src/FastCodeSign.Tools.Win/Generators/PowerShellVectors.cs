@@ -229,12 +229,12 @@ internal static class PowerShellVectors
             // Extreme splitting: one base64 char per line
             ("invalid-format_one-char-per-b64-line", s =>
             {
-                string[] lines = s.Split(NewLineArr, StringSplitOptions.None);
-                string payload = string.Concat(lines.Where(IsB64).Select(l => l[2..]));
-                List<string> rebuilt = new List<string> { lines[0] };
+                (string beg, string end, string[] b64, string tail) = SplitBlock(s);
+                string payload = string.Concat(b64.Select(l => l[2..]));
+                List<string> rebuilt = new List<string> { beg };
                 foreach (char ch in payload) rebuilt.Add("# " + ch);
-                rebuilt.Add(lines[^1]);
-                return string.Join(NewLine, rebuilt);
+                rebuilt.Add(end);
+                return string.Join(NewLine, rebuilt) + tail;
             }),
 
             // Heavy indentation variants
@@ -549,12 +549,12 @@ internal static class PowerShellVectors
 
     private static string BlockCommentWrapper(string s)
     {
-        string[] lines = s.Split(NewLineArr, StringSplitOptions.None);
-        IEnumerable<string> inner = lines.Skip(1).Take(lines.Length - 2).Select(l => l.StartsWith("# ", StringComparison.Ordinal) ? l[2..] : l);
+        (_, _, string[] b64, string tail) = SplitBlock(s);
+        IEnumerable<string> inner = b64.Select(l => l.StartsWith("# ", StringComparison.Ordinal) ? l[2..] : l);
         List<string> wrapped = ["<# SIG # Begin signature block"];
         wrapped.AddRange(inner);
         wrapped.Add("SIG # End signature block #>");
-        return string.Join(NewLine, wrapped);
+        return string.Join(NewLine, wrapped) + tail;
     }
 
     // comment prefix variants on base64 lines
@@ -642,26 +642,32 @@ internal static class PowerShellVectors
 
     private static string NullsInB64(string s) => MapB64(s, l => "# " + string.Join('\0', l[2..].Select(c => c.ToString())));
 
-    private static (string begin, string end, string[] b64) SplitBlock(string s)
+    // The block runs to the end of the file, so it ends with the newline after the End marker. That newline is returned as the tail.
+    private static (string begin, string end, string[] b64, string tail) SplitBlock(string s)
     {
-        string[] lines = s.Split(NewLineArr, StringSplitOptions.None);
-        return (lines[0], lines[^1], lines.Skip(1).Take(lines.Length - 2).ToArray());
+        string tail = s.EndsWith(NewLine, StringComparison.Ordinal) ? NewLine : string.Empty;
+        string[] lines = s[..^tail.Length].Split(NewLineArr, StringSplitOptions.None);
+
+        if (lines[0] != BeginMarker || lines[^1] != EndMarker)
+            throw new InvalidOperationException("The signature block must start with the Begin marker and end with the End marker");
+
+        return (lines[0], lines[^1], lines[1..^1], tail);
     }
 
     private static string Nested_BeginBegin_EndEnd(string s)
     {
-        (string beg, string end, string[] b64) = SplitBlock(s);
+        (string beg, string end, string[] b64, string tail) = SplitBlock(s);
         List<string> lines = [beg, beg];
         lines.AddRange(b64);
         lines.Add(end);
         lines.AddRange(b64);
         lines.Add(end);
-        return string.Join(NewLine, lines);
+        return string.Join(NewLine, lines) + tail;
     }
 
     private static string Interleaved_TwoBlocks(string s)
     {
-        (string beg, string end, string[] b64) = SplitBlock(s);
+        (string beg, string end, string[] b64, string tail) = SplitBlock(s);
         List<string> lines = [beg, beg];
 
         foreach (string l in b64)
@@ -672,12 +678,12 @@ internal static class PowerShellVectors
 
         lines.Add(end);
         lines.Add(end);
-        return string.Join(NewLine, lines);
+        return string.Join(NewLine, lines) + tail;
     }
 
     private static string Crossed_PartialThenBegin(string s)
     {
-        (string beg, string end, string[] b64) = SplitBlock(s);
+        (string beg, string end, string[] b64, string tail) = SplitBlock(s);
         int cut = b64.Length / 3;
         List<string> lines = [beg];
         lines.AddRange(b64.Take(cut));
@@ -686,14 +692,14 @@ internal static class PowerShellVectors
         lines.Add(end);
         lines.AddRange(b64);
         lines.Add(end);
-        return string.Join(NewLine, lines);
+        return string.Join(NewLine, lines) + tail;
     }
 
     private static string EndBeforeBegin_ThenValid(string s) => EndMarker + NewLine + s;
 
     private static string BeginInsideB64_ThenEnd_ThenValid(string s)
     {
-        (string beg, string end, string[] b64) = SplitBlock(s);
+        (string beg, string end, string[] b64, _) = SplitBlock(s);
         List<string> list = [beg];
         list.AddRange(b64.Take(10));
         list.Add(beg);
@@ -706,11 +712,11 @@ internal static class PowerShellVectors
 
     private static string EndThenBegin_Inline(string s)
     {
-        (string beg, string end, string[] b64) = SplitBlock(s);
+        (string beg, string end, string[] b64, string tail) = SplitBlock(s);
         List<string> lines = [end, beg];
         lines.AddRange(b64);
         lines.Add(end);
-        return string.Join(NewLine, lines);
+        return string.Join(NewLine, lines) + tail;
     }
 
     private static string InsertAfterLastB64(string s, IEnumerable<string> extraLines)
