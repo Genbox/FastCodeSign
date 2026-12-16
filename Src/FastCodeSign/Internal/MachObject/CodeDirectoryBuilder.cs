@@ -1,0 +1,332 @@
+using System.Security.Cryptography;
+using System.Text;
+using Genbox.FastCodeSign.Internal.Extensions;
+using Genbox.FastCodeSign.Internal.MachObject.Headers;
+using Genbox.FastCodeSign.Internal.MachObject.Headers.Enums;
+using static Genbox.FastCodeSign.Internal.MachObject.MachBinaryPrimitives;
+
+namespace Genbox.FastCodeSign.Internal.MachObject;
+
+internal static class CodeDirectoryBuilder
+{
+    private const int CmsSizeEst = 18_000;
+    internal const int PageSize = 4096;
+    private const Supports UseVersion = Supports.SupportsExecSegment;
+
+    internal static MachObjectInfo Build(MachOContext context, ReadOnlySpan<byte> data, HashAlgorithmName hashAlgo, MachSigningInputs inputs, out byte[] cdBlob, out byte[] cdHash)
+    {
+        string identifier = inputs.Identifier;
+        string? teamId = inputs.TeamId;
+        ExecSegFlags segFlags = inputs.SegmentFlags;
+
+        //Build the SuperBlob
+        SortedList<CsSlot, ReadOnlyMemory<byte>> blobs = new SortedList<CsSlot, ReadOnlyMemory<byte>>();
+
+        if (!inputs.RequirementBytes.IsEmpty)
+            blobs.Add(CsSlot.Requirements, inputs.RequirementBytes);
+
+        if (!inputs.EntitlementsDer.IsEmpty)
+            blobs.Add(CsSlot.EntitlementsDer, inputs.EntitlementsDer);
+
+        if (!inputs.EntitlementsXml.IsEmpty)
+            blobs.Add(CsSlot.Entitlements, inputs.EntitlementsXml);
+
+        SortedList<CsSlot, ReadOnlyMemory<byte>> specialSlots = new SortedList<CsSlot, ReadOnlyMemory<byte>>(blobs);
+        if (!inputs.Resources.IsEmpty)
+            specialSlots.Add(CsSlot.ResourceDir, inputs.Resources);
+
+        if (!inputs.Info.IsEmpty)
+            specialSlots.Add(CsSlot.Info, inputs.Info);
+
+        // FCS-002: Info.plist and CodeResources are external special-slot inputs, not embedded SuperBlob payloads.
+        int maxSlot = specialSlots.Count == 0 ? 0 : specialSlots.Max(x => (int)x.Key);
+
+        // The signature is appended after __LINKEDIT, so __LINKEDIT must cover the end of the file. Apple's cctools (codesign_allocate) rejects such files too.
+        if (context.LinkEdit.FileOffset > ulong.MaxValue - context.LinkEdit.FileSize || context.LinkEdit.FileOffset + context.LinkEdit.FileSize != (ulong)data.Length)
+            throw new InvalidDataException("The __LINKEDIT segment must end at the end of the Mach Object file.");
+
+        ulong linkEditEnd = context.LinkEdit.FileOffset + context.LinkEdit.FileSize;
+
+        // Apple's codesign only sets the main binary flag and the entitlement-derived exec segment flags for MH_EXECUTE (see signer.cpp in Security)
+        if (context.MachHeader.FileType != MachFileType.Execute)
+            segFlags = ExecSegFlags.None;
+
+        ulong codeLimit = Align(linkEditEnd, 16); // Start of SuperBlob (16 byte aligned)
+        int cdSize = GetCodeDirectorySize(hashAlgo, identifier, teamId, codeLimit, maxSlot, out int idOffset, out int teamIdOffset, out int hashesOffset);
+
+        cdBlob = new byte[cdSize];
+        blobs.Add(CsSlot.CodeDirectory, cdBlob);
+
+        Span<byte> cdSpan = cdBlob.AsSpan();
+        WriteCodeDirectoryHeader(ref cdSpan, identifier, teamId, hashAlgo, maxSlot, codeLimit, context.Text, inputs.DirectoryFlags, segFlags, cdSize, idOffset, teamIdOffset, hashesOffset);
+
+        uint sbSize = Align((uint)(SuperBlobHeader.StructSize // SuperBlob header size
+                                   + BlobWrapper.StructSize + CmsSizeEst //CMS wrapper header size + estimated cms size
+                                   + blobs.Sum(x => x.Value.Length + BlobIndex.StructSize)), 16); //Size of all the blobs
+
+        //We need to update the header etc. before adding the CodeDirectory as it calculates page hashes, and they otherwise won't be correct.
+        //Create a temporary storage for patching the header (paged aligned to make things easier down the road)
+
+        //The length is headerSize + sizeOfCommands + loadCommandHeaderSize + codeSignatureHeaderSize
+        uint headerLength = (uint)((context.Is64Bit ? 32 : 28) + context.MachHeader.SizeOfCommands + LoadCommandHeader.StructSize + CodeSignatureHeader.StructSize);
+        if (headerLength > (ulong)data.Length)
+            throw new InvalidDataException("The Mach Object does not have enough header padding for a code signature load command.");
+
+        byte[] patch = new byte[Align(headerLength, PageSize)];
+        data[..Math.Min(patch.Length, data.Length)].CopyTo(patch); //Bytes after the end of the file are the zero padding up to codeLimit
+        data = data[Math.Min(patch.Length, data.Length)..]; //Advance data by the page size
+
+        int padLen = checked((int)(codeLimit - linkEditEnd));
+        WriteHeaders(patch, context, codeLimit, padLen, sbSize);
+
+        using (IncrementalHash hasher = IncrementalHash.CreateHash(hashAlgo))
+        {
+            byte hashSize = hashAlgo.GetSize();
+
+            HashSpecialSlots(ref cdSpan, specialSlots, maxSlot, hasher, hashSize);
+
+            //The code range may end inside the patched header pages. Only hash what is within codeLimit.
+            HashCodeSlotsPatch(ref cdSpan, patch.AsSpan(0, (int)Math.Min((ulong)patch.Length, codeLimit)), hasher, hashSize);
+
+            if (codeLimit > (ulong)patch.Length)
+                HashCodeSlots(cdSpan, data, padLen, codeLimit - (ulong)patch.Length, hasher, hashSize);
+
+            hasher.AppendData(cdBlob);
+            cdHash = hasher.GetHashAndReset();
+        }
+
+        return new MachObjectInfo
+        {
+            SuperBlockSize = sbSize,
+            CodeLimit = codeLimit,
+            PaddingLength = padLen,
+            Blobs = blobs
+        };
+    }
+
+    internal static void WriteHeaders(Span<byte> span, MachOContext obj, ulong codeLimit, int padLength, uint sbSize)
+    {
+        bool le = obj.IsLittleEndian;
+
+        // We need to insert the new load command right after the header
+        int headerSize = obj.Is64Bit ? 32 : 28;
+        int headerEnd = headerSize + (int)obj.MachHeader.SizeOfCommands;
+        const int commandSize = LoadCommandHeader.StructSize + CodeSignatureHeader.StructSize;
+
+        if (headerEnd > span.Length - commandSize)
+            throw new InvalidDataException("The Mach Object does not have enough header padding for a code signature load command.");
+
+        foreach (byte value in span.Slice(headerEnd, commandSize))
+        {
+            if (value != 0)
+                throw new InvalidDataException("The Mach Object does not have enough header padding for a code signature load command.");
+        }
+
+        // Bump counts in the mach object header
+        WriteU32(span[16..], obj.MachHeader.NumberOfCommands + 1, le);
+        WriteU32(span[20..], obj.MachHeader.SizeOfCommands + commandSize, le);
+
+        //Write CodeSignature
+        WriteU32(span[(headerEnd + 0)..], (uint)LoadCommandType.CODE_SIGNATURE, le);
+        WriteU32(span[(headerEnd + 4)..], commandSize, le);
+        WriteU32(span[(headerEnd + 8)..], (uint)codeLimit, le); //Offset
+        WriteU32(span[(headerEnd + 12)..], sbSize, le); //Length
+
+        //Update LinkEdit header with new size
+        ulong newLinkEditSize = obj.LinkEdit.FileSize + (uint)padLength + sbSize;
+
+        if (obj.Is64Bit)
+        {
+            WriteU64(span[(obj.LinkEdit.Offset + 32)..], Align(newLinkEditSize, 16384), le); // vmsize
+            WriteU64(span[(obj.LinkEdit.Offset + 48)..], newLinkEditSize, le); // filesize
+        }
+        else
+        {
+            WriteU32(span[(obj.LinkEdit.Offset + 28)..], checked((uint)Align(newLinkEditSize, 16384)), le); // vmsize
+            WriteU32(span[(obj.LinkEdit.Offset + 36)..], checked((uint)newLinkEditSize), le); // filesize
+        }
+    }
+
+    private static void WriteCodeDirectoryHeader(ref Span<byte> span, string identifier, string? teamId, HashAlgorithmName hashAlgorithm, int maxSlot, ulong codeLimit, Segment textSeg, CdFlags codeDirectoryFlags, ExecSegFlags segmentFlags, int cdSize, int idOffset, int teamIdOffset, int hashesOffset)
+    {
+        //The first header is the code directory header. It contains the size of the rest of the header.
+        CodeDirectoryHeader header = new CodeDirectoryHeader
+        {
+            Magic = CsMagic.CodeDirectory,
+            Length = (uint)cdSize,
+            Version = UseVersion,
+            Flags = codeDirectoryFlags,
+            HashOffset = (uint)hashesOffset,
+            IdentOffset = (uint)idOffset,
+            nSpecialSlots = (uint)maxSlot,
+            nCodeSlots = (uint)(((codeLimit + PageSize) - 1) / PageSize),
+            CodeLimit = (uint)codeLimit, // 32bit truncated code limit
+            HashSize = hashAlgorithm.GetSize(),
+            HashType = GetHashType(hashAlgorithm),
+            Platform = 0,
+            PageSize = (byte)Math.Log2(PageSize),
+            Spare2 = 0
+        };
+
+        header.Write(span);
+        span = span[CodeDirectoryHeader.StructSize..];
+
+        if (UseVersion >= Supports.SupportsScatter)
+        {
+            ScatterHeader scatterHeader = new ScatterHeader { ScatterOffset = 0 };
+            scatterHeader.Write(span);
+            span = span[ScatterHeader.StructSize..];
+        }
+
+        if (UseVersion >= Supports.SupportsTeamId)
+        {
+            TeamIdHeader teamIdHeader = new TeamIdHeader { TeamOffset = (uint)teamIdOffset };
+            teamIdHeader.Write(span);
+            span = span[TeamIdHeader.StructSize..];
+        }
+
+        if (UseVersion >= Supports.SupportsCodeLimit64)
+        {
+            //Note: For some reason, CodeSign sets this to 0, so I do too.
+            CodeLimit64Header codeLimit64Header = new CodeLimit64Header { Spare3 = 0, CodeLimit64 = 0 }; // The full 64bit code limit
+            codeLimit64Header.Write(span);
+            span = span[CodeLimit64Header.StructSize..];
+        }
+
+        if (UseVersion >= Supports.SupportsExecSegment)
+        {
+            ExecSegmentHeader execSegmentHeader = new ExecSegmentHeader { ExecSegBase = textSeg.FileOffset, ExecSegLimit = textSeg.FileSize, ExecSegFlags = segmentFlags };
+            execSegmentHeader.Write(span);
+            span = span[ExecSegmentHeader.StructSize..];
+        }
+
+        //Now we have written the fixed length headers. It is time to write the variable length strings.
+
+        //Write identifier first
+        byte[] idBytes = Encoding.UTF8.GetBytes(identifier);
+        idBytes.CopyTo(span);
+        span = span[(idBytes.Length + 1)..]; //+1 for null byte
+
+        //Then write the team id (if any)
+        if (UseVersion >= Supports.SupportsTeamId && !string.IsNullOrEmpty(teamId)) //Must match GetCodeDirectorySize. An empty team id is omitted, like Apple's CodeDirectory builder does.
+        {
+            byte[] teamIdBytes = Encoding.UTF8.GetBytes(teamId);
+            teamIdBytes.CopyTo(span);
+            span = span[(teamIdBytes.Length + 1)..]; //+1 for null byte
+        }
+    }
+
+    private static void HashSpecialSlots(ref Span<byte> span, SortedList<CsSlot, ReadOnlyMemory<byte>> blobs, int maxSlot, IncrementalHash hasher, byte hashSize)
+    {
+        //Write each of the special slots hashes
+        for (int i = maxSlot; i > 0; i--)
+        {
+            if (!blobs.ContainsKey((CsSlot)i))
+            {
+                //Apple make space for the missing special hashes by default
+                span = span[hashSize..];
+                continue;
+            }
+
+            hasher.AppendData(blobs[(CsSlot)i].Span);
+            hasher.GetHashAndReset().AsSpan(0, hashSize).CopyTo(span);
+            span = span[hashSize..];
+        }
+    }
+
+    private static void HashCodeSlotsPatch(ref Span<byte> span, ReadOnlySpan<byte> patch, IncrementalHash hasher, int hashSize)
+    {
+        //If there is a patch, it means we are running in virtual hashing mode.
+        // When true: We need to use the patch, and pad the last page to 4096
+        // When false: Run on the original data only, and assume already padded to 4096
+
+        //The patch is a whole number of pages, unless the code limit ends inside it. In that case the last page is partial, like the last page of the code.
+        for (int offset = 0; offset < patch.Length; offset += PageSize)
+        {
+            hasher.AppendData(patch.Slice(offset, Math.Min(PageSize, patch.Length - offset)));
+            hasher.GetHashAndReset().AsSpan(0, hashSize).CopyTo(span);
+            span = span[hashSize..];
+        }
+    }
+
+    private static void HashCodeSlots(Span<byte> span, ReadOnlySpan<byte> data, int padLen, ulong codeLimit, IncrementalHash hasher, int hashSize)
+    {
+        uint codeSlots = (uint)(((codeLimit + PageSize) - 1) / PageSize);
+        ulong remaining = codeLimit - (ulong)padLen;
+        int offset = 0;
+
+        for (int slot = 0; slot < codeSlots - 1; ++slot)
+        {
+            ulong thisPage = Math.Min(remaining, PageSize);
+
+            hasher.AppendData(data.Slice(offset, (int)thisPage));
+            hasher.GetHashAndReset().AsSpan(0, hashSize).CopyTo(span);
+            span = span[hashSize..];
+
+            offset += (int)thisPage;
+            remaining -= thisPage;
+        }
+
+        //Handle the last page. It is done for perf as it is the only one that has padding.
+        {
+            ulong thisPage = Math.Min(remaining, PageSize);
+            hasher.AppendData(data.Slice(offset, (int)thisPage));
+
+            if (padLen > 0)
+                hasher.AppendData(stackalloc byte[padLen]);
+
+            hasher.GetHashAndReset().AsSpan(0, hashSize).CopyTo(span);
+        }
+    }
+
+    private static int GetCodeDirectorySize(HashAlgorithmName hashAlgorithm, string identifier, string? teamId, ulong codeLimit, int specialSlotCount, out int idOffset, out int teamIdOffset, out int hashesOffset)
+    {
+        //Static sizes
+        int cdSize = CodeDirectoryHeader.StructSize;
+        if (UseVersion >= Supports.SupportsScatter) cdSize += ScatterHeader.StructSize;
+        if (UseVersion >= Supports.SupportsTeamId) cdSize += TeamIdHeader.StructSize;
+        if (UseVersion >= Supports.SupportsCodeLimit64) cdSize += CodeLimit64Header.StructSize;
+        if (UseVersion >= Supports.SupportsExecSegment) cdSize += ExecSegmentHeader.StructSize;
+
+        idOffset = cdSize; //Save the offset for the team id
+
+        //Identifier
+        cdSize += Encoding.UTF8.GetByteCount(identifier) + 1; //+1 for null byte
+
+        //TeamId
+        if (UseVersion >= Supports.SupportsTeamId && !string.IsNullOrEmpty(teamId))
+        {
+            teamIdOffset = cdSize; //Save the offset right after the identifier
+            cdSize += Encoding.UTF8.GetByteCount(teamId) + 1;
+        }
+        else
+            teamIdOffset = 0;
+
+        //Calculate the number of code slots. We need to round up to the next page size.
+        byte hashSize = hashAlgorithm.GetSize();
+        cdSize += specialSlotCount * hashSize; //Special slot hashes
+
+        hashesOffset = cdSize; //Hashes go after the special hashes
+
+        int codeSlotCount = (int)(((codeLimit + PageSize) - 1) / PageSize);
+        cdSize += codeSlotCount * hashSize; //Code page hashes
+
+        return cdSize;
+    }
+
+    internal static byte GetHashType(HashAlgorithmName hash) => hash.Name switch
+    {
+        "SHA1" => 1,
+        "SHA256" => 2,
+        "SHA384" => 4,
+        _ => throw new NotSupportedException($"Unsupported hash algorithm: {hash.Name}")
+    };
+
+    internal sealed class MachObjectInfo
+    {
+        public required uint SuperBlockSize { get; init; }
+        public required ulong CodeLimit { get; init; }
+        public required int PaddingLength { get; init; }
+        public required SortedList<CsSlot, ReadOnlyMemory<byte>> Blobs { get; init; }
+    }
+}
