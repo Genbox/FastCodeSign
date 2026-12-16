@@ -126,7 +126,7 @@ public class CodeSignProvider
             byte[] encoded = signedCms.Encode();
             IReadOnlyList<byte[]> signatures = _handler.ExtractSignatures(context, span);
             int signatureIndex = 0;
-            while (signatureIndex < signatures.Count && !signatures[signatureIndex].AsSpan().SequenceEqual(encoded))
+            while (signatureIndex < signatures.Count && !MatchesSignature(signatures[signatureIndex], encoded))
                 signatureIndex++;
 
             if (signatureIndex == signatures.Count)
@@ -143,6 +143,17 @@ public class CodeSignProvider
         {
             return false;
         }
+    }
+
+    private static bool MatchesSignature(byte[] embedded, byte[] encoded)
+    {
+        if (embedded.AsSpan().SequenceEqual(encoded))
+            return true;
+
+        // A BER-encoded CMS (including Apple's indefinite-length encoding) may change on re-encoding.
+        SignedCms candidate = new SignedCms();
+        candidate.Decode(embedded);
+        return candidate.Encode().AsSpan().SequenceEqual(encoded);
     }
 
     /// <summary>
