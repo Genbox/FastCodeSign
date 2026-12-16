@@ -78,7 +78,7 @@ public class CodeSignBundleProvider
         ArgumentNullException.ThrowIfNull(options);
         cancellationToken.ThrowIfCancellationRequested();
 
-        string fullPath = Path.GetFullPath(_path);
+        string fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_path));
         if (PathHelper.IsReparsePoint(fullPath))
             throw new IOException("Signing a bundle through a symbolic link or reparse point is not supported.");
 

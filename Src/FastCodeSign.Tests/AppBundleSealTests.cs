@@ -10,6 +10,25 @@ namespace Genbox.FastCodeSign.Tests;
 
 public class AppBundleSealTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SignBundleWithOptionalTrailingSeparator(bool trailingSeparator)
+    {
+        string bundle = CreateBundle();
+        try
+        {
+            using X509Certificate2 certificate = Constants.GetCert();
+            string path = trailingSeparator ? bundle + Path.DirectorySeparatorChar : bundle;
+            await CodeSign.SignBundleAsync(path, certificate, TestContext.Current.CancellationToken);
+            Assert.True(CodeSignProvider.FromBundle(bundle).HasValidSignature());
+        }
+        finally
+        {
+            Directory.Delete(bundle, true);
+        }
+    }
+
     [Fact]
     public void SealedFileReplacedBySymlinkIsRejected()
     {
