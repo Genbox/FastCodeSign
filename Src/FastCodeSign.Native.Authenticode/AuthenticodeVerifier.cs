@@ -37,57 +37,19 @@ public static class AuthenticodeVerifier
     public static WinVerifyTrustResult VerifyFileWithCab(string fileName, out byte[] hash) => VerifyFileWithCab(fileName, false, out hash);
 
     public static WinVerifyTrustResult VerifyFileWithCab(string fileName, bool enableRevocation, out byte[] hash)
-    {
-        EnsureWindows();
-        string fullPath = Path.GetFullPath(fileName);
-        WINTRUST_CATALOG_INFO catalogInfo = default;
-
-        try
-        {
-            using FileStream stream = File.OpenRead(fullPath);
-            using SafeContextHandle contextHandle = GetContextHandle(HashAlgorithmName.SHA256);
-            hash = GetPeHash(contextHandle, stream.SafeFileHandle);
-
-            using SafeCatalogHandle catalog = GetCatalogFromHash(hash, contextHandle);
-
-            if (catalog.IsInvalid)
-                return WinVerifyTrustResult.TRUST_E_NOSIGNATURE;
-
-            CATALOG_INFO catInfo = new CATALOG_INFO();
-            if (!CryptCATCatalogInfoFromContext(catalog, ref catInfo, 0))
-                return WinVerifyTrustResult.TRUST_E_SYSTEM_ERROR;
-
-            catalogInfo = new WINTRUST_CATALOG_INFO();
-            catalogInfo.cbStruct = (uint)Marshal.SizeOf(catalogInfo);
-            catalogInfo.pcwszCatalogFilePath = catInfo.wszCatalogFile;
-            catalogInfo.pcwszMemberFilePath = fullPath;
-            catalogInfo.pcwszMemberTag = Convert.ToHexStringLower(hash);
-            catalogInfo.cbCalculatedFileHash = (uint)hash.Length;
-            catalogInfo.hCatAdmin = contextHandle.DangerousGetHandle();
-
-            IntPtr hashPtr = Marshal.AllocHGlobal(hash.Length);
-            Marshal.Copy(hash, 0, hashPtr, hash.Length);
-
-            catalogInfo.pbCalculatedFileHash = hashPtr;
-
-            return WinVerifyCommon(catalogInfo, WTD_CHOICE.WTD_CHOICE_CATALOG, DRIVER_ACTION_VERIFY, enableRevocation);
-        }
-        finally
-        {
-            if (catalogInfo.pbCalculatedFileHash != IntPtr.Zero)
-                Marshal.FreeHGlobal(catalogInfo.pbCalculatedFileHash);
-        }
-    }
+        => VerifyCatalog(fileName, enableRevocation, false, out _, out _, out hash);
 
     public static WinVerifyTrustResult VerifyFileWithCabExt(string fileName, out string? signer, out byte[]? certificate, out byte[]? hash) => VerifyFileWithCabExt(fileName, false, out signer, out certificate, out hash);
 
     public static WinVerifyTrustResult VerifyFileWithCabExt(string fileName, bool enableRevocation, out string? signer, out byte[]? certificate, out byte[]? hash)
+        => VerifyCatalog(fileName, enableRevocation, true, out signer, out certificate, out hash);
+
+    private static WinVerifyTrustResult VerifyCatalog(string fileName, bool enableRevocation, bool extractSigner, out string? signer, out byte[]? certificate, out byte[] hash)
     {
         EnsureWindows();
         string fullPath = Path.GetFullPath(fileName);
         signer = null;
         certificate = null;
-        hash = null;
 
         WINTRUST_CATALOG_INFO catalogInfo = default;
 
@@ -118,6 +80,9 @@ public static class AuthenticodeVerifier
             Marshal.Copy(hash, 0, hashPtr, hash.Length);
 
             catalogInfo.pbCalculatedFileHash = hashPtr;
+
+            if (!extractSigner)
+                return WinVerifyCommon(catalogInfo, WTD_CHOICE.WTD_CHOICE_CATALOG, DRIVER_ACTION_VERIFY, enableRevocation);
 
             return WinVerifyCommonExt(catalogInfo, WTD_CHOICE.WTD_CHOICE_CATALOG, DRIVER_ACTION_VERIFY, enableRevocation, out signer, out certificate);
         }
