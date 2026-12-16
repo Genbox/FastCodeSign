@@ -31,6 +31,49 @@ internal static class ByteHelper
         return false;
     }
 
+    /// <summary>Checks if the root element of an XML document has one of the given names, or any name if none are given. The XML declaration, comments and processing instructions before it are skipped.</summary>
+    internal static bool HasXmlRootElement(ReadOnlySpan<byte> span, params string[] names)
+    {
+        Encoding encoding = DetectEncoding(span) ?? Encoding.UTF8;
+        ReadOnlySpan<char> text = encoding.GetString(span[..Math.Min(span.Length, 64 * 1024)]).AsSpan().TrimStart('﻿'); //The root element is near the start
+
+        while (true)
+        {
+            text = text.TrimStart(" \t\r\n");
+
+            string end;
+
+            if (text.StartsWith("<?", StringComparison.Ordinal))
+                end = "?>";
+            else if (text.StartsWith("<!--", StringComparison.Ordinal))
+                end = "-->";
+            else
+                break;
+
+            int idx = text.IndexOf(end, StringComparison.Ordinal);
+            if (idx < 0)
+                return false;
+
+            text = text[(idx + end.Length)..];
+        }
+
+        if (!text.StartsWith('<'))
+            return false;
+
+        text = text[1..];
+
+        if (names.Length == 0)
+            return text.Length > 0 && (char.IsLetter(text[0]) || text[0] is '_' or ':');
+
+        foreach (string name in names)
+        {
+            if (text.StartsWith(name, StringComparison.Ordinal) && (text.Length == name.Length || text[name.Length] is ' ' or '\t' or '\r' or '\n' or '>' or '/'))
+                return true;
+        }
+
+        return false;
+    }
+
     internal static Encoding? DetectEncoding(ReadOnlySpan<byte> data)
     {
         if (data.StartsWith(Utf8Bom))

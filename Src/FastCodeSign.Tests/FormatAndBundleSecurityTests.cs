@@ -121,6 +121,39 @@ public class FormatAndBundleSecurityTests
         Assert.True(provider.HasValidSignature(signedCms));
     }
 
+    [Theory]
+    [InlineData("$asm = [System.AppDomain]::CurrentDomain.GetAssemblies()\r\nforeach ($a in $asm) { $a.GetTypes() | Where-Object { $_.IsPublic } | ForEach-Object { Write-Output $_.FullName } }\r\n", "# SIG # End signature block\r\n")]
+    [InlineData("Configuration WebServer\r\n{\r\n    Node 'localhost'\r\n    {\r\n        WindowsFeature IIS\r\n        {\r\n            Ensure = 'Present'\r\n            Name = 'Web-Server'\r\n        }\r\n    }\r\n}\r\n", "# SIG # End signature block\r\n")]
+    [InlineData("<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<!-- Types -->\r\n<Types><Type><Name>A</Name><Members><AliasProperty><Name>B</Name><ReferencedMemberName>C</ReferencedMemberName></AliasProperty></Members></Type></Types>\r\n", "<!-- SIG # End signature block -->\r\n")]
+    [InlineData("<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<Types><Type><Name>A</Name><Members><ScriptMethod><Name>B</Name><Script>@{ C = 'D' }</Script></ScriptMethod></Members></Type></Types>\r\n", "<!-- SIG # End signature block -->\r\n")]
+    public void PowerShellFormatIsDetectedWithoutFileName(string script, string expectedFooter)
+    {
+        MemoryAllocation allocation = new MemoryAllocation(Encoding.UTF8.GetBytes(script));
+        CodeSignProvider provider = CodeSignProvider.FromAllocation(allocation);
+
+        using X509Certificate2 certificate = Constants.GetCert();
+        provider.WriteSignature(provider.CreateSignature(new SignOptions { Certificate = certificate }));
+
+        Assert.EndsWith(expectedFooter, Encoding.UTF8.GetString(allocation.GetSpan()), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PowerShellXmlWithAnyRootElementCanBeSigned()
+    {
+        const string xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<Snippets xmlns=\"http://schemas.microsoft.com/PowerShell/Snippets\"><Snippet Version=\"1.0.0\"><Header><Title>It</Title></Header><Code><Script Language=\"PowerShell\"><![CDATA[It 'name' { }]]></Script></Code></Snippet></Snippets>\r\n";
+        MemoryAllocation allocation = new MemoryAllocation(Encoding.UTF8.GetBytes(xml));
+        CodeSignProvider provider = CodeSignProvider.FromAllocation(allocation, fileName: "It.snippets.ps1xml");
+
+        using X509Certificate2 certificate = Constants.GetCert();
+        provider.WriteSignature(provider.CreateSignature(new SignOptions { Certificate = certificate }));
+
+        Assert.EndsWith("<!-- SIG # End signature block -->\r\n", Encoding.UTF8.GetString(allocation.GetSpan()), StringComparison.Ordinal);
+
+        SignedCms? signedCms = provider.GetSignature();
+        Assert.NotNull(signedCms);
+        Assert.True(provider.HasValidSignature(signedCms));
+    }
+
     [Fact]
     public void EmptyFileAllocationCanBeResized()
     {

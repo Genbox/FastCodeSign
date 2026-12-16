@@ -12,5 +12,5 @@ public sealed class PowerShellConsoleFormatHandler(Encoding? encoding = null) : 
 
     public override int MinValidSize => 118; // <PSConsoleFile ConsoleSchemaVersion="1.0"><PSVersion>2.0</PSVersion><PSSnapIns><PSSnapIn/></PSSnapIns></PSConsoleFile>
     public override string[] ValidExt => ["psc1"];
-    public override bool IsValidHeader(ReadOnlySpan<byte> data) => ContainsAdv(data, "PSConsoleFile");
+    public override bool IsValidHeader(ReadOnlySpan<byte> data) => HasXmlRootElement(data, "PSConsoleFile");
 }

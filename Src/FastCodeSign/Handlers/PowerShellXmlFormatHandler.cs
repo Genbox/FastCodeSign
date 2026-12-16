@@ -18,5 +18,5 @@ public sealed class PowerShellXmlFormatHandler(Encoding? encoding = null) : Text
 
     public override int MinValidSize => 148;
     public override string[] ValidExt => ["ps1xml"];
-    public override bool IsValidHeader(ReadOnlySpan<byte> data) => ContainsAdv(data, "Configuration", "Types");
+    public override bool IsValidHeader(ReadOnlySpan<byte> data) => HasXmlRootElement(data); //Windows signs any XML document with this extension, whatever its root element (e.g. Pester's <Snippets> files)
 }

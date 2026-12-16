@@ -12,8 +12,8 @@ internal static class FormatHandlerFactory
         new MachObjectFormatHandler(),
         new PowerShellCmdletDefinitionXmlFormatHandler(),
         new PowerShellConsoleFormatHandler(),
+        new PowerShellXmlFormatHandler(), //Before the manifest handler, as XML files can contain '@{' in script blocks
         new PowerShellManifestFormatHandler(),
-        new PowerShellXmlFormatHandler(),
         new PowerShellScriptFormatHandler(), //This is here because it matches everything
         new PowerShellModuleFormatHandler()
     ];

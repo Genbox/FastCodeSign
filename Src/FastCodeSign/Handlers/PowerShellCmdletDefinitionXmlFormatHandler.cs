@@ -14,5 +14,5 @@ public sealed class PowerShellCmdletDefinitionXmlFormatHandler(Encoding? encodin
 
     public override int MinValidSize => 223; // <PowerShellMetadata xmlns="http://schemas.microsoft.com/cmdlets-over-objects/2009/11"><Class ClassName=""><DefaultNoun>Bios</DefaultNoun><InstanceCmdlets><GetCmdletParameters/></InstanceCmdlets></Class></PowerShellMetadata>
     public override string[] ValidExt => ["cdxml"];
-    public override bool IsValidHeader(ReadOnlySpan<byte> data) => ContainsAdv(data, "PowerShellMetadata");
+    public override bool IsValidHeader(ReadOnlySpan<byte> data) => HasXmlRootElement(data, "PowerShellMetadata");
 }
