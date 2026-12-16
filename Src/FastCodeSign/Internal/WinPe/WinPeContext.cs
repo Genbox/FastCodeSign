@@ -26,13 +26,13 @@ internal sealed class WinPeContext : IContext
         if (dosSignature != 0x5A4D) //MZ
             throw new InvalidFileException("The file has an invalid DOS signature.");
 
-        // DOS header: Read e_lfanew, which is the pointer to the COFF header
+        // Docs/pe-format.md, "Signature (Image Only)" and "COFF File Header".
+        // e_lfanew points to the four-byte PE signature followed by the 20-byte COFF header.
         uint coffHeaderOffset = ReadUInt32LittleEndian(data[60..]);
 
         if (coffHeaderOffset > (uint)(data.Length - 4))
             throw new InvalidFileException("The file has an invalid COFF header offset.");
 
-        // COFF header: Read the PE signature
         uint peSignature = ReadUInt32LittleEndian(data[(int)coffHeaderOffset..]);
 
         if (peSignature != 0x00004550) // "PE\0\0"

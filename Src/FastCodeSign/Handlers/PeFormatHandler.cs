@@ -14,15 +14,10 @@ using Genbox.FastCodeSign.Models;
 namespace Genbox.FastCodeSign.Handlers;
 
 /// <summary>
-/// Thus supports Windows Portable Executables. Exe, Dll, Sys, etc.
+/// Handles Authenticode signatures in Windows Portable Executable (PE) images.
 /// </summary>
 public sealed class PeFormatHandler : IFormatHandler
 {
-    // See:
-    // - https://learn.microsoft.com/en-us/windows/win32/debug/pe-format
-    // - https://download.microsoft.com/download/9/c/5/9c5b2167-8017-4bae-9fde-d599bac8184a/Authenticode_PE.docx
-    // - https://learn.microsoft.com/en-us/windows/win32/seccrypto/time-stamping-authenticode-signatures
-
     // The smallest valid PE file on Windows 7+ is:
     // x86: 252 bytes
     // x64: 268 bytes
@@ -45,10 +40,8 @@ public sealed class PeFormatHandler : IFormatHandler
 
         ReadOnlySpan<byte> winCertTable = data.Slice((int)obj.SecurityVirtualAddress, (int)obj.SecuritySize);
 
-        //There is a WIN_CERTIFICATE struct here. See https://learn.microsoft.com/en-us/windows/win32/api/wintrust/ns-wintrust-win_certificate
+        // Docs/pe-format.md, "The Attribute Certificate Table (Image Only)" defines the WIN_CERTIFICATE layout.
         WinCertificate winCert = WinCertificate.Read(winCertTable);
-
-        //See https://learn.microsoft.com/en-us/windows/win32/api/wintrust/ns-wintrust-win_certificate
 
         // We only support specific revisions and certificate types
         if ((winCert.Revision != 0x0100 && // WIN_CERT_REVISION_1_0
@@ -59,7 +52,6 @@ public sealed class PeFormatHandler : IFormatHandler
         if (winCert.Length < WinCertificate.StructSize || winCert.Length > obj.SecuritySize)
             return ReadOnlySpan<byte>.Empty;
 
-        // We need to skip the 8 byte header, and subtract it from the length.
         ReadOnlySpan<byte> certWithPadding = winCertTable.Slice(WinCertificate.StructSize, checked((int)(winCert.Length - WinCertificate.StructSize)));
 
         // dwLength includes padding to an 8-byte boundary, but the SignedCms decoder expects the precise ASN.1 object.
@@ -175,6 +167,7 @@ public sealed class PeFormatHandler : IFormatHandler
 
         byte[] hash = ((IFormatHandler)this).ComputeHash(context, data, signOptions.HashAlgorithm);
 
+        // Docs/authenticode_pe.pdf, "SignerInfo" and "SpcSpOpusInfo" (pp. 8-9, 11-12).
         SpcSpOpusInfo oi = new SpcSpOpusInfo(null, null);
         SpcStatementType st = new SpcStatementType([new Oid(OidConstants.MsKeyPurpose, "SPC_INDIVIDUAL_SP_KEY_PURPOSE_OBJID")]);
 
@@ -183,6 +176,8 @@ public sealed class PeFormatHandler : IFormatHandler
 
         configureSigner?.Invoke(signer);
 
+        // "SpcIndirectDataContent" and "SpcPeImageData" (Docs/authenticode_pe.pdf, pp. 9-10)
+        // define the CMS content that carries the PE digest and its algorithm.
         SpcIndirectDataContent dataContent = new SpcIndirectDataContent(new SpcPeImageData(SpcPeImageFlags.IncludeResources, new SpcLink(File: new SpcString(Unicode: ""))).Encode(),
             SpcPeImageData.ObjectIdentifier,
             signer.DigestAlgorithm,
