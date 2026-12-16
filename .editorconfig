@@ -214,13 +214,22 @@ resharper_xmldoc_keep_user_linebreaks = true
 resharper_xmldoc_wrap_lines = false
 resharper_xmldoc_wrap_tags_and_pi = false
 
+# Verify snapshots. Verify's convention check reads these sections by position: the first must list
+# every text snapshot extension, and the second sets the indentation of JSON and XML snapshots.
+[*.{received,verified}.{json,txt,xml}]
+charset = utf-8-bom
+end_of_line = lf
+indent_size = unset
+indent_style = unset
+insert_final_newline = false
+tab_width = unset
+trim_trailing_whitespace = false
+
+[*.{received,verified}.{json,xml}]
+indent_size = 2
+indent_style = space
+
 # Keep the exact whitespace written by Verify, even for text formats that normally add a newline.
 [*.{received,verified}.*]
 insert_final_newline = false
 trim_trailing_whitespace = false
-
-[*.{received,verified}.{json,txt,xml}]
-charset = utf-8-bom
-indent_size = unset
-indent_style = unset
-tab_width = unset
