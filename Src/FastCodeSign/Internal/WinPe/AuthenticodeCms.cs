@@ -4,25 +4,37 @@ using Genbox.FastCodeSign.Internal.WinPe.Spc;
 
 namespace Genbox.FastCodeSign.Internal.WinPe;
 
-/// <summary>Creates the SignedData of an Authenticode signature (Docs/authenticode_pe.pdf, "Authenticode Signature Format").</summary>
+/// <summary>
+/// Creates the SignedData of an Authenticode signature (Docs/authenticode_pe.pdf, "Authenticode Signature Format"). Authenticode profiles PKCS #7 v1.5:
+/// SignedData version 1 with the SpcIndirectDataContent directly in the content field. SignedCms writes the RFC 5652 form instead, with version 3 and the
+/// content wrapped in an OCTET STRING, so the encoding is rewritten after signing.
+/// </summary>
 internal static class AuthenticodeCms
 {
     private const AsnEncodingRules RuleSet = AsnEncodingRules.DER;
 
     internal static SignedCms Sign(SpcIndirectDataContent content, CmsSigner signer, bool silent)
     {
-        SignedCms signed = new SignedCms(new ContentInfo(SpcIndirectDataContent.ObjectIdentifier, content.Encode()), false);
+        byte[] encodedContent = content.Encode();
+
+        // PKCS #7 v1.5 section 9.3 and Authenticode digest the content octets of the content: the SpcIndirectDataContent without its tag and length.
+        // SignedCms digests the content it is given, so give it exactly those octets.
+        AsnDecoder.ReadSequence(encodedContent, RuleSet, out int contentOffset, out int contentLength, out _);
+        SignedCms signed = new SignedCms(new ContentInfo(SpcIndirectDataContent.ObjectIdentifier, encodedContent.AsSpan(contentOffset, contentLength).ToArray()), false);
         signed.ComputeSignature(signer, silent);
 
-        // SignedCms omits the parameters of rsaEncryption, but RFC 3370 section 3.2 requires NULL, as Windows writes.
-        // The signature algorithm is outside the signed attributes, so the signature stays valid. SignedCms keeps a decoded encoding when it encodes again.
+        // Neither the version nor the content encoding is signed, so the signature stays valid. SignedCms reads the PKCS #7 form, digests the content
+        // octets when it checks the signature, and keeps the decoded encoding when it encodes again, also after attributes are added.
         SignedCms encoded = new SignedCms();
-        encoded.Decode(Reencode(signed.Encode()));
+        encoded.Decode(Reencode(signed.Encode(), encodedContent));
         return encoded;
     }
 
-    /// <summary>Copies ContentInfo { signedData, [0] SignedData } and writes NULL parameters for rsaEncryption signature algorithms.</summary>
-    private static byte[] Reencode(byte[] cms)
+    /// <summary>
+    /// Copies ContentInfo { signedData, [0] SignedData } with version 1, the content directly in the content field, and NULL parameters for rsaEncryption
+    /// signature algorithms: SignedCms omits them, but RFC 3370 section 3.2 requires NULL, as Windows writes.
+    /// </summary>
+    private static byte[] Reencode(byte[] cms, byte[] encodedContent)
     {
         AsnReader root = new AsnReader(cms, RuleSet);
         AsnReader contentInfo = root.ReadSequence();
@@ -40,10 +52,22 @@ internal static class AuthenticodeCms
             using (writer.PushSequence(new Asn1Tag(TagClass.ContextSpecific, 0, true)))
             using (writer.PushSequence())
             {
-                writer.WriteEncodedValue(signedData.ReadEncodedValue().Span); // version
+                signedData.ReadInteger();
+                writer.WriteInteger(1); // Docs/authenticode_pe.pdf, "version: This field must be set to 1"
                 writer.WriteEncodedValue(signedData.ReadEncodedValue().Span); // digestAlgorithms, a SET OF like signerInfos
 
-                // encapContentInfo, then the optional certificates [0] and crls [1]
+                // EncapsulatedContentInfo ::= SEQUENCE { contentType, content [0] EXPLICIT }
+                AsnReader encapsulated = signedData.ReadSequence();
+
+                using (writer.PushSequence())
+                {
+                    writer.WriteObjectIdentifier(encapsulated.ReadObjectIdentifier());
+
+                    using (writer.PushSequence(new Asn1Tag(TagClass.ContextSpecific, 0, true)))
+                        writer.WriteEncodedValue(encodedContent);
+                }
+
+                // The optional certificates [0] and crls [1]
                 while (!signedData.PeekTag().HasSameClassAndValue(Asn1Tag.SetOf))
                     writer.WriteEncodedValue(signedData.ReadEncodedValue().Span);
 

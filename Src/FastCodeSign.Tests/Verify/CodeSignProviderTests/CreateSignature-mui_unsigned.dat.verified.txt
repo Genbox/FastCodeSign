@@ -1,5 +1,5 @@
 ﻿{
-  Version: 3,
+  Version: 1,
   ContentInfo: {
     ContentType: {
       Value: 1.3.6.1.4.1.311.2.1.4
@@ -145,7 +145,7 @@
           },
           Values: [
             {
-              MessageDigest: TizVa+9/qwRXzw1B9b0HOCwt7tscwJW/SzkdHh+RnWo=,
+              MessageDigest: q5nyh2ZZ031PhonTiGv9OMND/FnTwkuHGVISk+eHwpM=,
               Oid: {
                 Value: 1.2.840.113549.1.9.4,
                 FriendlyName: Message Digest

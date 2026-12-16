@@ -15,7 +15,6 @@ internal static class CmsComparer
     private const string SignedDataOid = "1.2.840.113549.1.7.2";
     private const string MessageDigestOid = "1.2.840.113549.1.9.4";
     private const string SpcPeImageDataOid = "1.3.6.1.4.1.311.2.1.15";
-    private const string RsaEncryptionOid = "1.2.840.113549.1.1.1";
     private const string EcPublicKeyOid = "1.2.840.10045.2.1";
     private static readonly byte[] Null = [0x05, 0x00];
 
@@ -48,9 +47,7 @@ internal static class CmsComparer
 
         Check(diffs, "ContentInfo content type", w.OuterContentType, o.OuterContentType);
 
-        bool knownForm = w is { Version: 1, ContentWrapped: false } && o is { Version: 3, ContentWrapped: true } && Tolerate(KnownDifference.EncapsulatedContentForm, ref observed);
-
-        if ((w.Version != o.Version || w.ContentWrapped != o.ContentWrapped) && !knownForm)
+        if (w.Version != o.Version || w.ContentWrapped != o.ContentWrapped)
         {
             diffs.Add($"SignedData version / content form: Windows v{w.Version} {(w.ContentWrapped ? "wrapped" : "direct")}, FastCodeSign v{o.Version} {(o.ContentWrapped ? "wrapped" : "direct")}");
         }
@@ -242,17 +239,8 @@ internal static class CmsComparer
         if (w.Parameters.AsSpan().SequenceEqual(o.Parameters) && (w.Parameters == null) == (o.Parameters == null))
             return;
 
-        if (w.Parameters.AsSpan().SequenceEqual(Null) && o.Parameters == null)
-        {
-            KnownDifference difference = KnownDifference.None;
-            if (w.Oid == RsaEncryptionOid)
-                difference = KnownDifference.MissingRsaNullParameters;
-            else if (DigestOids.ContainsKey(w.Oid))
-                difference = KnownDifference.AbsentDigestParameters;
-
-            if (difference != KnownDifference.None && Tolerate(difference, ref observed))
-                return;
-        }
+        if (w.Parameters.AsSpan().SequenceEqual(Null) && o.Parameters == null && DigestOids.ContainsKey(w.Oid) && Tolerate(KnownDifference.AbsentDigestParameters, ref observed))
+            return;
 
         diffs.Add($"{name} parameters: Windows {Hex(w.Parameters)}, FastCodeSign {Hex(o.Parameters)}");
     }

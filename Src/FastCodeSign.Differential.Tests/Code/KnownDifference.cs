@@ -10,16 +10,6 @@ internal enum KnownDifference
     None = 0,
 
     /// <summary>
-    /// FastCodeSign writes the RFC 5652 form: SignedData version 3 with the SpcIndirectDataContent wrapped in an OCTET STRING.
-    /// Windows writes the PKCS #7 v1.5 form that the Authenticode spec profiles ("version: This field must be set to 1"), with the content directly in [0].
-    /// The forms hash different bytes into messageDigest, so the signed attributes and signature value differ as a consequence.
-    /// </summary>
-    EncapsulatedContentForm = 1,
-
-    /// <summary>FastCodeSign omits the NULL parameters of the rsaEncryption signature AlgorithmIdentifier. Windows includes them, and RFC 3370 section 3.2 requires them.</summary>
-    MissingRsaNullParameters = 4,
-
-    /// <summary>
     /// Windows uses id-ecPublicKey as the ECDSA signatureAlgorithm. FastCodeSign uses the ecdsa-with-SHA* OID that names the signer's digest algorithm, with absent parameters,
     /// as RFC 5753 section 2.1.1 and RFC 5758 section 3.2 specify. Not a FastCodeSign defect.
     /// </summary>
