@@ -154,7 +154,8 @@ public static class AuthenticodeSigner
                     signature = rsa.SignHash(pDigestToSign, ctx.FileDigestAlgorithm, RSASignaturePadding.Pkcs1);
                     break;
                 case ECDsa ecdsa:
-                    signature = ecdsa.SignHash(pDigestToSign);
+                    // SignerSignEx3 embeds the bytes as the CMS signature value, which RFC 5753 defines as a DER ECDSA-Sig-Value, not IEEE P1363 r||s
+                    signature = ecdsa.SignHash(pDigestToSign, DSASignatureFormat.Rfc3279DerSequence);
                     break;
                 default:
                     return E_INVALIDARG;
