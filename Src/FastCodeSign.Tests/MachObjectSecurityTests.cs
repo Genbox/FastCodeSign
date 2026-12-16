@@ -153,6 +153,20 @@ public class MachObjectSecurityTests
         Assert.Equal(SignatureIntegrityStatus.Invalid, provider.VerifySignature().IntegrityStatus);
     }
 
+    [Fact]
+    public void SigningRejectsDataAfterLinkEdit()
+    {
+        byte[] unsigned = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"));
+        byte[] data = new byte[unsigned.Length + 100];
+        unsigned.CopyTo(data, 0);
+        data.AsSpan(unsigned.Length).Fill(0xAA);
+
+        CodeSignProvider provider = CodeSignProvider.FromData(data, new MachObjectFormatHandler());
+        using X509Certificate2 certificate = Constants.GetCert();
+
+        Assert.Throws<InvalidDataException>(() => provider.CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho_unsigned" }));
+    }
+
     private static void WriteFatArch(Span<byte> data, int offset, uint sliceOffset)
     {
         BinaryPrimitives.WriteUInt32BigEndian(data[offset..], (uint)CpuType.X86_64);

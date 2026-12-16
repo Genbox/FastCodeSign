@@ -575,8 +575,11 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         // FCS-002: Info.plist and CodeResources are external special-slot inputs, not embedded SuperBlob payloads.
         int maxSlot = specialSlots.Count == 0 ? 0 : specialSlots.Max(x => (int)x.Key);
 
+        // The signature is appended after __LINKEDIT, so __LINKEDIT must cover the end of the file. Apple's cctools (codesign_allocate) rejects such files too.
+        if (context.LinkEdit.FileOffset > ulong.MaxValue - context.LinkEdit.FileSize || context.LinkEdit.FileOffset + context.LinkEdit.FileSize != (ulong)data.Length)
+            throw new InvalidDataException("The __LINKEDIT segment must end at the end of the Mach Object file.");
+
         ulong linkEditEnd = context.LinkEdit.FileOffset + context.LinkEdit.FileSize;
-        Debug.Assert((uint)linkEditEnd == data.Length);
 
         ulong codeLimit = Align(linkEditEnd, 16); // Start of SuperBlob (16 byte aligned)
         HashAlgorithmName hashAlgo = signOptions.HashAlgorithm;
