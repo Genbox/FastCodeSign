@@ -1,19 +1,19 @@
-<Project Sdk="Microsoft.NET.Sdk">
-
-  <Import Project="../../Imports/Library.props" />
+<Project Sdk="Genbox.Sdk.Library">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Description>A cross-platform code signing library for Windows Authenticode, PowerShell and macOS code signatures</Description>
+    <PackageTags>codesign;code signature;authenticode;integrity;x509</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="System.Security.Cryptography.Pkcs" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="11.0.1" />
   </ItemGroup>
 
   <ItemGroup>
-    <None Remove="Internal\MachObject\Certificates\*.cer" />
-    <EmbeddedResource Include="Internal\MachObject\Certificates\*.cer" />
+    <None Remove="Internal/MachObject/Certificates/*.cer" />
+    <EmbeddedResource Include="Internal/MachObject/Certificates/*.cer" />
   </ItemGroup>
 
 </Project>

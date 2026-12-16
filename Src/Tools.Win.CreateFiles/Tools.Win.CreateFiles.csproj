@@ -1,29 +1,18 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Genbox.Sdk.Console">
 
+  <!-- Creates the signed Windows fixtures in Files/ with the native Authenticode APIs. Not published. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <OutputType>Exe</OutputType>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\FastCodeSign.Native.Authenticode\FastCodeSign.Native.Authenticode.csproj" />
+    <ProjectReference Include="../FastCodeSign.Native.Authenticode/FastCodeSign.Native.Authenticode.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="..\..\Files\Unsigned\WinPe\*">
-      <LinkBase>WinPe</LinkBase>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
-
-    <Content Include="..\..\Files\Unsigned\PowerShell\*">
-      <LinkBase>PowerShell</LinkBase>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
-
-    <Content Include="..\..\Files\FastCodeSign.pfx">
-      <Link>FastCodeSign.pfx</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
+    <Content Include="../../Files/Unsigned/WinPe/*" LinkBase="WinPe" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../Files/Unsigned/PowerShell/*" LinkBase="PowerShell" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../Files/FastCodeSign.pfx" Link="FastCodeSign.pfx" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

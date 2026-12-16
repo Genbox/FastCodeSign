@@ -1,0 +1,5 @@
+# Test vectors: Git stores them byte for byte, with no line-ending normalization.
+* -text
+
+# The one large fixture lives in Git LFS.
+Signed/AppBundle/Discord.dat filter=lfs diff=lfs merge=lfs -text

@@ -1,9 +1,0 @@
-<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-
-  <PropertyGroup>
-    <Description>A cross-platform code signing library for Windows Authenticode, PowerShell and macOS code signatures</Description>
-    <PackageTags>codesign;code signature;authenticode;integrity;x509</PackageTags>
-    <AssemblyName>Genbox.$(MSBuildProjectName)</AssemblyName>
-  </PropertyGroup>
-
-</Project>
