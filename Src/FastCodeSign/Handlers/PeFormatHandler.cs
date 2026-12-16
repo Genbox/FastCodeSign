@@ -61,50 +61,34 @@ public sealed class PeFormatHandler : IFormatHandler
 
     byte[] IFormatHandler.ComputeHash(IContext context, ReadOnlySpan<byte> data, HashAlgorithmName hashAlgorithm)
     {
+        // Docs/pe-format.md, Appendix A identifies the checksum and certificate exclusions.
+        // "Calculating the PE Image Hash" (Docs/authenticode_pe.pdf, pp. 15-16) gives a simplified
+        // section walk. Windows also hashes gaps between sections, so read the file in offset order.
         WinPeContext obj = (WinPeContext)context;
 
         using IncrementalHash hasher = IncrementalHash.CreateHash(hashAlgorithm);
 
-        int offset = 0;
-        int size = (int)obj.ChecksumOffset;
+        // Without a certificate table, everything up to the end of the file is hashed
+        int end = obj.IsSigned ? (int)obj.SecurityVirtualAddress : data.Length;
 
-        hasher.AppendData(data.Slice(offset, size));
+        // Everything before the CheckSum field
+        hasher.AppendData(data[..(int)obj.ChecksumOffset]);
 
-        offset = (int)obj.ChecksumOffset + 4;
-        size = (int)obj.SecurityDirOffset - offset;
+        // Everything between the CheckSum field and the certificate table directory entry
+        hasher.AppendData(data[((int)obj.ChecksumOffset + 4)..(int)obj.SecurityDirOffset]);
 
-        hasher.AppendData(data.Slice(offset, size));
+        // Everything after the certificate table directory entry, up to the certificate table
+        hasher.AppendData(data[((int)obj.SecurityDirOffset + 8)..end]);
 
-        offset = (int)(obj.SecurityDirOffset + 8);
-        size = (int)obj.SizeOfOptionalHeader - offset;
-
-        hasher.AppendData(data.Slice(offset, size));
-
-        uint sumOfBytesHashed = obj.SizeOfOptionalHeader;
-
-        foreach (PeSection section in obj.Sections)
-        {
-            offset = (int)section.PointerToRawData;
-            size = (int)section.SizeOfRawData;
-
-            hasher.AppendData(data.Slice(offset, size));
-            sumOfBytesHashed += section.SizeOfRawData;
-        }
-
-        uint remainingLength = (uint)data.Length - (obj.SecuritySize + sumOfBytesHashed);
-
-        if (remainingLength > 0)
-        {
-            offset = (int)sumOfBytesHashed;
-            size = (int)remainingLength;
-
-            hasher.AppendData(data.Slice(offset, size));
-        }
-
-        uint pad = Pad(sumOfBytesHashed + remainingLength, 8);
+        // Signing pads the file to an 8-byte boundary before appending the certificate table, so an unsigned file is hashed as if that padding was present
+        uint pad = Pad((uint)end, 8);
 
         if (pad > 0)
-            hasher.AppendData(stackalloc byte[(int)pad]);
+        {
+            Span<byte> padding = stackalloc byte[(int)pad];
+            padding.Clear();
+            hasher.AppendData(padding);
+        }
 
         return hasher.GetHashAndReset();
     }
@@ -124,8 +108,10 @@ public sealed class PeFormatHandler : IFormatHandler
         Span<byte> data = allocation.GetSpan();
         byte[] encodedCms = signature.SignedCms.Encode();
 
-        //Keep a copy of the old EoF
-        uint datLen = (uint)data.Length;
+        // Docs/pe-format.md, "The Attribute Certificate Table (Image Only)". Align both the table
+        // and its entries to eight bytes. Only the entry padding counts toward dwLength.
+        int originalLength = data.Length;
+        uint datLen = (uint)originalLength;
         datLen += Pad(datLen, 8);
 
         uint sigLen = (uint)encodedCms.Length;
@@ -134,6 +120,8 @@ public sealed class PeFormatHandler : IFormatHandler
         //Set our allocation to the correct size
         allocation.SetLength(datLen + WinCertificate.StructSize + sigLen);
         data = allocation.GetSpan();
+
+        data[originalLength..(int)datLen].Clear();
 
         //Create a span to contain the WIN_CERTIFICATE structure
         WinCertificate winCert = new WinCertificate
