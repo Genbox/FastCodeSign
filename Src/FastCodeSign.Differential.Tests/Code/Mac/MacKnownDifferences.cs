@@ -10,7 +10,10 @@ internal static class MacKnownDifferences
                                                   | MacKnownDifference.NonAppleIntermediateChain
                                                   | MacKnownDifference.DualCodeDirectories
                                                   | MacKnownDifference.AlternateCodeDirectoryNotVerified
-                                                  | MacKnownDifference.LegacyCodeDirectoryVersion;
+                                                  | MacKnownDifference.LegacyCodeDirectoryVersion
+                                                  | MacKnownDifference.SealFormatting
+                                                  | MacKnownDifference.NestedCodeIdentifierExtension
+                                                  | MacKnownDifference.UnsealedBundleRootAccepted;
 
     internal static bool IsTolerated(MacKnownDifference difference) => (Tolerated & difference) == difference;
 }

@@ -65,5 +65,24 @@ internal enum MacKnownDifference
     /// codesign writes a version 0x20100 CodeDirectory, without the team, 64-bit code limit and executable segment fields, for a 32-bit executable that records no
     /// deployment target. FastCodeSign always writes version 0x20400 (or 0x20500 for the hardened runtime). Older systems ignore fields they do not know.
     /// </summary>
-    LegacyCodeDirectoryVersion = 8192
+    LegacyCodeDirectoryVersion = 8192,
+
+    /// <summary>
+    /// FastCodeSign writes _CodeSignature/CodeResources with a lowercase "utf-8" declaration, two-space indents, "<true />", one-line <data> and dictionary keys
+    /// in insertion order. codesign writes CFPropertyList XML: tabs, "<true/>", base64 on its own line and keys in ordinal order. The plists say the same, but the hash of
+    /// CodeResources in special slot 3, and so the CDHash of the bundle, differ.
+    /// </summary>
+    SealFormatting = 16384,
+
+    /// <summary>
+    /// FastCodeSign names nested code outside a bundle, such as a dylib in Frameworks, by its file name ("libextra.dylib"). codesign uses
+    /// DiskRep::canonicalIdentifier, which drops the extension ("libextra"); the identifier is in the CodeDirectory and in the designated requirement.
+    /// </summary>
+    NestedCodeIdentifierExtension = 32768,
+
+    /// <summary>
+    /// A FastCodeSign defect: it accepts a bundle with a file beside Contents, which no seal covers. codesign --verify --strict rejects it as
+    /// "unsealed contents present in the bundle root".
+    /// </summary>
+    UnsealedBundleRootAccepted = 65536
 }

@@ -18,7 +18,9 @@ public class MacKnownDifferenceTests
                                       | MacDifferentialRunner.Run(MachCases.Get("options/x86_64/certificates/RsaNoEku"))
                                       | MacDifferentialRunner.Run(MachCases.Get("options/x86_64/certificates/RsaChain"))
                                       | MacDifferentialRunner.Run(MachCases.Get("digest/x86_64/default-macos10.9"))
-                                      | MacDifferentialRunner.Run(MachCases.Get("handmade/i386/exe"));
+                                      | MacDifferentialRunner.Run(MachCases.Get("handmade/i386/exe"))
+                                      | MacBundles.Run(MacBundles.Get("app/dylib"))
+                                      | MacBundleTests.Tamper("file added beside Contents");
         Assert.Null(MacVerifyTests.VerifyAppleSigned("/usr/bin/diff", ref observed));
 
         // FastCodeSign accepts a changed alternate CodeDirectory
