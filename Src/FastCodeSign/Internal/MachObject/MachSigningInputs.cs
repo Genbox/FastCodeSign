@@ -14,18 +14,18 @@ internal sealed record MachSigningInputs
         TeamId = teamId ?? (certificate != null && certificate.IsAppleDeveloperCertificate() ? certificate.GetTeamId() : null);
         DirectoryFlags = GetCodeDirectoryFlags(flags) | (certificate == null ? CdFlags.Adhoc : CdFlags.None);
         RequirementBytes = (requirements ?? DefaultRequirements(identifier, signOptions)).ToArray();
-        SegmentFlags = entitlements == null ? ExecSegFlags.MainBinary : GetExecSegFlags(entitlements);
+        SegmentFlags = entitlements == null ? ExecSegFlags.MainBinary : GetExecSegFlags(entitlements.IsEnabled);
         EntitlementsXml = entitlements?.EncodeAsXml();
         EntitlementsDer = entitlements?.EncodeAsDer();
     }
 
     internal string Identifier { get; }
     internal string? TeamId { get; }
-    internal CdFlags DirectoryFlags { get; }
-    internal ExecSegFlags SegmentFlags { get; }
-    internal ReadOnlyMemory<byte> RequirementBytes { get; }
-    internal ReadOnlyMemory<byte> EntitlementsXml { get; }
-    internal ReadOnlyMemory<byte> EntitlementsDer { get; }
+    internal CdFlags DirectoryFlags { get; init; }
+    internal ExecSegFlags SegmentFlags { get; init; }
+    internal ReadOnlyMemory<byte> RequirementBytes { get; init; }
+    internal ReadOnlyMemory<byte> EntitlementsXml { get; init; }
+    internal ReadOnlyMemory<byte> EntitlementsDer { get; init; }
     internal ReadOnlyMemory<byte> Resources { get; init; }
     internal ReadOnlyMemory<byte> Info { get; init; }
 
@@ -55,18 +55,18 @@ internal sealed record MachSigningInputs
         { } certificate => Requirements.CreateDefault(identifier, certificate, signOptions.AdditionalCertificates)
     };
 
-    private static ExecSegFlags GetExecSegFlags(Entitlements entitlements)
+    internal static ExecSegFlags GetExecSegFlags(Func<string, bool> isEnabled)
     {
         ExecSegFlags flags = ExecSegFlags.MainBinary;
 
         // FCS-005: ExecSeg permissions require the exact case-sensitive entitlement key with boolean true.
-        if (entitlements.IsEnabled("get-task-allow")) flags |= ExecSegFlags.AllowUnsigned;
-        if (entitlements.IsEnabled("run-unsigned-code")) flags |= ExecSegFlags.AllowUnsigned;
-        if (entitlements.IsEnabled("com.apple.private.cs.debugger")) flags |= ExecSegFlags.Debugger;
-        if (entitlements.IsEnabled("dynamic-codesigning")) flags |= ExecSegFlags.Jit;
-        if (entitlements.IsEnabled("com.apple.private.skip-library-validation")) flags |= ExecSegFlags.SkipLibraryValidation;
-        if (entitlements.IsEnabled("com.apple.private.amfi.can-load-cdhash")) flags |= ExecSegFlags.CanLoadCdHash;
-        if (entitlements.IsEnabled("com.apple.private.amfi.can-execute-cdhash")) flags |= ExecSegFlags.CanExecuteCdHash;
+        if (isEnabled("get-task-allow")) flags |= ExecSegFlags.AllowUnsigned;
+        if (isEnabled("run-unsigned-code")) flags |= ExecSegFlags.AllowUnsigned;
+        if (isEnabled("com.apple.private.cs.debugger")) flags |= ExecSegFlags.Debugger;
+        if (isEnabled("dynamic-codesigning")) flags |= ExecSegFlags.Jit;
+        if (isEnabled("com.apple.private.skip-library-validation")) flags |= ExecSegFlags.SkipLibraryValidation;
+        if (isEnabled("com.apple.private.amfi.can-load-cdhash")) flags |= ExecSegFlags.CanLoadCdHash;
+        if (isEnabled("com.apple.private.amfi.can-execute-cdhash")) flags |= ExecSegFlags.CanExecuteCdHash;
 
         return flags;
     }

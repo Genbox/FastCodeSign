@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Genbox.FastCodeSign.Abstracts;
+using Genbox.FastCodeSign.Internal.MachObject;
 using Genbox.FastCodeSign.MachObjects;
 
 namespace Genbox.FastCodeSign.Handlers;
@@ -73,4 +74,16 @@ public class MachObjectFormatOptions : IFormatOptions
     public int PageSize { get; set; } = 4096;
     /// <summary>Embeds the entitlements in libraries and other code that is not an executable, as codesign --force-library-entitlements does.</summary>
     public bool ForceLibraryEntitlements { get; set; }
+    /// <summary>What to keep from the signature that is replaced, as codesign --preserve-metadata does. Options that are set explicitly take precedence.</summary>
+    public MachObjectPreserveMetadata PreserveMetadata { get; set; }
+
+    /// <summary>What was kept, for each slice, read before the old signature is removed.</summary>
+    internal PreservedMetadata?[]? Preserved { get; private set; }
+
+    internal MachObjectFormatOptions WithPreserved(PreservedMetadata?[] preserved)
+    {
+        MachObjectFormatOptions copy = (MachObjectFormatOptions)MemberwiseClone();
+        copy.Preserved = preserved;
+        return copy;
+    }
 }

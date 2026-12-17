@@ -48,6 +48,9 @@ internal static class MacSigners
             if (tc.Constraints != null)
                 args.AddRange(Constraint.CodesignArguments(tc.Constraints, Path.GetDirectoryName(path)!));
 
+            if (tc.Preserve != MachObjectPreserveMetadata.None)
+                args.Add("--preserve-metadata=" + PreserveNames(tc.Preserve));
+
             if (tc.ForceLibraryEntitlements)
                 args.Add("--force-library-entitlements");
 
@@ -107,6 +110,7 @@ internal static class MacSigners
             LibraryConstraint = Constraint.Get(tc.Constraints, ConstraintKind.Library),
             PageSize = tc.PageSize ?? 4096,
             ForceLibraryEntitlements = tc.ForceLibraryEntitlements,
+            PreserveMetadata = tc.Preserve,
             Entitlements = entitlements,
             Requirements = tc.Requirement?.Build()
         };
@@ -164,6 +168,18 @@ internal static class MacSigners
         if (flags.HasFlag(MachObjectSigningFlags.Expires)) names.Add("expires");
         if (flags.HasFlag(MachObjectSigningFlags.LibraryValidation)) names.Add("library");
         if (flags.HasFlag(MachObjectSigningFlags.HardenedRuntime)) names.Add("runtime");
+        return string.Join(',', names);
+    }
+
+    internal static string PreserveNames(MachObjectPreserveMetadata preserve)
+    {
+        List<string> names = [];
+        if (preserve.HasFlag(MachObjectPreserveMetadata.Identifier)) names.Add("identifier");
+        if (preserve.HasFlag(MachObjectPreserveMetadata.Entitlements)) names.Add("entitlements");
+        if (preserve.HasFlag(MachObjectPreserveMetadata.Requirements)) names.Add("requirements");
+        if (preserve.HasFlag(MachObjectPreserveMetadata.Flags)) names.Add("flags");
+        if (preserve.HasFlag(MachObjectPreserveMetadata.Runtime)) names.Add("runtime");
+        if (preserve.HasFlag(MachObjectPreserveMetadata.LaunchConstraints)) names.Add("launch-constraints");
         return string.Join(',', names);
     }
 

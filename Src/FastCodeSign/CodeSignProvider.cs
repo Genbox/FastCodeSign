@@ -396,6 +396,10 @@ public class CodeSignProvider
             if (signOptions.ExistingSignatureBehavior == ExistingSignatureBehavior.Append)
                 appendTo = GetSignature();
 
+            // What the new signature keeps from the old one (codesign --preserve-metadata) must be read before it is removed
+            ReadOnlySpan<byte> data = Allocation.GetReadOnlySpan();
+            formatOptions = _handler.PreserveMetadata(_handler.GetContext(data), data, formatOptions);
+
             TryRemoveSignature(true);
         }
 

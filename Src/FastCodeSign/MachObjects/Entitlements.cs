@@ -53,8 +53,13 @@ public class Entitlements
         if (_values.Count == 0)
             return [];
 
+        return EncodeDer(_values);
+    }
+
+    internal static byte[] EncodeDer(IEnumerable<KeyValuePair<string, object>> values)
+    {
         AsnWriter writer = new AsnWriter(AsnEncodingRules.DER);
-        CoreEntitlementsEncoder.WriteDocument(writer, _values);
+        CoreEntitlementsEncoder.WriteDocument(writer, values);
         byte[] asn1Bytes = writer.Encode();
 
         byte[] buffer = new byte[8 + asn1Bytes.Length];

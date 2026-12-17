@@ -6,6 +6,7 @@ using Genbox.FastCodeSign.BundleHandlers;
 using Genbox.FastCodeSign.Enums;
 using Genbox.FastCodeSign.Extensions;
 using Genbox.FastCodeSign.Internal.Helpers;
+using Genbox.FastCodeSign.MachObjects;
 using Genbox.FastCodeSign.Models;
 
 namespace Genbox.FastCodeSign;
@@ -100,18 +101,27 @@ public class CodeSignBundleProvider
 
             CodeSignBundleProvider stagedProvider = new CodeSignBundleProvider(_handler, stagingPath);
 
-            if (stagedProvider._handler.GetContext(stagingPath).IsSigned)
+            // The old signatures stay while the new ones are made when metadata is kept from them (codesign --preserve-metadata); writing replaces them
+            bool preserve = bundleOptions is AppBundleOptions { PreserveMetadata: not MachObjectPreserveMetadata.None };
+            IContext stagedContext = stagedProvider._handler.GetContext(stagingPath);
+
+            if (stagedContext.IsSigned)
             {
                 if (options.ExistingSignatureBehavior == ExistingSignatureBehavior.Fail)
                     throw new InvalidOperationException("The bundle is already signed.");
-                stagedProvider.RemoveSignature();
+
+                if (!preserve)
+                    stagedProvider.RemoveSignature();
             }
 
-            BundleSignature signature = stagedProvider.CreateSignature(options, bundleOptions);
+            BundleSignature signature = preserve ? _handler.CreateSignature(stagedContext, options, bundleOptions) : stagedProvider.CreateSignature(options, bundleOptions);
             if (options.Timestamp != null)
                 await signature.ApplyTimestampAsync(options.Timestamp, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            stagedProvider.WriteSignature(signature);
+            if (preserve)
+                _handler.WriteSignature(_handler.GetContext(stagingPath), signature);
+            else
+                stagedProvider.WriteSignature(signature);
 
             if (PathHelper.IsReparsePoint(fullPath) || !originalState.AsSpan().SequenceEqual(CaptureDirectoryState(fullPath, cancellationToken)))
                 throw new IOException("The bundle changed while it was being signed.");

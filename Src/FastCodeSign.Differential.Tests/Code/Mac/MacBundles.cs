@@ -132,6 +132,13 @@ internal static class MacBundles
         yield return new BundleCase("keep-nested/adhoc-in-adhoc", universal, AdHoc: true, Presign: app => PresignNested(app, true), KeepNested: true);
         yield return new BundleCase("keep-nested/unsigned", universal, KeepNested: true, BothRefuse: true);
         yield return new BundleCase("adhoc/universal-helper", universal, AdHoc: true);
+        // Re-signing keeps the identifiers, entitlements, flags and runtime version of the bundle and its nested code
+        yield return new BundleCase("preserve/everything", universal, Presign: app =>
+        {
+            string entitlements = Path.Combine(Path.GetDirectoryName(app)!, "old.entitlements");
+            File.WriteAllText(entitlements, MacSigners.EntitlementsPlist(["com.apple.security.cs.allow-jit", "get-task-allow"]));
+            MacTools.RunChecked(MacTools.Codesign, "--sign", "-", "--force", "--deep", "--prefix=com.old.", "--options=runtime,kill", "--runtime-version=12.1", "--entitlements", entitlements, app);
+        }, Preserve: MachObjectPreserveMetadata.Identifier | MachObjectPreserveMetadata.Entitlements | MachObjectPreserveMetadata.Flags | MachObjectPreserveMetadata.Runtime);
         // codesign --deep gives the page size to all nested code
         yield return new BundleCase("pagesize/16384", app =>
         {
@@ -275,6 +282,9 @@ internal static class MacBundles
         if (!tc.KeepNested)
             args.Add("--deep");
 
+        if (tc.Preserve != MachObjectPreserveMetadata.None)
+            args.Add("--preserve-metadata=" + MacSigners.PreserveNames(tc.Preserve));
+
         if (!tc.DefaultDigest)
             args.Add("--digest-algorithm=sha256");
 
@@ -314,7 +324,7 @@ internal static class MacBundles
                 entitlements.Add(entitlement.Key, entitlement.Value);
         }
 
-        SignOptions options = new SignOptions { Certificate = tc.AdHoc ? null : SigningKeys.Get(Key) };
+        SignOptions options = new SignOptions { Certificate = tc.AdHoc ? null : SigningKeys.Get(Key), ExistingSignatureBehavior = Enums.ExistingSignatureBehavior.Replace };
         if (!tc.DefaultDigest)
             options.HashAlgorithm = HashAlgorithmName.SHA256;
 
@@ -329,7 +339,8 @@ internal static class MacBundles
             LaunchConstraintResponsible = Constraint.Get(tc.Constraints, ConstraintKind.Responsible),
             LibraryConstraint = Constraint.Get(tc.Constraints, ConstraintKind.Library),
             PageSize = tc.PageSize ?? 4096,
-            SignNestedCode = !tc.KeepNested
+            SignNestedCode = !tc.KeepNested,
+            PreserveMetadata = tc.Preserve
         });
     }
 

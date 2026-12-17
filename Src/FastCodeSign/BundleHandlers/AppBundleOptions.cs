@@ -77,4 +77,6 @@ public class AppBundleOptions : IBundleOptions
     /// codesign without --deep seals it.
     /// </summary>
     public bool SignNestedCode { get; set; } = true;
+    /// <summary>What to keep from the signatures that are replaced, in the bundle executable and in nested code, as codesign --preserve-metadata does.</summary>
+    public MachObjectPreserveMetadata PreserveMetadata { get; set; }
 }

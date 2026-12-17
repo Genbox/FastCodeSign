@@ -192,6 +192,10 @@ internal static class ResourceSealVerifier
             if (!MachObjectFormatHandler.IsAdHoc(context, slice))
                 return true;
 
+            // Ad hoc code signed with a designated requirement is named by it
+            if (cdHashes.Count == 0 && NestedCodeSeal.ExplicitRequirement(context, slice) is string requirement)
+                return string.Equals(requirement, expectedRequirementText, StringComparison.Ordinal);
+
             cdHashes.AddRange(NestedCodeSeal.CdHashes(context, slice).Select(static x => x.Hash));
         }
 

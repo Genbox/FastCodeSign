@@ -59,7 +59,10 @@ public class Requirements
         ? requirement.ToString()
         : throw new InvalidOperationException("The requirements do not contain a designated requirement.");
 
-    internal static string GetDesignatedRequirementText(ReadOnlySpan<byte> buffer)
+    internal static string GetDesignatedRequirementText(ReadOnlySpan<byte> buffer) => TryGetDesignatedRequirementText(buffer) ?? throw new InvalidDataException("The requirements do not contain a designated requirement.");
+
+    /// <summary>The designated requirement in a requirements blob, as text, or null when it has none.</summary>
+    internal static string? TryGetDesignatedRequirementText(ReadOnlySpan<byte> buffer)
     {
         if (buffer.Length < 12 || (CsMagic)ReadUInt32BigEndian(buffer) != CsMagic.Requirements)
             throw new InvalidDataException("Invalid requirements blob.");
@@ -94,7 +97,7 @@ public class Requirements
             return expression.ToString();
         }
 
-        throw new InvalidDataException("The requirements do not contain a designated requirement.");
+        return null;
     }
 
     public static Requirements CreateEmpty() => new Requirements();

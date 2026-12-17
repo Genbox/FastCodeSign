@@ -105,6 +105,9 @@ public interface IFormatHandler
     // True when the signature at the index makes every verification check certificate expiry, as a Mach-O CodeDirectory with the expires flag (CS_EXPIRES) does
     internal bool ForcesExpirationCheck(IContext context, ReadOnlySpan<byte> data, int signatureIndex) => false;
 
+    /// <summary>Reads what the options keep from the signature, before it is removed for a new one.</summary>
+    internal IFormatOptions? PreserveMetadata(IContext context, ReadOnlySpan<byte> data, IFormatOptions? options) => options;
+
     // The provider already knows the source slice when decoding an embedded signature.
     internal void CheckEmbeddedSignature(IContext context, ReadOnlySpan<byte> data, SignedCms signedCms, int index)
         => CheckSignature(context, data, signedCms);

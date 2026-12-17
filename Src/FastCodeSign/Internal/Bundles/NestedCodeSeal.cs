@@ -83,16 +83,16 @@ internal static class NestedCodeSeal
 
             hostCdHash = MachObjectFormatHandler.BestCdHash(hashes);
             adHoc = MachObjectFormatHandler.IsAdHoc(context, slice);
+            requirement = ExplicitRequirement(context, slice);
 
-            if (!adHoc)
-            {
-                if (!MachObjectFormatHandler.TryExtractSpecialSlot(context, slice, CsSlot.Requirements, out ReadOnlySpan<byte> requirements))
-                    throw new NotSupportedException($"The nested code '{path}' has no designated requirement.");
-
-                requirement = Requirements.GetDesignatedRequirementText(requirements);
-            }
+            if (!adHoc && requirement == null)
+                throw new NotSupportedException($"The nested code '{path}' has no designated requirement.");
         }
 
-        return (hostCdHash!, adHoc ? AdHocRequirement(all) : requirement!);
+        return (hostCdHash!, requirement ?? AdHocRequirement(all));
     }
+
+    /// <summary>The designated requirement the code was signed with, or null when it has none and its requirement is implicit.</summary>
+    internal static string? ExplicitRequirement(MachOContext context, ReadOnlySpan<byte> slice)
+        => MachObjectFormatHandler.TryExtractSpecialSlot(context, slice, CsSlot.Requirements, out ReadOnlySpan<byte> requirements) ? Requirements.TryGetDesignatedRequirementText(requirements) : null;
 }

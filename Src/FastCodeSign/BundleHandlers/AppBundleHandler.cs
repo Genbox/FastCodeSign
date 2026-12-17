@@ -42,7 +42,8 @@ public sealed class AppBundleHandler : IBundleHandler
         if (!obj.HasValidRoot())
             throw new InvalidDataException($"Unsealed contents are present in the root directory of the bundle '{obj.BundlePath}'.");
 
-        string identifier = opt.Identifier ?? CodeIdentifier.Implicit(obj.Identifier, opt.IdentifierPrefix, signOptions.Certificate == null, obj.BundleExecutablePath);
+        PreservedMetadata?[] preserved = ReadPreserved(obj.BundleExecutablePath, opt.PreserveMetadata);
+        string identifier = opt.Identifier ?? PreservedIdentifier(preserved) ?? CodeIdentifier.Implicit(obj.Identifier, opt.IdentifierPrefix, signOptions.Certificate == null, obj.BundleExecutablePath);
         MachSigningInputs inputs = CreateInputs(signOptions, identifier, opt);
         Dictionary<string, object> signingRules2 = opt.ResourcesPropertyList?.TryGetValue("rules2", out object? customRules) == true && customRules is Dictionary<string, object> customRules2 ? customRules2 : ResourceRules.BuildRules2(obj.IsShallow);
         SealEntry[] entries = BundleContents.Scan(obj, new ResourceRules(signingRules2)).ToArray();
@@ -60,7 +61,7 @@ public sealed class AppBundleHandler : IBundleHandler
             throw new InvalidOperationException("InfoPropertyList must serialize to the exact on-disk Info.plist bytes.");
 
         inputs = inputs with { Resources = resourcesBytes, Info = infoBytes };
-        Signature[] slices = PrepareSlices(obj.BundleExecutablePath, signOptions, inputs);
+        Signature[] slices = PrepareSlices(obj.BundleExecutablePath, signOptions, inputs, opt, preserved);
         (byte[] cdHash, string requirement) = Seal(obj.BundleExecutablePath, slices, signOptions, identifier);
         return new BundlePlan(slices, cdHash, requirement, resourcesBytes, children);
     }
@@ -336,9 +337,10 @@ public sealed class AppBundleHandler : IBundleHandler
             }
             else
             {
-                string identifier = options.Identifier ?? CodeIdentifier.Implicit(nested.Identifier, options.IdentifierPrefix, signOptions.Certificate == null, nested.ExecutablePath);
+                PreservedMetadata?[] preserved = ReadPreserved(nested.ExecutablePath, options.PreserveMetadata);
+                string identifier = options.Identifier ?? PreservedIdentifier(preserved) ?? CodeIdentifier.Implicit(nested.Identifier, options.IdentifierPrefix, signOptions.Certificate == null, nested.ExecutablePath);
                 MachSigningInputs inputs = CreateInputs(signOptions, identifier, options);
-                Signature[] slices = PrepareSlices(nested.ExecutablePath, signOptions, inputs);
+                Signature[] slices = PrepareSlices(nested.ExecutablePath, signOptions, inputs, options, preserved);
                 (byte[] cdHash, string requirement) = Seal(nested.ExecutablePath, slices, signOptions, identifier);
                 children.Add(entry.RelativePath, new SigningPlan(slices, cdHash, requirement));
             }
@@ -353,6 +355,7 @@ public sealed class AppBundleHandler : IBundleHandler
         TeamId = teamId,
         SigningFlags = options.SigningFlags,
         SignNestedCode = options.SignNestedCode,
+        PreserveMetadata = options.PreserveMetadata,
         RuntimeVersion = options.RuntimeVersion,
         Identifier = options.Identifier,
         IdentifierPrefix = options.IdentifierPrefix,
@@ -386,7 +389,25 @@ public sealed class AppBundleHandler : IBundleHandler
         return CodeDirectoryBuilder.ChooseHashAlgorithms(options, contexts);
     }
 
-    private static Signature[] PrepareSlices(string path, SignOptions options, MachSigningInputs inputs)
+    /// <summary>What each slice keeps from its signature (codesign --preserve-metadata), read before the signature is removed.</summary>
+    private static PreservedMetadata?[] ReadPreserved(string path, MachObjectPreserveMetadata what)
+    {
+        if (what == MachObjectPreserveMetadata.None)
+            return [];
+
+        using FileAllocation file = new FileAllocation(path);
+        ReadOnlySpan<byte> data = file.GetReadOnlySpan();
+        MachObject[] objects = MachObjectHelper.GetMachObjects(data);
+        PreservedMetadata?[] preserved = new PreservedMetadata?[objects.Length];
+        for (int i = 0; i < objects.Length; i++)
+            preserved[i] = PreservedMetadata.Read(objects[i].GetSpan(data), what);
+
+        return preserved;
+    }
+
+    private static string? PreservedIdentifier(PreservedMetadata?[] preserved) => preserved.FirstOrDefault(static x => x?.Identifier != null)?.Identifier;
+
+    private static Signature[] PrepareSlices(string path, SignOptions options, MachSigningInputs inputs, AppBundleOptions bundleOptions, PreservedMetadata?[] preserved)
     {
         using FileAllocation file = new FileAllocation(path);
         ReadOnlySpan<byte> data = file.GetReadOnlySpan();
@@ -408,7 +429,12 @@ public sealed class AppBundleHandler : IBundleHandler
         IReadOnlyList<HashAlgorithmName> hashAlgorithms = CodeDirectoryBuilder.ChooseHashAlgorithms(options, contexts);
         Signature[] signatures = new Signature[objects.Length];
         for (int i = 0; i < objects.Length; i++)
-            signatures[i] = MachObjectFormatHandler.CreateSignature(contexts[i], objects[i].GetSpan(data), options, inputs, null, hashAlgorithms);
+        {
+            MachSigningInputs sliceInputs = i < preserved.Length && preserved[i] is PreservedMetadata kept
+                ? kept.Apply(inputs, bundleOptions.Entitlements != null, bundleOptions.Requirements != null, bundleOptions.SigningFlags != MachObjectSigningFlags.None, bundleOptions.RuntimeVersion != null)
+                : inputs;
+            signatures[i] = MachObjectFormatHandler.CreateSignature(contexts[i], objects[i].GetSpan(data), options, sliceInputs, null, hashAlgorithms);
+        }
 
         return signatures;
     }
@@ -459,9 +485,11 @@ public sealed class AppBundleHandler : IBundleHandler
             order = NestedCodeSeal.SliceOrder(file.GetReadOnlySpan());
 
         CodeDirectoryBuilder.MachObjectInfo[] infos = [.. order.Select(i => (CodeDirectoryBuilder.MachObjectInfo)slices[i].SignatureInfo!)];
-        string requirement = signOptions.Certificate == null
-            ? NestedCodeSeal.AdHocRequirement(infos.SelectMany(x => x.CdHashes))
-            : MachSigningInputs.DefaultRequirements(identifier, signOptions).GetDesignatedRequirementText();
+        // An explicit designated requirement, given or kept, is the one the seal names
+        string requirement = Requirements.TryGetDesignatedRequirementText(infos[0].Blobs[CsSlot.Requirements].Span)
+                             ?? (signOptions.Certificate == null
+                                 ? NestedCodeSeal.AdHocRequirement(infos.SelectMany(x => x.CdHashes))
+                                 : MachSigningInputs.DefaultRequirements(identifier, signOptions).GetDesignatedRequirementText());
 
         return (infos[0].CdHash, requirement);
     }

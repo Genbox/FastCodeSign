@@ -220,6 +220,17 @@ internal static class MachCases
         yield return Rsa("force-library-entitlements/x86_64/exe", exe) with { Entitlements = jit, ForceLibraryEntitlements = true, Runtime = true };
         yield return Rsa("force-library-entitlements/fat/dylib-adhoc", () => Lipo(Compile(SmallSource, "dylib", "x86_64", "11.0"), Compile(SmallSource, "dylib", "arm64", "11.0"))) with { Entitlements = jit, ForceLibraryEntitlements = true, AdHoc = true };
 
+        // --preserve-metadata keeps what an explicit option does not replace: the entitlements XML as it is, with the DER and exec segment flags made from it again
+        const MachObjectPreserveMetadata everything = MachObjectPreserveMetadata.Identifier | MachObjectPreserveMetadata.Entitlements | MachObjectPreserveMetadata.Requirements | MachObjectPreserveMetadata.Flags | MachObjectPreserveMetadata.Runtime | MachObjectPreserveMetadata.LaunchConstraints;
+        Func<byte[]> presigned = () => PresignedWithMetadata(Compile(SmallSource, "exe", "x86_64", "11.0"));
+        yield return Rsa("preserve/x86_64/everything", presigned) with { Identifier = null, FileName = "tool", Preserve = everything };
+        foreach (MachObjectPreserveMetadata one in Enum.GetValues<MachObjectPreserveMetadata>().Where(x => x != MachObjectPreserveMetadata.None))
+            yield return Rsa("preserve/x86_64/" + MacSigners.PreserveNames(one), presigned) with { Identifier = null, FileName = "tool", Preserve = one };
+        yield return Rsa("preserve/x86_64/explicit-wins", presigned) with { Identifier = "com.fastcodesign.new", Flags = MachObjectSigningFlags.Hard, Entitlements = ["get-task-allow"], Preserve = everything };
+        yield return Rsa("preserve/x86_64/adhoc", presigned) with { Identifier = null, FileName = "tool", Preserve = everything, AdHoc = true };
+        yield return Rsa("preserve/fat/everything", () => PresignedWithMetadata(Lipo(Compile(SmallSource, "exe", "x86_64", "11.0"), Compile(SmallSource, "exe", "arm64", "11.0")))) with { Identifier = null, FileName = "tool", Preserve = everything };
+        yield return Rsa("preserve/x86_64/unsigned-input", exe) with { Identifier = null, FileName = "tool", Preserve = everything };
+
         // Implicit identifiers: from the embedded Info.plist, or the file name without its extension; --prefix for one without a dot; ad hoc code gets a unique suffix
         Func<byte[]> dylib = () => Compile(SmallSource, "dylib", "x86_64", "11.0");
         Func<byte[]> fat = () => Lipo(Compile(SmallSource, "exe", "x86_64", "11.0"), Compile(SmallSource, "exe", "arm64", "11.0"));
@@ -337,6 +348,37 @@ internal static class MachCases
                                  """);
 
         return Compile(SmallSource, "exe", arch, "11.0", "-Wl,-sectcreate,__TEXT,__info_plist," + plist);
+    }
+
+    /// <summary>Signs the input ad hoc with codesign, with every kind of metadata that --preserve-metadata keeps, the entitlements in an unusual layout.</summary>
+    internal static byte[] PresignedWithMetadata(byte[] input)
+    {
+        string path = Workspace.NewFile("");
+        string dir = Path.GetDirectoryName(path)!;
+        string entitlements = Path.Combine(dir, "old.entitlements");
+        string constraint = Path.Combine(dir, "old.constraint.plist");
+        File.WriteAllText(entitlements, """
+                                        <?xml version="1.0" encoding="UTF-8"?>
+                                        <plist version="1.0">
+                                        <dict>
+                                            <key>com.apple.security.cs.allow-jit</key>    <true/>
+                                            <key>get-task-allow</key><true/>
+                                            <key>list</key><array><string>a</string><integer>5</integer></array>
+                                        </dict>
+                                        </plist>
+                                        """);
+        File.WriteAllText(constraint, Constraint.Plist("<key>team-identifier</key><string>ABCDE12345</string>"));
+        File.WriteAllBytes(path, input);
+
+        try
+        {
+            MacTools.RunChecked(MacTools.Codesign, "--sign", "-", "--force", "--identifier", "com.fastcodesign.old", "--options=runtime,kill", "--runtime-version=12.1", "--entitlements", entitlements, "-r=designated => identifier \"com.fastcodesign.old\" or identifier tool or identifier \"com.fastcodesign.new\"", "--launch-constraint-self", constraint, path);
+            return File.ReadAllBytes(path);
+        }
+        finally
+        {
+            Workspace.Delete(path);
+        }
     }
 
     internal static byte[] Lipo(params byte[][] slices)

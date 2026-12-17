@@ -5,6 +5,7 @@ using Genbox.FastCodeSign.Abstracts;
 using Genbox.FastCodeSign.Helpers;
 using Genbox.FastCodeSign.Internal;
 using Genbox.FastCodeSign.Internal.MachObject;
+using Genbox.FastCodeSign.MachObjects;
 using Genbox.FastCodeSign.Internal.MachObject.Headers.Enums;
 using Genbox.FastCodeSign.Models;
 
@@ -100,9 +101,22 @@ internal sealed class FatMachObjectFormatHandler : IFormatHandler
         IReadOnlyList<HashAlgorithmName> hashAlgorithms = CodeDirectoryBuilder.ChooseHashAlgorithms(signOptions, fatContext.SliceContexts.Cast<MachOContext>());
 
         for (int i = 0; i < signatures.Length; i++)
-            signatures[i] = MachObjectFormatHandler.CreateSliceSignature(fatContext.SliceContexts[i], fatContext.Slices[i].GetSpan(data), signOptions, options, identifier, configureSigner, hashAlgorithms);
+            signatures[i] = MachObjectFormatHandler.CreateSliceSignature(fatContext.SliceContexts[i], fatContext.Slices[i].GetSpan(data), signOptions, options, identifier, configureSigner, hashAlgorithms, options.Preserved?[i]);
 
         return new Signature(signatures[0].SignedCms, signatures.Select(signature => signature.SignedCms).OfType<SignedCms>().ToArray(), new FatMachObjectInfo(signatures));
+    }
+
+    IFormatOptions? IFormatHandler.PreserveMetadata(IContext context, ReadOnlySpan<byte> data, IFormatOptions? options)
+    {
+        if (options is not MachObjectFormatOptions { PreserveMetadata: not MachObjectPreserveMetadata.None } opt)
+            return options;
+
+        FatMachObjectContext fatContext = (FatMachObjectContext)context;
+        PreservedMetadata?[] preserved = new PreservedMetadata?[fatContext.Slices.Length];
+        for (int i = 0; i < preserved.Length; i++)
+            preserved[i] = PreservedMetadata.Read(fatContext.Slices[i].GetSpan(data), opt.PreserveMetadata);
+
+        return opt.WithPreserved(preserved);
     }
 
     public void WriteSignature(IContext context, IAllocation allocation, Signature signature)

@@ -139,6 +139,64 @@ public class MachSigningOptionsTests
         Assert.Equal(force, signed.AsSpan().IndexOf("dynamic-codesigning"u8) >= 0);
     }
 
+    private const MachObjectPreserveMetadata PreserveAll = MachObjectPreserveMetadata.Identifier | MachObjectPreserveMetadata.Entitlements | MachObjectPreserveMetadata.Requirements | MachObjectPreserveMetadata.Flags | MachObjectPreserveMetadata.Runtime | MachObjectPreserveMetadata.LaunchConstraints;
+
+    private static byte[] SignedWithMetadata()
+    {
+        Entitlements entitlements = new Entitlements();
+        entitlements.Add("get-task-allow", true);
+        Requirements requirements = new Requirements();
+        requirements.Add(MachObjects.Enums.RequirementType.Designated, Expr.Ident("com.example.old"));
+
+        return CodeSign.SignData(Unsigned(), new SignOptions { Certificate = null }, new MachObjectFormatOptions
+        {
+            Identifier = "com.example.old",
+            SigningFlags = MachObjectSigningFlags.HardenedRuntime | MachObjectSigningFlags.Kill,
+            RuntimeVersion = new Version(12, 1),
+            Entitlements = entitlements,
+            Requirements = requirements,
+            LaunchConstraintSelf = new LaunchConstraint(new Dictionary<string, object>(StringComparer.Ordinal) { ["team-identifier"] = "ABCDE12345" })
+        }, "macho_unsigned", true).ToArray();
+    }
+
+    [Fact]
+    public void MetadataIsPreserved()
+    {
+        byte[] old = SignedWithMetadata();
+        using X509Certificate2 certificate = Constants.GetCert();
+        byte[] signed = CodeSign.SignData(old, new SignOptions { Certificate = certificate, ExistingSignatureBehavior = Enums.ExistingSignatureBehavior.Replace }, new MachObjectFormatOptions { PreserveMetadata = PreserveAll }, null, true).ToArray();
+
+        byte[] codeDirectory = signed[signed.AsSpan().IndexOf((ReadOnlySpan<byte>)[0xfa, 0xde, 0x0c, 0x02])..];
+        Assert.Equal("com.example.old", Identifier(codeDirectory));
+        Assert.Equal(0x10200U, BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(12))); // kill, runtime; not adhoc
+        Assert.Equal(0x000C0100U, BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(88)));
+        Assert.Equal(8U, BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(24))); // The self constraint, in slot 8, is the last special slot
+
+        // The entitlements and the requirements are kept byte for byte
+        foreach (byte[] magic in (byte[][])[[0xfa, 0xde, 0x71, 0x71], [0xfa, 0xde, 0x0c, 0x01], [0xfa, 0xde, 0x81, 0x81]])
+        {
+            int at = old.AsSpan().IndexOf(magic);
+            byte[] blob = old.AsSpan(at, (int)BinaryPrimitives.ReadUInt32BigEndian(old.AsSpan(at + 4))).ToArray();
+            Assert.True(signed.AsSpan().IndexOf(blob) >= 0);
+        }
+    }
+
+    [Fact]
+    public void ExplicitOptionsTakePrecedenceOverPreservedMetadata()
+    {
+        using X509Certificate2 certificate = Constants.GetCert();
+        byte[] signed = CodeSign.SignData(SignedWithMetadata(), new SignOptions { Certificate = certificate, ExistingSignatureBehavior = Enums.ExistingSignatureBehavior.Replace }, new MachObjectFormatOptions
+        {
+            Identifier = "com.example.new",
+            SigningFlags = MachObjectSigningFlags.Hard,
+            PreserveMetadata = PreserveAll
+        }, null, true).ToArray();
+
+        byte[] codeDirectory = signed[signed.AsSpan().IndexOf((ReadOnlySpan<byte>)[0xfa, 0xde, 0x0c, 0x02])..];
+        Assert.Equal("com.example.new", Identifier(codeDirectory));
+        Assert.Equal(0x100U, BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(12))); // hard; the explicit flags leave out the runtime
+    }
+
     private static string Identifier(byte[] codeDirectory)
     {
         int offset = (int)BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(20));

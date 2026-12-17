@@ -22,7 +22,8 @@ namespace Genbox.FastCodeSign.Differential.Tests.Code.Mac;
 /// <param name="Constraints">Launch and library constraints.</param>
 /// <param name="PageSize">The code page size: codesign's --pagesize.</param>
 /// <param name="ForceLibraryEntitlements">Embeds the entitlements in code that is not an executable: codesign's --force-library-entitlements.</param>
-internal sealed record MachCase(string Id, Func<byte[]> Input, KeyKind Key, HashAlgorithmName Hash, string? Identifier = MachCase.DefaultIdentifier, bool Runtime = false, Entitlement[]? Entitlements = null, Type? FastCodeSignRefuses = null, bool BothRefuse = false, CustomRequirement? Requirement = null, bool DefaultDigest = false, bool Timestamp = false, MachObjects.MachObjectSigningFlags Flags = MachObjects.MachObjectSigningFlags.None, string? RuntimeVersion = null, bool AdHoc = false, string? Prefix = null, string FileName = "file", Constraint[]? Constraints = null, int? PageSize = null, bool ForceLibraryEntitlements = false)
+/// <param name="Preserve">What both signers keep from the signature of the input: codesign's --preserve-metadata.</param>
+internal sealed record MachCase(string Id, Func<byte[]> Input, KeyKind Key, HashAlgorithmName Hash, string? Identifier = MachCase.DefaultIdentifier, bool Runtime = false, Entitlement[]? Entitlements = null, Type? FastCodeSignRefuses = null, bool BothRefuse = false, CustomRequirement? Requirement = null, bool DefaultDigest = false, bool Timestamp = false, MachObjects.MachObjectSigningFlags Flags = MachObjects.MachObjectSigningFlags.None, string? RuntimeVersion = null, bool AdHoc = false, string? Prefix = null, string FileName = "file", Constraint[]? Constraints = null, int? PageSize = null, bool ForceLibraryEntitlements = false, MachObjects.MachObjectPreserveMetadata Preserve = MachObjects.MachObjectPreserveMetadata.None)
 {
     internal const string DefaultIdentifier = "com.fastcodesign.differential";
 

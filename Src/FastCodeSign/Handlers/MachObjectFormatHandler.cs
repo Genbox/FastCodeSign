@@ -7,6 +7,7 @@ using Genbox.FastCodeSign.Abstracts;
 using Genbox.FastCodeSign.Internal;
 using Genbox.FastCodeSign.Internal.Helpers;
 using Genbox.FastCodeSign.Internal.MachObject;
+using Genbox.FastCodeSign.MachObjects;
 using Genbox.FastCodeSign.Internal.MachObject.Headers;
 using Genbox.FastCodeSign.Internal.MachObject.Headers.Enums;
 using Genbox.FastCodeSign.Models;
@@ -357,8 +358,11 @@ public sealed class MachObjectFormatHandler : IFormatHandler
     {
         MachObjectFormatOptions options = GetOptions(formatOptions);
         string identifier = ResolveIdentifier(options, data, signOptions, fileName);
-        return CreateSliceSignature(context, data, signOptions, options, identifier, configureSigner, CodeDirectoryBuilder.ChooseHashAlgorithms(signOptions, [(MachOContext)context]));
+        return CreateSliceSignature(context, data, signOptions, options, identifier, configureSigner, CodeDirectoryBuilder.ChooseHashAlgorithms(signOptions, [(MachOContext)context]), options.Preserved?[0]);
     }
+
+    IFormatOptions? IFormatHandler.PreserveMetadata(IContext context, ReadOnlySpan<byte> data, IFormatOptions? options)
+        => options is MachObjectFormatOptions { PreserveMetadata: not MachObjectPreserveMetadata.None } opt ? opt.WithPreserved([PreservedMetadata.Read(data, opt.PreserveMetadata)]) : options;
 
     internal static MachObjectFormatOptions GetOptions(IFormatOptions? formatOptions) => formatOptions switch
     {
@@ -372,6 +376,10 @@ public sealed class MachObjectFormatHandler : IFormatHandler
     {
         if (options.Identifier != null)
             return options.Identifier;
+
+        // A kept identifier is used as it is, like an explicit one
+        if (options.Preserved?.FirstOrDefault(static x => x?.Identifier != null)?.Identifier is string preserved)
+            return preserved;
 
         ReadOnlySpan<byte> slice = CodeIdentifier.HostSlice(file);
         string recommended = GetEmbeddedBundleIdentifier(MachOContext.Create(slice), slice)
@@ -400,7 +408,7 @@ public sealed class MachObjectFormatHandler : IFormatHandler
     }
 
     /// <summary>Signs a slice with CodeDirectories of the given hashes, which a universal file chooses for all its slices together, as codesign does.</summary>
-    internal static Signature CreateSliceSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, MachObjectFormatOptions opt, string identifier, Action<CmsSigner>? configureSigner, IReadOnlyList<HashAlgorithmName> hashAlgorithms)
+    internal static Signature CreateSliceSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, MachObjectFormatOptions opt, string identifier, Action<CmsSigner>? configureSigner, IReadOnlyList<HashAlgorithmName> hashAlgorithms, PreservedMetadata? preserved)
     {
         MachOContext obj = (MachOContext)context;
         MachSigningInputs inputs = new MachSigningInputs(signOptions, identifier, opt.TeamId, opt.SigningFlags, opt.Requirements, opt.Entitlements)
@@ -415,6 +423,10 @@ public sealed class MachObjectFormatHandler : IFormatHandler
             PageSize = opt.PageSize,
             ForceLibraryEntitlements = opt.ForceLibraryEntitlements
         };
+
+        if (preserved != null)
+            inputs = preserved.Apply(inputs, opt.Entitlements != null, opt.Requirements != null, opt.SigningFlags != MachObjectSigningFlags.None, opt.RuntimeVersion != null);
+
         return CreateSignature(obj, data, signOptions, inputs, configureSigner, hashAlgorithms);
     }
 

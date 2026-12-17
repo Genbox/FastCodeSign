@@ -23,6 +23,15 @@ public sealed class LaunchConstraint
     /// <summary>The embedded blob: magic, length and the CoreEntitlements DER document.</summary>
     internal byte[] Blob { get; }
 
+    /// <summary>A constraint kept as it is from a signature (--preserve-metadata=launch-constraints), whose requirements are not read.</summary>
+    private LaunchConstraint(byte[] blob)
+    {
+        Requirements = new Dictionary<string, object>(StringComparer.Ordinal);
+        Blob = blob;
+    }
+
+    internal static LaunchConstraint FromBlob(byte[] blob) => new LaunchConstraint(blob);
+
     /// <summary>Reads the constraint from an XML property list, the file codesign takes.</summary>
     public static LaunchConstraint FromPropertyList(ReadOnlySpan<byte> propertyList) => new LaunchConstraint(PListSerializer.Deserialize(propertyList));
 
