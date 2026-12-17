@@ -155,7 +155,7 @@ internal static class MachComparer
             return;
         }
 
-        CheckSpace(diffs, name, cs, os, ref observed);
+        CheckSpace(diffs, name, cs, os);
         CheckLinkEdit(diffs, $"{name} codesign", c, cData.Length);
         CheckLinkEdit(diffs, $"{name} FastCodeSign", o, oData.Length);
 
@@ -231,29 +231,24 @@ internal static class MachComparer
             CompareCms(diffs, $"{name} CMS", Unwrap(cCms.Data), Unwrap(oCms.Data), cs.Blobs, os.Blobs, directoriesEqual, ref observed);
     }
 
-    /// <summary>Checks the space each signer reserved for the SuperBlob against codesign's rule, and FastCodeSign's known variant of it.</summary>
-    private static void CheckSpace(List<string> diffs, string name, MachLayout.Signature cs, MachLayout.Signature os, ref MacKnownDifference observed)
+    /// <summary>Checks the space each signer reserved for the SuperBlob against codesign's rule.</summary>
+    private static void CheckSpace(List<string> diffs, string name, MachLayout.Signature cs, MachLayout.Signature os)
     {
-        int cExpected = Space(cs, true);
+        int cExpected = Space(cs);
         if (cs.DataSize != cExpected)
             diffs.Add($"{name} codesign reserved {cs.DataSize} bytes for the signature, not {cExpected} as its rule gives; the harness's rule is wrong");
 
-        if (os.DataSize == Space(os, true))
-            return;
-
-        if (os.DataSize == Space(os, false) && Tolerate(MacKnownDifference.SignatureSpaceEstimate, ref observed))
-            return;
-
-        diffs.Add($"{name} FastCodeSign reserved {os.DataSize} bytes for the signature, not {Space(os, true)} as codesign's rule gives");
+        if (os.DataSize != Space(os))
+            diffs.Add($"{name} FastCodeSign reserved {os.DataSize} bytes for the signature, not {Space(os)} as codesign's rule gives");
     }
 
     /// <summary>
     /// The SuperBlob header, an index entry per blob, the blobs other than the CMS, the CMS blob header and 18,000 bytes for the CMS, aligned to 16 bytes.
     /// codesign estimates a CodeDirectory of version 0x20500 or later without the 8 bytes of its runtime fields, so they are not counted.
     /// </summary>
-    private static int Space(MachLayout.Signature signature, bool countCmsIndex)
+    private static int Space(MachLayout.Signature signature)
     {
-        int indexes = signature.Blobs.Length - (countCmsIndex ? 0 : 1);
+        int indexes = signature.Blobs.Length;
         int blobs = signature.Blobs.Where(x => x.Slot != MachLayout.CmsSlot).Sum(x => x.Data.Length - (x.Magic == MachLayout.CodeDirectoryMagic && ReadUInt32BigEndian(x.Data.AsSpan(8)) >= 0x20500 ? 8 : 0));
         return (12 + (8 * indexes) + blobs + 8 + CmsSizeEstimate + 15) & ~15;
     }

@@ -27,12 +27,5 @@ internal enum MacKnownDifference
     /// <summary>
     /// In a universal file, codesign (codesign_allocate) aligns every slice to 2^14, FastCodeSign keeps the input's alignment. Both are valid layouts.
     /// </summary>
-    FatSliceAlignment = 64,
-
-    /// <summary>
-    /// Both signers reserve 16-byte-aligned space for the SuperBlob: its header, one index entry per blob, the blobs and 18,000 bytes for the CMS.
-    /// FastCodeSign does not count the CMS blob's index entry, so its space is 16 bytes smaller when the 8 missing bytes cross a 16-byte boundary.
-    /// The space is in the hashed header (LC_CODE_SIGNATURE and __LINKEDIT), so the first code slot differs too.
-    /// </summary>
-    SignatureSpaceEstimate = 256
+    FatSliceAlignment = 64
 }

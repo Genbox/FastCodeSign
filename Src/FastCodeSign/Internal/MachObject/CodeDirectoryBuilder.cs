@@ -63,9 +63,14 @@ internal static class CodeDirectoryBuilder
         Span<byte> cdSpan = cdBlob.AsSpan();
         WriteCodeDirectoryHeader(ref cdSpan, version, context.SdkVersion, identifier, teamId, hashAlgo, maxSlot, codeLimit, context.Text, inputs.DirectoryFlags, segFlags, cdSize, idOffset, teamIdOffset, hashesOffset);
 
+        // The space codesign reserves, so the header fields that hold it (and the code page they are in) are the same: the SuperBlob header, the blobs with
+        // their index entries, and the CMS blob with its index entry, wrapper header and estimated size. codesign estimates a version 0x20500 CodeDirectory
+        // without its 8 bytes of runtime fields, observed on macOS 15 and checked by the differential tests.
+        int runtimeFields = version >= Supports.SupportsPreEncrypt ? RuntimeHeader.StructSize : 0;
         uint sbSize = Align((uint)(SuperBlobHeader.StructSize // SuperBlob header size
-                                   + BlobWrapper.StructSize + CmsSizeEst //CMS wrapper header size + estimated cms size
-                                   + blobs.Sum(x => x.Value.Length + BlobIndex.StructSize)), 16); //Size of all the blobs
+                                   + BlobIndex.StructSize + BlobWrapper.StructSize + CmsSizeEst //CMS index entry, wrapper header size and estimated cms size
+                                   + blobs.Sum(x => x.Value.Length + BlobIndex.StructSize) //Size of all the other blobs
+                                   - runtimeFields), 16);
 
         //We need to update the header etc. before adding the CodeDirectory as it calculates page hashes, and they otherwise won't be correct.
         //Create a temporary storage for patching the header (paged aligned to make things easier down the road)
