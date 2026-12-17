@@ -30,7 +30,7 @@ public class PeVerifyTests
     {
         string ext = "." + kind;
         byte[] signed = Signers.SignWithWindows(PeCases.Fixture(kind), ext, SigningKeys.Get(KeyKind.Rsa2048), HashAlgorithmName.SHA256);
-        byte[] nested = Signers.Nest(signed, Signers.SignWithWindows(PeCases.Fixture(kind), ext, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384));
+        byte[] nested = Signers.SignWithWindows(signed, ext, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384, append: true);
 
         SignerInfo primary = ReadSigner(nested);
         AsnEncodedData attribute = Assert.Single(primary.UnsignedAttributes.Cast<CryptographicAttributeObject>(), x => x.Oid.Value == NestedSignatureOid).Values[0];

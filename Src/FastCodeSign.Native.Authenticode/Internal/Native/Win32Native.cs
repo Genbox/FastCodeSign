@@ -85,7 +85,7 @@ internal static partial class Win32Native
         void* pSipData,
         IntPtr* ppSignerContext,
         IntPtr pCryptoPolicy,
-        ref SIGNER_DIGEST_SIGN_INFO pSignInfo,
+        SIGNER_DIGEST_SIGN_INFO* pSignInfo,
         IntPtr pReserved
     );
 

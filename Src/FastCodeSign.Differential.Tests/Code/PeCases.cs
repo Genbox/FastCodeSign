@@ -52,7 +52,7 @@ internal static class PeCases
             yield return Rsa($"{prefix}/checksum-zero", ext, () => WithChecksum(Fixture(kind), 0));
             yield return Rsa($"{prefix}/resign-over-windows-signature", ext, () => Signers.SignWithWindows(Fixture(kind), ext, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384));
             yield return Rsa($"{prefix}/resign-over-fastcodesign-signature", ext, () => Signers.SignWithFastCodeSign(Fixture(kind), ext, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384));
-            yield return Rsa($"{prefix}/resign-over-nested-windows-signature", ext, () => Signers.Nest(Signers.SignWithWindows(Fixture(kind), ext, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384), Signers.SignWithWindows(Fixture(kind), ext, SigningKeys.Get(KeyKind.Rsa2048), HashAlgorithmName.SHA1)));
+            yield return Rsa($"{prefix}/resign-over-nested-windows-signature", ext, () => Signers.SignWithWindows(Signers.SignWithWindows(Fixture(kind), ext, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384), ext, SigningKeys.Get(KeyKind.Rsa2048), HashAlgorithmName.SHA1, append: true));
             yield return Rsa($"{prefix}/resign-over-overlay-and-signature", ext, () => Signers.SignWithWindows([.. Fixture(kind), .. Enumerable.Repeat((byte)0xCC, 7)], ext, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA256));
 
             // RFC 3161 timestamps from the local authority, and re-signing over a timestamped signature

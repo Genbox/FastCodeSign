@@ -20,12 +20,16 @@ public static class AuthenticodeSigner
 
     [SupportedOSPlatform("windows")]
     public static void SignFile(string path, X509Certificate2 signingCertificate, AsymmetricAlgorithm signingAlgorithm, HashAlgorithmName fileDigestAlgorithm, TimeStampConfiguration? timeStampConfig)
-        => SignFile(path, signingCertificate, signingAlgorithm, fileDigestAlgorithm, timeStampConfig, null);
+        => SignFile(path, signingCertificate, signingAlgorithm, fileDigestAlgorithm, timeStampConfig, null, false);
 
     /// <summary>Signs a file with SignerSignEx3.</summary>
     /// <param name="additionalCertificates">Certificates to add to the signature, such as intermediate CAs, as signtool /ac adds them.</param>
+    /// <param name="appendSignature">
+    /// Adds the signature as a nested signature of the existing one, as signtool /as does, instead of replacing it. SignerSignEx3 does not take SIG_APPEND together
+    /// with a signing callback, so the signature is then made with the key of the certificate, as signtool makes it.
+    /// </param>
     [SupportedOSPlatform("windows")]
-    public static unsafe void SignFile(string path, X509Certificate2 signingCertificate, AsymmetricAlgorithm signingAlgorithm, HashAlgorithmName fileDigestAlgorithm, TimeStampConfiguration? timeStampConfig, IEnumerable<X509Certificate2>? additionalCertificates)
+    public static unsafe void SignFile(string path, X509Certificate2 signingCertificate, AsymmetricAlgorithm signingAlgorithm, HashAlgorithmName fileDigestAlgorithm, TimeStampConfiguration? timeStampConfig, IEnumerable<X509Certificate2>? additionalCertificates, bool appendSignature = false)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(signingCertificate);
@@ -37,7 +41,10 @@ public static class AuthenticodeSigner
         if (!File.Exists(path))
             throw new FileNotFoundException(path);
 
-        SPCEx3 flags = SPCEx3.SIGN_CALLBACK_UNDOCUMENTED;
+        SPCEx3 flags = appendSignature ? SPCEx3.SIG_APPEND : SPCEx3.SIGN_CALLBACK_UNDOCUMENTED;
+
+        using X509Certificate2? certificateWithKey = appendSignature && !signingCertificate.HasPrivateKey ? WithPrivateKey(signingCertificate, signingAlgorithm) : null;
+        IntPtr certificateHandle = (certificateWithKey ?? signingCertificate).Handle;
 
         SIGNER_TIMESTAMP timeStampFlags = default;
         ReadOnlySpan<byte> timestampAlgorithmOid = null;
@@ -92,7 +99,7 @@ public static class AuthenticodeSigner
                 SIGNER_SUBJECT_INFO_UNION signerSubjectInfoUnion = new SIGNER_SUBJECT_INFO_UNION(&fileInfo);
                 SIGNER_SUBJECT_INFO subjectInfo = new SIGNER_SUBJECT_INFO(&subjectIndex, SIGNER_SUBJECT.SIGNER_SUBJECT_FILE, signerSubjectInfoUnion);
 
-                SIGNER_CERT_STORE_INFO storeInfo = new SIGNER_CERT_STORE_INFO(signingCertificate.Handle, store == IntPtr.Zero ? SIGNER_CERT_POLICY.SIGNER_CERT_POLICY_CHAIN : SIGNER_CERT_POLICY.SIGNER_CERT_POLICY_CHAIN | SIGNER_CERT_POLICY.SIGNER_CERT_POLICY_STORE, store);
+                SIGNER_CERT_STORE_INFO storeInfo = new SIGNER_CERT_STORE_INFO(certificateHandle, store == IntPtr.Zero ? SIGNER_CERT_POLICY.SIGNER_CERT_POLICY_CHAIN : SIGNER_CERT_POLICY.SIGNER_CERT_POLICY_CHAIN | SIGNER_CERT_POLICY.SIGNER_CERT_POLICY_STORE, store);
                 SIGNER_CERT signerCert = new SIGNER_CERT(SIGNER_CERT_CHOICE.SIGNER_CERT_STORE, new SIGNER_CERT_UNION(&storeInfo));
 
                 SIGNER_ATTR_AUTHCODE authCodeStructure = new SIGNER_ATTR_AUTHCODE();
@@ -122,7 +129,7 @@ public static class AuthenticodeSigner
                         sipData = &appxClientData;
                     }
 
-                    int result = Win32Native.SignerSignEx3(flags, &subjectInfo, &signerCert, &signatureInfo, IntPtr.Zero, timeStampFlags, pTimestampAlgorithmOid, pTimestampUrl, IntPtr.Zero, sipData, &context, IntPtr.Zero, ref signCallbackInfo, IntPtr.Zero);
+                    int result = Win32Native.SignerSignEx3(flags, &subjectInfo, &signerCert, &signatureInfo, IntPtr.Zero, timeStampFlags, pTimestampAlgorithmOid, pTimestampUrl, IntPtr.Zero, sipData, &context, IntPtr.Zero, appendSignature ? null : &signCallbackInfo, IntPtr.Zero);
 
                     if (ctx.SignException != null)
                         throw new InvalidOperationException("Signing callback failed.", ctx.SignException);
@@ -156,6 +163,13 @@ public static class AuthenticodeSigner
                 Win32Native.CertCloseStore(store, 0);
         }
     }
+
+    private static X509Certificate2 WithPrivateKey(X509Certificate2 certificate, AsymmetricAlgorithm key) => key switch
+    {
+        RSA rsa => certificate.CopyWithPrivateKey(rsa),
+        ECDsa ecdsa => certificate.CopyWithPrivateKey(ecdsa),
+        _ => throw new ArgumentException("Only RSA and ECDSA keys are supported.", nameof(key))
+    };
 
     private static SipKind GetSipKind(ReadOnlySpan<char> filePath)
     {
