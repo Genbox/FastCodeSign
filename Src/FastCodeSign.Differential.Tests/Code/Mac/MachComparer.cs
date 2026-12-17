@@ -22,24 +22,14 @@ internal static class MachComparer
     private const int CmsSizeEstimate = 18000;
 
 
-    internal static List<string> Compare(byte[] codesign, byte[] ours, MachCase tc, ref MacKnownDifference observed)
+    internal static List<string> Compare(byte[] codesign, byte[] ours, MachCase tc)
     {
         List<string> diffs = [];
 
-        // The layout parser reads little-endian files only. A big-endian (PowerPC) output must equal codesign's up to the signature, and the signatures may differ only in
-        // the CodeDirectory version.
+        // The layout parser reads little-endian files only, so a big-endian (PowerPC) file is compared as bytes
         if (codesign is [0xFE, 0xED, 0xFA, 0xCE or 0xCF, ..])
         {
-            int mismatch = codesign.AsSpan().CommonPrefixLength(ours);
-            int signature = BigEndianSignatureOffset(codesign);
-
-            if (mismatch >= signature && codesign.Length == ours.Length && CodeDirectoryVersion(codesign, signature) == 0x20100 && CodeDirectoryVersion(ours, signature) == 0x20400
-                && Tolerate(MacKnownDifference.LegacyCodeDirectoryVersion, ref observed))
-                return diffs;
-
-            if (mismatch != codesign.Length || codesign.Length != ours.Length)
-                diffs.Add($"The big-endian outputs differ from offset {mismatch} (codesign {codesign.Length} bytes, FastCodeSign {ours.Length}); the harness cannot parse them to say more");
-
+            CompareBigEndian(diffs, codesign, ours);
             return diffs;
         }
 
@@ -75,9 +65,35 @@ internal static class MachComparer
             diffs.Add($"file size: codesign {codesign.Length}, FastCodeSign {ours.Length}, which the signature space does not explain");
 
         for (int i = 0; i < c.Length; i++)
-            CompareSlice(diffs, tc, c[i], o[i], codesign.AsSpan(c[i].Offset, c[i].Size), ours.AsSpan(o[i].Offset, o[i].Size), ref observed);
+            CompareSlice(diffs, tc, c[i], o[i], codesign.AsSpan(c[i].Offset, c[i].Size), ours.AsSpan(o[i].Offset, o[i].Size));
 
         return diffs;
+    }
+
+    /// <summary>
+    /// A big-endian file must be the same as codesign's up to the signature, with the same space, and its signature must hold the same blobs. Only the CMS may
+    /// differ, as its signing time and signature do.
+    /// </summary>
+    private static void CompareBigEndian(List<string> diffs, byte[] codesign, byte[] ours)
+    {
+        int signature = BigEndianSignatureOffset(codesign);
+        int mismatch = codesign.AsSpan().CommonPrefixLength(ours);
+        if (mismatch < signature || codesign.Length != ours.Length)
+        {
+            diffs.Add($"The big-endian outputs differ from offset {mismatch}, before the signature at {signature} (codesign {codesign.Length} bytes, FastCodeSign {ours.Length})");
+            return;
+        }
+
+        Dictionary<uint, byte[]> c = BigEndianBlobs(codesign, signature);
+        Dictionary<uint, byte[]> o = BigEndianBlobs(ours, signature);
+        if (!c.Keys.Order().SequenceEqual(o.Keys.Order()))
+            diffs.Add($"The big-endian signatures hold blobs in slots {string.Join(',', c.Keys.Order())} (codesign) and {string.Join(',', o.Keys.Order())} (FastCodeSign)");
+
+        foreach ((uint slot, byte[] blob) in c)
+        {
+            if (slot != MachLayout.CmsSlot && o.TryGetValue(slot, out byte[]? other) && !blob.AsSpan().SequenceEqual(other))
+                diffs.Add($"The big-endian signatures differ in {SlotName(slot)}");
+        }
     }
 
     /// <summary>The data offset of LC_CODE_SIGNATURE in a thin big-endian Mach-O file.</summary>
@@ -97,21 +113,22 @@ internal static class MachComparer
         return data.Length;
     }
 
-    /// <summary>The version of the CodeDirectory in slot 0 of the SuperBlob at <paramref name="superBlob" />, which is big-endian on every architecture.</summary>
-    private static uint CodeDirectoryVersion(byte[] data, int superBlob)
+    /// <summary>The blobs of the SuperBlob at <paramref name="superBlob" />, by slot. A SuperBlob is big-endian on every architecture.</summary>
+    private static Dictionary<uint, byte[]> BigEndianBlobs(byte[] data, int superBlob)
     {
+        Dictionary<uint, byte[]> blobs = [];
         if (superBlob + 12 > data.Length)
-            return 0;
+            return blobs;
 
         uint count = ReadUInt32BigEndian(data.AsSpan(superBlob + 8));
         for (int i = 0; i < count; i++)
         {
             int entry = superBlob + 12 + (i * 8);
-            if (ReadUInt32BigEndian(data.AsSpan(entry)) == 0)
-                return ReadUInt32BigEndian(data.AsSpan(superBlob + (int)ReadUInt32BigEndian(data.AsSpan(entry + 4)) + 8));
+            int offset = superBlob + (int)ReadUInt32BigEndian(data.AsSpan(entry + 4));
+            blobs[ReadUInt32BigEndian(data.AsSpan(entry))] = data[offset..(offset + (int)ReadUInt32BigEndian(data.AsSpan(offset + 4)))];
         }
 
-        return 0;
+        return blobs;
     }
 
     private static void CompareFat(List<string> diffs, byte[] codesign, byte[] ours, MachLayout.Slice[] c, MachLayout.Slice[] o)
@@ -159,7 +176,7 @@ internal static class MachComparer
             diffs.Add($"{side} has {data.Length - position} bytes after the last slice");
     }
 
-    private static void CompareSlice(List<string> diffs, MachCase tc, MachLayout.Slice c, MachLayout.Slice o, ReadOnlySpan<byte> cData, ReadOnlySpan<byte> oData, ref MacKnownDifference observed)
+    private static void CompareSlice(List<string> diffs, MachCase tc, MachLayout.Slice c, MachLayout.Slice o, ReadOnlySpan<byte> cData, ReadOnlySpan<byte> oData)
     {
         string name = c.Name;
 
@@ -175,22 +192,6 @@ internal static class MachComparer
         if (cs.CommandOffset != os.CommandOffset || cs.DataOffset != os.DataOffset)
         {
             diffs.Add($"{name} LC_CODE_SIGNATURE: codesign at {cs.CommandOffset} pointing to {cs.DataOffset}, FastCodeSign at {os.CommandOffset} pointing to {os.DataOffset}");
-            return;
-        }
-
-        // codesign writes a version 0x20100 CodeDirectory for a 32-bit file without a deployment target, FastCodeSign a version 0x20400 one. The fields they share
-        // must agree; the CMS then signs different CodeDirectories, and the space follows from their sizes, so neither is compared.
-        if (cs.Blobs.FirstOrDefault(x => x.Slot == 0) is { } legacyC && os.Blobs.FirstOrDefault(x => x.Slot == 0) is { } legacyO
-            && CodeDirectory.Read(legacyC.Data) is { Version: 0x20100 } cdC && CodeDirectory.Read(legacyO.Data) is { Version: 0x20400 } cdO
-            && Tolerate(MacKnownDifference.LegacyCodeDirectoryVersion, ref observed))
-        {
-            if (cdC.Identifier != cdO.Identifier || cdC.HashType != cdO.HashType || cdC.CodeSlots.Length != cdO.CodeSlots.Length || !cdC.SpecialSlots.Zip(cdO.SpecialSlots).All(x => x.First.AsSpan().SequenceEqual(x.Second)))
-                diffs.Add($"{name} CodeDirectory: codesign's version 0x20100 and FastCodeSign's version 0x20400 differ in a field they share");
-
-            // Every page but the first, which holds the signature's size fields, must hash the same
-            if (!cdC.CodeSlots.Skip(1).Zip(cdO.CodeSlots.Skip(1)).All(x => x.First.AsSpan().SequenceEqual(x.Second)))
-                diffs.Add($"{name} CodeDirectory: the code slot hashes differ beyond the first page");
-
             return;
         }
 
@@ -506,12 +507,6 @@ internal static class MachComparer
         {
             diffs.Add($"{name} signature does not verify over the CodeDirectory: {ex.Message}");
         }
-    }
-
-    private static bool Tolerate(MacKnownDifference difference, ref MacKnownDifference observed)
-    {
-        observed |= difference;
-        return MacKnownDifferences.IsTolerated(difference);
     }
 
     private static byte[] Unwrap(byte[] blob) => blob[8..]; // BlobWrapper { magic, length } around the CMS

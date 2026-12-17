@@ -13,10 +13,7 @@ public class MacKnownDifferenceTests
     [Fact(Skip = "macOS with the Command Line Tools and passwordless sudo only", SkipUnless = nameof(IsMac))]
     public void ToleratedDifferencesStillOccur()
     {
-        MacKnownDifference observed = MacDifferentialRunner.Run(MachCases.Get("options/x86_64/certificates/RsaNonAsciiSubject"))
-                                      | MacDifferentialRunner.Run(MachCases.Get("options/x86_64/certificates/RsaChain"))
-                                      | MacDifferentialRunner.Run(MachCases.Get("handmade/i386/exe"))
-                                      | MacBundles.Run(MacBundles.Get("app/dylib"));
+        MacKnownDifference observed = MacKnownDifference.None;
         Assert.Null(MacVerifyTests.VerifyAppleSigned("/usr/bin/diff", ref observed));
 
         MacKnownDifference gone = MacKnownDifferences.Tolerated & ~observed;

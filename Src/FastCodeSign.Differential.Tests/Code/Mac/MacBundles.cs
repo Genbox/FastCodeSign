@@ -297,7 +297,7 @@ internal static class MacBundles
 
         if (failures.Count == 0)
         {
-            Compare(failures, tc, codesign, ours, ref observed);
+            Compare(failures, tc, codesign, ours);
 
             if (!CodesignAccepts(ours, out string oursResult))
                 failures.Add($"codesign --verify --deep --strict rejects the FastCodeSign bundle: {oursResult}");
@@ -329,7 +329,7 @@ internal static class MacBundles
         return observed;
     }
 
-    private static void Compare(List<string> failures, BundleCase tc, string codesign, string ours, ref MacKnownDifference observed)
+    private static void Compare(List<string> failures, BundleCase tc, string codesign, string ours)
     {
         Dictionary<string, FileSystemInfo> c = Entries(codesign);
         Dictionary<string, FileSystemInfo> o = Entries(ours);
@@ -363,7 +363,7 @@ internal static class MacBundles
             {
                 // Mach-O files compare as single files do; codesign --deep gives nested code the same options as the main executable
                 MachCase fileCase = new MachCase(path, null!, Key, HashAlgorithmName.SHA256, Runtime: tc.Runtime, Entitlements: tc.Entitlements);
-                List<string> diffs = MachComparer.Compare(cData, oData, fileCase, ref observed);
+                List<string> diffs = MachComparer.Compare(cData, oData, fileCase);
                 failures.AddRange(diffs.Select(Explain).OfType<string>().Select(x => $"{path}: {x}"));
             }
             else if (Path.GetFileName(path) == "CodeResources")
@@ -371,12 +371,6 @@ internal static class MacBundles
             else if (!cData.AsSpan().SequenceEqual(oData))
                 failures.Add($"{path}: the file differs, although neither signer should change it");
         }
-    }
-
-    private static void Tolerate(MacKnownDifference difference, ref MacKnownDifference observed)
-    {
-        Assert.True(MacKnownDifferences.IsTolerated(difference), $"{difference} is not tolerated");
-        observed |= difference;
     }
 
     /// <summary>

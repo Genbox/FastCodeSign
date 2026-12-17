@@ -2,8 +2,7 @@ namespace Genbox.FastCodeSign.Differential.Tests.Code.Mac;
 
 internal static class MacKnownDifferences
 {
-    internal const MacKnownDifference Tolerated = MacKnownDifference.CertificateExpiry
-                                                  | MacKnownDifference.LegacyCodeDirectoryVersion;
+    internal const MacKnownDifference Tolerated = MacKnownDifference.CertificateExpiry;
 
     internal static bool IsTolerated(MacKnownDifference difference) => (Tolerated & difference) == difference;
 }

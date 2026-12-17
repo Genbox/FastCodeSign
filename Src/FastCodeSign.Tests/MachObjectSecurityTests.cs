@@ -539,6 +539,39 @@ public class MachObjectSecurityTests
         Assert.Equal(SignatureIntegrityStatus.Valid, CodeSignProvider.FromData(signed, new MachObjectFormatHandler()).VerifySignature().IntegrityStatus);
     }
 
+    /// <summary>
+    /// Like codesign, write the lowest CodeDirectory version that holds the fields that are set: code that names its platform gets the executable segment and
+    /// version 0x20400, and code that does not, like a 32-bit file without a deployment target, gets 0x20200 with a team and 0x20100 without.
+    /// </summary>
+    [Theory]
+    [InlineData(true, null, 0x20400u)]
+    [InlineData(false, null, 0x20100u)]
+    [InlineData(false, "TEAMID1234", 0x20200u)]
+    public void CodeDirectoryVersionFollowsItsFields(bool namesPlatform, string? teamId, uint version)
+    {
+        byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"));
+        if (!namesPlatform)
+        {
+            // The platform of LC_BUILD_VERSION (0x32) is at offset 8 of the command
+            int offset = 32;
+            uint commands = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(16));
+            for (int i = 0; i < commands && BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(offset)) != 0x32; i++)
+                offset += (int)BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(offset + 4));
+
+            Assert.Equal(0x32u, BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(offset)));
+            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(offset + 8), 0);
+        }
+
+        MemoryAllocation allocation = new MemoryAllocation(data);
+        CodeSignProvider provider = CodeSignProvider.FromAllocation(allocation, new MachObjectFormatHandler());
+        using X509Certificate2 certificate = Constants.GetCert();
+        provider.WriteSignature(provider.CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho", TeamId = teamId }));
+
+        byte[] signed = allocation.GetSpan().ToArray();
+        Assert.Equal(version, BinaryPrimitives.ReadUInt32BigEndian(signed.AsSpan(FindBlob(signed, 0).Blob + 8)));
+        Assert.Equal(SignatureIntegrityStatus.Valid, CodeSignProvider.FromData(signed, new MachObjectFormatHandler()).VerifySignature().IntegrityStatus);
+    }
+
     private static bool TryFindBlob(byte[] data, uint slot, out int blob)
     {
         try

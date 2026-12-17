@@ -14,11 +14,5 @@ internal enum MacKnownDifference
     /// FastCodeSign checks the chain at the current time when there is no trusted timestamp, as Windows does. Apple's Software Signing certificate,
     /// which signs the system's binaries, and its intermediate expired on 24 October 2026, so FastCodeSign reports them as untrusted.
     /// </summary>
-    CertificateExpiry = 128,
-
-    /// <summary>
-    /// codesign writes a version 0x20100 CodeDirectory, without the team, 64-bit code limit and executable segment fields, for a 32-bit executable that records no
-    /// deployment target. FastCodeSign always writes version 0x20400 (or 0x20500 for the hardened runtime). Older systems ignore fields they do not know.
-    /// </summary>
-    LegacyCodeDirectoryVersion = 8192
+    CertificateExpiry = 128
 }

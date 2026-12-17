@@ -63,7 +63,7 @@ internal static class MacDifferentialRunner
             failures.Add($"FastCodeSign refused the input, but codesign signed it: {oursError.GetType().Name}: {oursError.Message}");
         else
         {
-            failures.AddRange(MachComparer.Compare(codesign!, ours!, tc, ref observed));
+            failures.AddRange(MachComparer.Compare(codesign!, ours!, tc));
             CrossVerify(failures, codesign!, ours!, certificate, tc);
         }
 
