@@ -71,7 +71,7 @@ public class MachObjectSecurityTests
 
         Expr decoded = Expr.Decode(buffer, out int bytesConsumed);
         Assert.Equal(buffer.Length, bytesConsumed);
-        Assert.Equal("cdhash H\"0102030405060708090a0b0c0d0e0f1011121314\" and identifier \"a\"", decoded.ToString());
+        Assert.Equal("cdhash H\"0102030405060708090a0b0c0d0e0f1011121314\" and identifier a", decoded.ToString());
     }
 
     [Fact]
@@ -94,7 +94,7 @@ public class MachObjectSecurityTests
 
         Expr decoded = Expr.Decode(buffer, out int bytesConsumed);
         Assert.Equal(buffer.Length, bytesConsumed);
-        Assert.Equal("certificate leaf[timestamp.1.2.840.113635.100.6.1.33] < timestamp \"20190408000000Z\" and identifier \"a\"", decoded.ToString());
+        Assert.Equal("certificate leaf[timestamp.1.2.840.113635.100.6.1.33] < timestamp \"20190408000000Z\" and identifier a", decoded.ToString());
     }
 
     [Fact]

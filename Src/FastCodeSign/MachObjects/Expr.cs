@@ -385,7 +385,9 @@ public abstract class Expr
 
         public override string ToString() => op switch
         {
-            ExprOp.Ident => $"identifier \"{opString}\"",
+            // Apple's Dumper::data quotes a string only when it is not a plain word, so "helper" prints as identifier helper. The bundle seal stores this text,
+            // and the seal verifier compares it with the text of the nested code's requirement.
+            ExprOp.Ident => $"identifier {ValueToString(Encoding.UTF8.GetBytes(opString))}",
             _ => "unknown"
         };
     }
