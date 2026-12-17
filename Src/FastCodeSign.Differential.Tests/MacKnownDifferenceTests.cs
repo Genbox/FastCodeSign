@@ -12,10 +12,8 @@ public class MacKnownDifferenceTests
     [Fact(Skip = "macOS with the Command Line Tools and passwordless sudo only", SkipUnless = nameof(IsMac))]
     public void ToleratedDifferencesStillOccur()
     {
-        MacKnownDifference observed = MacDifferentialRunner.Run(MachCases.Get("options/x86_64/runtime-and-entitlements"))
-                                      | MacDifferentialRunner.Run(MachCases.Get("options/x86_64/keys/Rsa2048-SHA1"))
-                                      | MacDifferentialRunner.Run(MachCases.Get("options/dylib/runtime-and-entitlements"))
-                                      | MacDifferentialRunner.Run(MachCases.Get("built/fat/exe/macos11"));
+        MacKnownDifference observed = MacDifferentialRunner.Run(MachCases.Get("options/x86_64/runtime-and-entitlements"));
+        Assert.Null(MacVerifyTests.VerifyAppleSigned("/usr/bin/diff", ref observed));
 
         MacKnownDifference gone = MacKnownDifferences.Tolerated & ~observed;
         Assert.True(gone == MacKnownDifference.None, $"These differences no longer occur. Remove them from MacKnownDifferences.Tolerated so they are checked strictly: {gone}");

@@ -19,5 +19,12 @@ internal enum MacKnownDifference
     /// codesign embeds the entitlements file as given. FastCodeSign serializes the entitlements itself, with other whitespace and an encoding name in lower case,
     /// so the XML entitlements blob and its special slot hash differ although the plist is the same. The DER entitlements are equal.
     /// </summary>
-    EntitlementsXmlFormat = 16
+    EntitlementsXmlFormat = 16,
+
+    /// <summary>
+    /// codesign does not consider certificate expiry unless asked to (kSecCSConsiderExpiration), so a signature stays valid after its certificates expire.
+    /// FastCodeSign checks the chain at the current time when there is no trusted timestamp, as Windows does. Apple's Software Signing certificate,
+    /// which signs the system's binaries, and its intermediate expired on 24 October 2026, so FastCodeSign reports them as untrusted.
+    /// </summary>
+    CertificateExpiry = 128
 }

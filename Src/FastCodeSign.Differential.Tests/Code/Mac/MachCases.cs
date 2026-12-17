@@ -11,7 +11,7 @@ namespace Genbox.FastCodeSign.Differential.Tests.Code.Mac;
 [SupportedOSPlatform("macos")]
 internal static class MachCases
 {
-    private const string SmallSource = """
+    internal const string SmallSource = """
                                        #include <stdio.h>
                                        int value(void) { return 42; }
                                        int main(void) { printf("%d\n", value()); return 0; }
@@ -112,7 +112,7 @@ internal static class MachCases
                         .Order(StringComparer.Ordinal);
     }
 
-    private static byte[] ReadHeader(string path)
+    internal static byte[] ReadHeader(string path)
     {
         using FileStream stream = File.OpenRead(path);
         byte[] header = new byte[8];
