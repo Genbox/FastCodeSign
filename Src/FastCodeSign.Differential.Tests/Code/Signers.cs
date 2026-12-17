@@ -63,7 +63,27 @@ internal static class Signers
         outer.AsSpan(table + 4, 4).CopyTo(result.AsSpan(table + 4)); // wRevision and wCertificateType
         encoded.CopyTo(result.AsSpan(table + 8));
         WriteUInt32LittleEndian(result.AsSpan(layout.SecurityDirectoryOffset + 4), (uint)padded);
+
+        // A valid input needs the CheckSum of its new bytes. SignerSignEx3 does not recompute the CheckSum of a file it signs again, but adjusts the one stored
+        // for the bytes it changes, so a stale one would carry over into its output.
+        WriteUInt32LittleEndian(result.AsSpan(layout.ChecksumOffset), Checksum(result, layout.ChecksumOffset));
         return result;
+    }
+
+    /// <summary>The PE CheckSum (ImageHlp's CheckSumMappedFile): the 16-bit one's complement sum of the file's words, without the CheckSum, plus the file length.</summary>
+    private static uint Checksum(byte[] data, int checksumOffset)
+    {
+        uint sum = 0;
+        for (int i = 0; i < data.Length; i += 2)
+        {
+            if (i == checksumOffset || i == checksumOffset + 2)
+                continue;
+
+            sum += i + 1 < data.Length ? ReadUInt16LittleEndian(data.AsSpan(i)) : data[i];
+            sum = (sum & 0xFFFF) + (sum >> 16);
+        }
+
+        return (uint)(((sum & 0xFFFF) + (sum >> 16)) + data.Length);
     }
 
     /// <summary>Signs with FastCodeSign, with the intermediates in <see cref="SignOptions.AdditionalCertificates" />.</summary>
