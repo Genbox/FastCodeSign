@@ -116,6 +116,11 @@ internal static class ScriptCases
         yield return new SigningCase("ps1xml/append/over-windows-signature", ".ps1xml", () => Signers.SignWithWindows([.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(xmlText)], ".ps1xml", SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384), KeyKind.Rsa2048, HashAlgorithmName.SHA256, BothRefuse: true, Append: true);
         yield return new SigningCase("ps1/append/unsigned", ".ps1", KeyScript, KeyKind.Rsa2048, HashAlgorithmName.SHA256, BothRefuse: true, Append: true);
 
+        // A description and URL in SpcSpOpusInfo, as signtool /d and /du write them
+        yield return new SigningCase("ps1/description/both", ".ps1", KeyScript, KeyKind.Rsa2048, HashAlgorithmName.SHA256, Description: "FastCodeSign test script", DescriptionUrl: new Uri("https://example.com/info"));
+        yield return new SigningCase("ps1/description/non-ascii", ".ps1", () => [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes(keyText)], KeyKind.Rsa2048, HashAlgorithmName.SHA256, Description: "Grüße ✓", DescriptionUrl: new Uri("http://example.com/"));
+        yield return new SigningCase("ps1xml/description/both", ".ps1xml", () => [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(xmlText)], KeyKind.Rsa2048, HashAlgorithmName.SHA256, Description: "FastCodeSign test types", DescriptionUrl: new Uri("https://example.com/info"));
+
         // Timestamping a signed script, as signtool timestamp does (SignerTimeStampEx3), in UTF-8, UTF-16 and XML signature blocks
         static byte[] WindowsSignedScript(string ext, byte[] text, HashAlgorithmName? timestampHash = null) => Signers.SignWithWindows(text, ext, SigningKeys.Get(KeyKind.Rsa2048), HashAlgorithmName.SHA256, timestampHash);
         yield return new SigningCase("ps1/timestamp-signed/utf8-bom", ".ps1", () => WindowsSignedScript(".ps1", KeyScript()), KeyKind.Rsa2048, HashAlgorithmName.SHA256, TimestampHash: HashAlgorithmName.SHA256, TimestampIndex: 0);

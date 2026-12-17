@@ -67,6 +67,16 @@ internal static class PeCases
             yield return new SigningCase($"{prefix}/append/over-timestamped-signature", ext, () => WindowsSigned(KeyKind.Rsa3072, HashAlgorithmName.SHA384, HashAlgorithmName.SHA384), KeyKind.Rsa2048, HashAlgorithmName.SHA256, TimestampHash: HashAlgorithmName.SHA256, Append: true);
             yield return new SigningCase($"{prefix}/append/unsigned", ext, () => Fixture(kind), KeyKind.Rsa2048, HashAlgorithmName.SHA256, Append: true);
 
+            // A description and URL in SpcSpOpusInfo, as signtool /d and /du write them
+            foreach ((string name, string? description, string? url) in ((string, string?, string?)[])[("both", "FastCodeSign test program", "https://example.com/info"), ("description-only", "FastCodeSign test program", null), ("url-only", null, "https://example.com/info"), ("empty", "", ""), ("non-ascii-description", "Grüße ✓ 日本語", "http://example.com/"), ("long", new string('d', 1000), "https://example.com/" + new string('u', 1000))])
+                yield return new SigningCase($"{prefix}/description/{name}", ext, () => Fixture(kind), KeyKind.Rsa2048, HashAlgorithmName.SHA256, Description: description, DescriptionUrl: url == null ? null : new Uri(url, UriKind.RelativeOrAbsolute));
+
+            foreach (string url in (string[])["http://a.com/x", "http://a.com/xy", "http://a.com/xyz", "x"])
+                yield return new SigningCase($"{prefix}/description/url-length-{url.Length}", ext, () => Fixture(kind), KeyKind.Rsa2048, HashAlgorithmName.SHA256, DescriptionUrl: new Uri(url, UriKind.RelativeOrAbsolute));
+
+            yield return new SigningCase($"{prefix}/description/non-ascii-url", ext, () => Fixture(kind), KeyKind.Rsa2048, HashAlgorithmName.SHA256, typeof(ArgumentException), true, Description: "Program", DescriptionUrl: new Uri("https://example.com/grüße"));
+            yield return new SigningCase($"{prefix}/description/append", ext, () => WindowsSigned(KeyKind.Rsa3072, HashAlgorithmName.SHA384), KeyKind.Rsa2048, HashAlgorithmName.SHA256, Append: true, Description: "Nested", DescriptionUrl: new Uri("https://example.com/nested"));
+
             // Timestamping a signed file, as signtool timestamp /tr /td /tp does (SignerTimeStampEx3): the timestamp replaces the one the signature has
             byte[] Nested(int count)
             {

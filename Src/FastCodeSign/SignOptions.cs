@@ -40,6 +40,15 @@ public sealed class SignOptions
     /// </summary>
     public IEnumerable<X509Certificate2>? AdditionalCertificates { get; set; }
 
+    /// <summary>
+    /// The description of the signed content, as signtool /d takes it, which Windows shows as the program name when it asks for consent. Authenticode only (PE files
+    /// and scripts): it is written in the SpcSpOpusInfo attribute.
+    /// </summary>
+    public string? Description { get; set; }
+
+    /// <summary>A URL with more information about the signed content, as signtool /du takes it. Authenticode only: it is written in the SpcSpOpusInfo attribute.</summary>
+    public Uri? DescriptionUrl { get; set; }
+
     /// <summary>A bool indicating if the underlying key provider can ask for PIN or not</summary>
     public bool Silent { get; set; } = true;
 }

@@ -170,7 +170,7 @@ public sealed class PeFormatHandler : IFormatHandler
         byte[] hash = ((IFormatHandler)this).ComputeHash(context, data, signOptions.HashAlgorithm);
 
         // Docs/authenticode_pe.pdf, "SignerInfo" and "SpcSpOpusInfo" (pp. 8-9, 11-12).
-        SpcSpOpusInfo oi = new SpcSpOpusInfo(null, null);
+        SpcSpOpusInfo oi = SpcSpOpusInfo.Create(signOptions.Description, signOptions.DescriptionUrl?.OriginalString);
         signer.SignedAttributes.Add(new AsnEncodedData(SpcSpOpusInfo.ObjectIdentifier, oi.Encode()));
 
         // Like Windows (SignerSignEx3), write the optional SpcStatementType only for a certificate with the code signing EKU, not for one without an EKU

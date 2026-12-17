@@ -18,7 +18,7 @@ internal static class Signers
     /// Signs with SignerSignEx3. With <paramref name="timestampHash" />, it also requests an RFC 3161 timestamp from <see cref="TimestampAuthority" />. With
     /// <paramref name="append" />, it adds the signature as a nested signature of the existing one, as signtool /as does.
     /// </summary>
-    internal static byte[] SignWithWindows(byte[] input, string extension, X509Certificate2 certificate, HashAlgorithmName hash, HashAlgorithmName? timestampHash = null, IReadOnlyCollection<X509Certificate2>? intermediates = null, TimeStampType timestampType = TimeStampType.Rfc3161, bool append = false)
+    internal static byte[] SignWithWindows(byte[] input, string extension, X509Certificate2 certificate, HashAlgorithmName hash, HashAlgorithmName? timestampHash = null, IReadOnlyCollection<X509Certificate2>? intermediates = null, TimeStampType timestampType = TimeStampType.Rfc3161, bool append = false, string? description = null, Uri? descriptionUrl = null)
     {
         // The SIP is picked by extension, so the file needs its real one
         string path = Workspace.NewFile(extension);
@@ -28,7 +28,7 @@ internal static class Signers
         try
         {
             TimeStampConfiguration? timestamp = timestampHash is HashAlgorithmName th ? new TimeStampConfiguration(TimestampAuthority.Instance.Url, th, timestampType) : null;
-            AuthenticodeSigner.SignFile(path, certificate, key, hash, timestamp, intermediates is { Count: > 0 } ? intermediates : null, append);
+            AuthenticodeSigner.SignFile(path, certificate, key, hash, timestamp, intermediates is { Count: > 0 } ? intermediates : null, append, description, descriptionUrl);
             return File.ReadAllBytes(path);
         }
         finally
@@ -41,10 +41,12 @@ internal static class Signers
     /// Signs with FastCodeSign, with the intermediates in <see cref="SignOptions.AdditionalCertificates" />. With <paramref name="append" />, it adds the signature
     /// as a nested signature of the existing one (<see cref="ExistingSignatureBehavior.Append" />).
     /// </summary>
-    internal static byte[] SignWithFastCodeSign(byte[] input, string extension, X509Certificate2 certificate, HashAlgorithmName hash, HashAlgorithmName? timestampHash = null, IReadOnlyCollection<X509Certificate2>? intermediates = null, bool append = false)
+    internal static byte[] SignWithFastCodeSign(byte[] input, string extension, X509Certificate2 certificate, HashAlgorithmName hash, HashAlgorithmName? timestampHash = null, IReadOnlyCollection<X509Certificate2>? intermediates = null, bool append = false, string? description = null, Uri? descriptionUrl = null)
     {
         SignOptions options = new SignOptions
         {
+            Description = description,
+            DescriptionUrl = descriptionUrl,
             Certificate = certificate,
             AdditionalCertificates = intermediates,
             HashAlgorithm = hash,

@@ -28,8 +28,10 @@ public static class AuthenticodeSigner
     /// Adds the signature as a nested signature of the existing one, as signtool /as does, instead of replacing it. SignerSignEx3 does not take SIG_APPEND together
     /// with a signing callback, so the signature is then made with the key of the certificate, as signtool makes it.
     /// </param>
+    /// <param name="description">The description of the signed content, as signtool /d takes it.</param>
+    /// <param name="descriptionUrl">A URL with more information about the signed content, as signtool /du takes it.</param>
     [SupportedOSPlatform("windows")]
-    public static unsafe void SignFile(string path, X509Certificate2 signingCertificate, AsymmetricAlgorithm signingAlgorithm, HashAlgorithmName fileDigestAlgorithm, TimeStampConfiguration? timeStampConfig, IEnumerable<X509Certificate2>? additionalCertificates, bool appendSignature = false)
+    public static unsafe void SignFile(string path, X509Certificate2 signingCertificate, AsymmetricAlgorithm signingAlgorithm, HashAlgorithmName fileDigestAlgorithm, TimeStampConfiguration? timeStampConfig, IEnumerable<X509Certificate2>? additionalCertificates, bool appendSignature = false, string? description = null, Uri? descriptionUrl = null)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(signingCertificate);
@@ -93,6 +95,8 @@ public static class AuthenticodeSigner
             fixed (char* pTimestampUrl = timestampUrl)
             fixed (char* pPath = pathBuf)
             fixed (byte* pTimestampAlgorithmOid = timestampAlgorithmOid)
+            fixed (char* pDescription = description)
+            fixed (char* pDescriptionUrl = descriptionUrl?.OriginalString)
             {
                 SIGNER_FILE_INFO fileInfo = new SIGNER_FILE_INFO(pPath, 0);
                 uint subjectIndex = 0u;
@@ -102,7 +106,7 @@ public static class AuthenticodeSigner
                 SIGNER_CERT_STORE_INFO storeInfo = new SIGNER_CERT_STORE_INFO(certificateHandle, store == IntPtr.Zero ? SIGNER_CERT_POLICY.SIGNER_CERT_POLICY_CHAIN : SIGNER_CERT_POLICY.SIGNER_CERT_POLICY_CHAIN | SIGNER_CERT_POLICY.SIGNER_CERT_POLICY_STORE, store);
                 SIGNER_CERT signerCert = new SIGNER_CERT(SIGNER_CERT_CHOICE.SIGNER_CERT_STORE, new SIGNER_CERT_UNION(&storeInfo));
 
-                SIGNER_ATTR_AUTHCODE authCodeStructure = new SIGNER_ATTR_AUTHCODE();
+                SIGNER_ATTR_AUTHCODE authCodeStructure = new SIGNER_ATTR_AUTHCODE { pwszName = (IntPtr)pDescription, pwszInfo = (IntPtr)pDescriptionUrl };
                 SIGNER_SIGNATURE_INFO signatureInfo = new SIGNER_SIGNATURE_INFO(OidHelper.HashAlgorithmToAlgId(fileDigestAlgorithm), SIGNER.SIGNER_AUTHCODE_ATTR, new SIGNER_SIGNATURE_INFO_UNION(&authCodeStructure));
 
                 IntPtr context = IntPtr.Zero;
