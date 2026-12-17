@@ -25,13 +25,12 @@ public class MacVerifyTests
     [MemberData(nameof(AppleSigned))]
     public void AppleSignaturesVerify(string path)
     {
-        MacKnownDifference observed = MacKnownDifference.None;
-        string? failure = VerifyAppleSigned(path, ref observed);
+        string? failure = VerifyAppleSigned(path);
         Assert.True(failure == null, failure);
     }
 
     /// <summary>Verifies a system file as Apple signed it with both verifiers. Returns why FastCodeSign's verdict is wrong, or null.</summary>
-    internal static string? VerifyAppleSigned(string path, ref MacKnownDifference observed)
+    internal static string? VerifyAppleSigned(string path)
     {
         byte[] data = File.ReadAllBytes(path);
         if (!MacSigners.CodesignAccepts(data, out string codesignDetail))
@@ -41,21 +40,8 @@ public class MacVerifyTests
         string detail = $"integrity {result.IntegrityStatus}, trust {result.TrustStatus}: {result.Diagnostic}; signers: {string.Join("; ", result.Signers.Select(x => $"{x.Certificate?.Subject} {x.TrustStatus} [{string.Join(", ", x.ChainStatuses.Select(s => s.Status))}] {x.Diagnostic}"))}";
         TestContext.Current.TestOutputHelper?.WriteLine(detail);
 
-        if (result.Success)
-            return null;
-
-        // The only problem is that the certificates have expired, which codesign does not consider
-        bool expiredOnly = result.IntegrityStatus == SignatureIntegrityStatus.Valid && result.Signers.Count > 0
-                           && result.Signers.All(x => x.ChainStatuses.Count > 0 && x.ChainStatuses.All(s => s.Status == X509ChainStatusFlags.NotTimeValid));
-
-        if (expiredOnly)
-        {
-            observed |= MacKnownDifference.CertificateExpiry;
-            if (MacKnownDifferences.IsTolerated(MacKnownDifference.CertificateExpiry))
-                return null;
-        }
-
-        return $"FastCodeSign does not accept Apple's signature: {detail}";
+        // Like codesign, FastCodeSign does not consider expiry by default, so Apple's Software Signing certificate, which expired on 24 October 2026, is accepted
+        return result.Success ? null : $"FastCodeSign does not accept Apple's signature: {detail}";
     }
 
     /// <summary>

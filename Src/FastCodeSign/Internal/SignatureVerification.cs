@@ -88,7 +88,8 @@ internal sealed class SignatureVerification(IFormatHandler handler, IContext con
 
             try
             {
-                bool trusted = BuildChain(certificate, certificates, options, verificationTime, options.ApplicationPolicyOids, out X509ChainStatus[] statuses);
+                bool considerExpiration = options.ConsiderExpiration ?? handler.ConsidersExpirationByDefault;
+                bool trusted = BuildChain(certificate, certificates, options, verificationTime, options.ApplicationPolicyOids, considerExpiration, out X509ChainStatus[] statuses);
                 string? error = trusted ? null : "The signer certificate chain is not trusted.";
 
                 // X509Chain takes a certificate without an EKU extension as valid for every usage
@@ -155,7 +156,7 @@ internal sealed class SignatureVerification(IFormatHandler handler, IContext con
                         continue;
                     }
 
-                    bool trusted = BuildChain(certificate, timestampCms.Certificates, options, token.TokenInfo.Timestamp.UtcDateTime, [TimeStampingEkuOid], out X509ChainStatus[] statuses);
+                    bool trusted = BuildChain(certificate, timestampCms.Certificates, options, token.TokenInfo.Timestamp.UtcDateTime, [TimeStampingEkuOid], true, out X509ChainStatus[] statuses);
                     results.Add(new TimestampVerificationResult(trusted ? TimestampVerificationStatus.Trusted : TimestampVerificationStatus.Untrusted, token.TokenInfo.Timestamp, certificate, statuses, trusted ? null : "The timestamp authority certificate chain is not trusted."));
                 }
                 catch (Exception ex) when (ex is CryptographicException or ArgumentException)
@@ -201,7 +202,7 @@ internal sealed class SignatureVerification(IFormatHandler handler, IContext con
 
         try
         {
-            bool trusted = BuildChain(certificate, certificates, options, timestamp.UtcDateTime, [TimeStampingEkuOid], out X509ChainStatus[] statuses);
+            bool trusted = BuildChain(certificate, certificates, options, timestamp.UtcDateTime, [TimeStampingEkuOid], true, out X509ChainStatus[] statuses);
             return new TimestampVerificationResult(trusted ? TimestampVerificationStatus.Trusted : TimestampVerificationStatus.Untrusted, timestamp, certificate, statuses, trusted ? null : "The counter-signature certificate chain is not trusted.");
         }
         catch (Exception ex) when (ex is CryptographicException or ArgumentException)
@@ -226,7 +227,7 @@ internal sealed class SignatureVerification(IFormatHandler handler, IContext con
         return ekuExtensions.Length == 1 && ekuExtensions[0].Critical && ekuExtensions[0].EnhancedKeyUsages.Count == 1 && ekuExtensions[0].EnhancedKeyUsages[0].Value == TimeStampingEkuOid;
     }
 
-    private static bool BuildChain(X509Certificate2 certificate, X509Certificate2Collection extraCertificates, CodeSignVerificationOptions options, DateTime? verificationTime, IEnumerable<string> applicationPolicyOids, out X509ChainStatus[] statuses)
+    private static bool BuildChain(X509Certificate2 certificate, X509Certificate2Collection extraCertificates, CodeSignVerificationOptions options, DateTime? verificationTime, IEnumerable<string> applicationPolicyOids, bool considerExpiration, out X509ChainStatus[] statuses)
     {
         using X509Chain chain = new X509Chain();
         X509ChainPolicy policy = chain.ChainPolicy;
@@ -240,6 +241,10 @@ internal sealed class SignatureVerification(IFormatHandler handler, IContext con
             policy.ApplicationPolicy.Add(new Oid(oid));
         if (verificationTime.HasValue)
             policy.VerificationTime = verificationTime.Value;
+
+        // The chain statuses still report the expiry
+        if (!considerExpiration)
+            policy.VerificationFlags |= X509VerificationFlags.IgnoreNotTimeValid | X509VerificationFlags.IgnoreCtlNotTimeValid;
 
         bool trusted = chain.Build(certificate);
         statuses = chain.ChainStatus.ToArray();

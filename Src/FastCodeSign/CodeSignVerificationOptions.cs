@@ -31,4 +31,11 @@ public sealed class CodeSignVerificationOptions
 
     /// <summary>Gets or sets whether a trusted timestamp (RFC3161 or Authenticode PKCS#9 counter-signature) determines the signing certificate validation time.</summary>
     public bool UseTimestampTime { get; init; } = true;
+
+    /// <summary>
+    /// Gets or sets whether a signer certificate must be within its validity period at the verification time. Unset, each format follows its platform's tools:
+    /// Mach-O files and bundles do not check it, as Apple's codesign does not unless asked to (kSecCSConsiderExpiration), so a signature stays valid after its
+    /// certificates expire. Windows formats check it, as Windows does. Set it to true to check expiry for Mach-O files too.
+    /// </summary>
+    public bool? ConsiderExpiration { get; init; }
 }

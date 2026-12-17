@@ -13,8 +13,8 @@ public class MacKnownDifferenceTests
     [Fact(Skip = "macOS with the Command Line Tools and passwordless sudo only", SkipUnless = nameof(IsMac))]
     public void ToleratedDifferencesStillOccur()
     {
+        // Nothing is tolerated now. Run a case that shows each difference added to MacKnownDifferences.Tolerated, so this test fails once it is fixed.
         MacKnownDifference observed = MacKnownDifference.None;
-        Assert.Null(MacVerifyTests.VerifyAppleSigned("/usr/bin/diff", ref observed));
 
         MacKnownDifference gone = MacKnownDifferences.Tolerated & ~observed;
         Assert.True(gone == MacKnownDifference.None, $"These differences no longer occur. Remove them from MacKnownDifferences.Tolerated so they are checked strictly: {gone}");

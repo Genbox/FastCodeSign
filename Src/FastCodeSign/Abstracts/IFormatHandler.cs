@@ -21,6 +21,12 @@ public interface IFormatHandler
     /// </summary>
     bool RequiresExplicitExtendedKeyUsage => false;
 
+    /// <summary>
+    /// Whether a signer certificate must be within its validity period by default, when <see cref="CodeSignVerificationOptions.ConsiderExpiration" /> is not set.
+    /// Windows checks it. Apple's codesign does not, unless asked to (kSecCSConsiderExpiration).
+    /// </summary>
+    bool ConsidersExpirationByDefault => true;
+
     IContext GetContext(ReadOnlySpan<byte> data);
 
     /// <summary>Extracts the range of bytes that represent the CMS blob</summary>

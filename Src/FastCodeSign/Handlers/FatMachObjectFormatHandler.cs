@@ -17,6 +17,7 @@ internal sealed class FatMachObjectFormatHandler : IFormatHandler
     public int MinValidSize => 12;
 
     bool IFormatHandler.RequiresExplicitExtendedKeyUsage => true;
+    bool IFormatHandler.ConsidersExpirationByDefault => false;
     public string[] ValidExt => [];
 
     public bool IsValidHeader(ReadOnlySpan<byte> data)

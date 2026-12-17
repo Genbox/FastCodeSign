@@ -33,6 +33,7 @@ public sealed class MachObjectFormatHandler : IFormatHandler
 
     // Apple's code signing policy rejects a certificate without the code signing EKU, even one without an EKU extension ("Invalid Extended Key Usage for policy")
     bool IFormatHandler.RequiresExplicitExtendedKeyUsage => true;
+    bool IFormatHandler.ConsidersExpirationByDefault => false;
     public string[] ValidExt => []; // Mach Objects usually don't have extensions
 
     public bool IsValidHeader(ReadOnlySpan<byte> data)
