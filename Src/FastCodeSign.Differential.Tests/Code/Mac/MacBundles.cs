@@ -348,11 +348,7 @@ internal static class MacBundles
                 // Mach-O files compare as single files do; codesign --deep gives nested code the same options as the main executable
                 MachCase fileCase = new MachCase(path, null!, Key, HashAlgorithmName.SHA256, Runtime: tc.Runtime, Entitlements: tc.Entitlements);
                 List<string> diffs = MachComparer.Compare(cData, oData, fileCase, ref observed);
-                bool identifier = diffs.Exists(x => IsFileNameIdentifier(x, path));
-                if (identifier)
-                    Tolerate(MacKnownDifference.NestedCodeIdentifierExtension, ref observed);
-
-                failures.AddRange(diffs.Select(x => Explain(x, identifier)).OfType<string>().Select(x => $"{path}: {x}"));
+                failures.AddRange(diffs.Select(Explain).OfType<string>().Select(x => $"{path}: {x}"));
             }
             else if (Path.GetFileName(path) == "CodeResources")
                 ComparePlist(failures, path, cData, oData, ref observed);
@@ -368,30 +364,18 @@ internal static class MacBundles
     }
 
     /// <summary>
-    /// Whether a difference says that FastCodeSign named nested code by its file name and codesign by the file name without its extension (Apple's
-    /// DiskRep::canonicalIdentifier), as in "identifier codesign "libextra", FastCodeSign "libextra.dylib"".
-    /// </summary>
-    private static bool IsFileNameIdentifier(string diff, string path)
-    {
-        string name = Path.GetFileName(path);
-        string stem = Path.GetFileNameWithoutExtension(path);
-        return stem != name && diff.Contains($"identifier codesign \"{stem}\", FastCodeSign \"{name}\"", StringComparison.Ordinal);
-    }
-
-    /// <summary>
     /// Removes what a bundle explains from a Mach-O difference, or returns null when nothing is left. The hash of CodeResources (special slot 3) differs whenever
-    /// the seals are formatted differently; the seals themselves are compared on their own. A different identifier changes the CodeDirectory's identifier,
-    /// length and hash offset, and the requirements that name it.
+    /// the seals are formatted differently; the seals themselves are compared on their own.
     /// </summary>
-    private static string? Explain(string diff, bool identifier)
+    private static string? Explain(string diff)
     {
         const string marker = " CodeDirectory: ";
         int at = diff.IndexOf(marker, StringComparison.Ordinal);
 
         if (at < 0)
-            return identifier && diff.Contains(" Requirements: codesign ", StringComparison.Ordinal) ? null : diff;
+            return diff;
 
-        string[] explained = identifier ? ["special slot 3 (CodeResources) ", "identifier ", "length ", "hashOffset ", "special slot 2 (Requirements) "] : ["special slot 3 (CodeResources) "];
+        string[] explained = ["special slot 3 (CodeResources) "];
         string[] left = [.. diff[(at + marker.Length)..].Split("; ").Where(x => !explained.Any(e => x.StartsWith(e, StringComparison.Ordinal)))];
         return left.Length == 0 ? null : diff[..(at + marker.Length)] + string.Join("; ", left);
     }
@@ -410,16 +394,12 @@ internal static class MacBundles
             XElement cRoot = Normalize(XDocument.Parse(System.Text.Encoding.UTF8.GetString(c)).Root!);
             XElement oRoot = Normalize(XDocument.Parse(System.Text.Encoding.UTF8.GetString(o)).Root!);
 
-            bool identifier = false;
-            string difference = FirstDifference(cRoot, oRoot, ref identifier);
+            string difference = FirstDifference(cRoot, oRoot);
 
             if (difference.Length > 0)
                 failures.Add($"{path}: the seals differ: {difference}");
             else
                 Tolerate(MacKnownDifference.SealFormatting, ref observed);
-
-            if (identifier)
-                Tolerate(MacKnownDifference.NestedCodeIdentifierExtension, ref observed);
         }
         catch (System.Xml.XmlException ex)
         {
@@ -437,23 +417,14 @@ internal static class MacBundles
     }
 
     /// <summary>Walks two plists in step and describes the first place they differ, by its key path. Dictionaries compare without regard to key order.</summary>
-    private static string FirstDifference(XElement c, XElement o, ref bool identifier, string at = "")
+    private static string FirstDifference(XElement c, XElement o, string at = "")
     {
         if (c.Name != o.Name)
             return $"{at}: <{c.Name}> in codesign's, <{o.Name}> in FastCodeSign's";
 
         if (!c.HasElements && !o.HasElements)
         {
-            if (c.Value == o.Value)
-                return "";
-
-            if (at.EndsWith("/requirement", StringComparison.Ordinal) && IsFileNameRequirement(c.Value, o.Value))
-            {
-                identifier = true;
-                return "";
-            }
-
-            return $"{at}: \"{c.Value}\" in codesign's, \"{o.Value}\" in FastCodeSign's";
+            return c.Value == o.Value ? "" : $"{at}: \"{c.Value}\" in codesign's, \"{o.Value}\" in FastCodeSign's";
         }
 
         if (c.Name == "dict")
@@ -472,7 +443,7 @@ internal static class MacBundles
                 if (key == "cdhash")
                     continue;
 
-                string difference = FirstDifference(cv, ov, ref identifier, $"{at}/{key}");
+                string difference = FirstDifference(cv, ov, $"{at}/{key}");
                 if (difference.Length > 0)
                     return difference;
             }
@@ -484,7 +455,7 @@ internal static class MacBundles
         XElement[] oe = [.. o.Elements()];
         for (int i = 0; i < Math.Min(ce.Length, oe.Length); i++)
         {
-            string difference = FirstDifference(ce[i], oe[i], ref identifier, $"{at}[{i}]");
+            string difference = FirstDifference(ce[i], oe[i], $"{at}[{i}]");
             if (difference.Length > 0)
                 return difference;
         }
@@ -496,21 +467,6 @@ internal static class MacBundles
             XElement[] items = [.. dict.Elements()];
             return Enumerable.Range(0, items.Length / 2).ToDictionary(i => items[2 * i].Value, i => items[(2 * i) + 1], StringComparer.Ordinal);
         }
-    }
-
-    /// <summary>Whether two designated requirements differ only in that codesign names the code "stem" and FastCodeSign "stem.extension".</summary>
-    private static bool IsFileNameRequirement(string codesign, string ours)
-    {
-        const string prefix = "identifier ";
-        int cEnd = codesign.IndexOf(" and ", StringComparison.Ordinal);
-        int oEnd = ours.IndexOf(" and ", StringComparison.Ordinal);
-
-        if (!codesign.StartsWith(prefix, StringComparison.Ordinal) || !ours.StartsWith(prefix, StringComparison.Ordinal) || cEnd < 0 || oEnd < 0 || codesign[cEnd..] != ours[oEnd..])
-            return false;
-
-        string stem = codesign[prefix.Length..cEnd].Trim('"');
-        string name = ours[prefix.Length..oEnd].Trim('"');
-        return name.StartsWith(stem + ".", StringComparison.Ordinal) && Path.GetFileNameWithoutExtension(name) == stem;
     }
 
     private static Dictionary<string, FileSystemInfo> Entries(string app)

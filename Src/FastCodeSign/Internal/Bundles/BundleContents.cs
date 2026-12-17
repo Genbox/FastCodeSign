@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Genbox.FastCodeSign.Internal.MachObject;
 using Genbox.FastCodeSign.Internal.MachObject.Headers.Enums;
 
 namespace Genbox.FastCodeSign.Internal.Bundles;
@@ -8,7 +9,7 @@ internal static class BundleContents
     internal static NestedCode? TryResolveNestedCode(string path, bool isDirectory)
     {
         if (!isDirectory)
-            return IsMachObjectFile(path) ? new NestedCode(path, path, Path.GetFileName(path), false) : null;
+            return IsMachObjectFile(path) ? new NestedCode(path, path, CodeIdentifier.FromFileName(path), false) : null;
 
         // Like Apple's ResourceBuilder, only a directory with an extension is nested code. Apps, versioned frameworks and shallow bundles
         // are sealed with their own CodeResources. Any other directory is traversed so this bundle's seal covers its contents.

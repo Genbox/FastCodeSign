@@ -45,11 +45,5 @@ internal enum MacKnownDifference
     /// in insertion order. codesign writes CFPropertyList XML: tabs, "<true/>", base64 on its own line and keys in ordinal order. The plists say the same, but the hash of
     /// CodeResources in special slot 3, and so the CDHash of the bundle, differ.
     /// </summary>
-    SealFormatting = 16384,
-
-    /// <summary>
-    /// FastCodeSign names nested code outside a bundle, such as a dylib in Frameworks, by its file name ("libextra.dylib"). codesign uses
-    /// DiskRep::canonicalIdentifier, which drops the extension ("libextra"); the identifier is in the CodeDirectory and in the designated requirement.
-    /// </summary>
-    NestedCodeIdentifierExtension = 32768
+    SealFormatting = 16384
 }

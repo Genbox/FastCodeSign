@@ -378,6 +378,37 @@ public class AppBundleSealTests
         }
     }
 
+    /// <summary>Nested code that is not a bundle is identified by its file name, as codesign does it (DiskRep::canonicalIdentifier).</summary>
+    [Theory]
+    [InlineData("libextra.dylib", "libextra")]
+    [InlineData("libx.1.2.dylib", "libx.1")]
+    [InlineData("foo.bar.baz", "foo.bar")]
+    [InlineData("foo-1.2", "foo-1")]
+    [InlineData("libz.so.1", "libz.so.1")]
+    [InlineData("Name.A", "Name")]
+    [InlineData("helper", "helper")]
+    public void NestedCodeIsIdentifiedLikeCodesign(string fileName, string identifier)
+    {
+        string bundle = CreateBundle();
+
+        try
+        {
+            string frameworks = Path.Combine(bundle, "Contents", "Frameworks");
+            Directory.CreateDirectory(frameworks);
+            File.Copy(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"), Path.Combine(frameworks, fileName));
+
+            SignBundle(bundle);
+
+            string seal = File.ReadAllText(Path.Combine(bundle, "Contents", "_CodeSignature", "CodeResources"));
+            string quoted = identifier.All(char.IsAsciiLetterOrDigit) ? identifier : $"\"{identifier}\"";
+            Assert.Contains($"<string>identifier {quoted} and ", seal.Replace("&quot;", "\"", StringComparison.Ordinal), StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(bundle, true);
+        }
+    }
+
     private static string CreateBundle()
     {
         string bundle = Path.Combine(Path.GetTempPath(), $"FastCodeSign-{Guid.NewGuid():N}.app");
