@@ -20,7 +20,6 @@ internal static class MachComparer
     private const string ContentTypeOid = "1.2.840.113549.1.9.3";
     private const string CdHashesPlistOid = "1.2.840.113635.100.9.1";
     private const string CdHashesOid = "1.2.840.113635.100.9.2";
-    private const uint RequirementsSlot = 2;
     private const uint EntitlementsSlot = 5;
     private const int CmsSizeEstimate = 18000;
 
@@ -243,7 +242,6 @@ internal static class MachComparer
             diffs.Add($"{name} blobs: codesign [{cSlots}], FastCodeSign [{oSlots}]");
 
         bool entitlementsFormat = false;
-        bool requirementsAnchor = false;
         foreach (MachLayout.Blob cb in cs.Blobs.Where(x => x.Magic != MachLayout.CodeDirectoryMagic && x.Slot != MachLayout.CmsSlot))
         {
             MachLayout.Blob? ob = os.Blobs.FirstOrDefault(x => x.Slot == cb.Slot);
@@ -252,13 +250,11 @@ internal static class MachComparer
 
             if (cb.Slot == EntitlementsSlot && IsSameEntitlements(tc, cb.Data, ob.Data) && Tolerate(MacKnownDifference.EntitlementsXmlFormat, ref observed))
                 entitlementsFormat = true;
-            else if (cb.Slot == RequirementsSlot && IsNonAppleAnchorDifference(tc, cb.Data, ob.Data) && Tolerate(MacKnownDifference.NonAppleRequirementAnchor, ref observed))
-                requirementsAnchor = true;
             else
                 CheckBytes(diffs, $"{name} {SlotName(cb.Slot)}", cb.Data, ob.Data);
         }
 
-        CodeDirectoryContext context = new CodeDirectoryContext(patchedOffsets, entitlementsFormat, requirementsAnchor);
+        CodeDirectoryContext context = new CodeDirectoryContext(patchedOffsets, entitlementsFormat);
         bool directoriesEqual = true;
 
         foreach (MachLayout.Blob cb in cs.Blobs.Where(x => x.Magic == MachLayout.CodeDirectoryMagic))
@@ -378,59 +374,6 @@ internal static class MachComparer
     /// The entitlements XML differs only in format when codesign's blob is the file the harness gave it, FastCodeSign's is a property list with the same keys,
     /// each set to true, and the DER entitlements are equal (checked as a blob of its own).
     /// </summary>
-    /// <summary>
-    /// True when the requirements differ only in the anchor of the designated requirement: FastCodeSign's "certificate leaf = H" against the certificate
-    /// that codesign's rule for non-Apple signers picks (DRMaker::nonAppleAnchor in Apple's Security framework). From the leaf, it climbs the chain while each CA has the
-    /// leaf's Organization, and names the anchor when it reaches it. A leaf without an Organization stays the leaf.
-    /// </summary>
-    private static bool IsNonAppleAnchorDifference(MachCase tc, byte[] codesign, byte[] ours)
-    {
-        X509Certificate2[] chain = [SigningKeys.Get(tc.Key), .. SigningKeys.GetIntermediates(tc.Key)];
-        X509Certificate2 root = SigningKeys.GetRoot(tc.Key);
-        if (root.Thumbprint != chain[^1].Thumbprint)
-            chain = [.. chain, root];
-
-        string? organization = Organization(chain[0]);
-        int slot = 0;
-
-        if (organization != null)
-        {
-            while (slot + 1 < chain.Length && Organization(chain[slot + 1]) == organization)
-                slot++;
-
-            if (slot == chain.Length - 1)
-                slot = -1;
-        }
-
-        if (slot == 0)
-            return false;
-
-        byte[] leaf = AnchorHash(0, chain[0]);
-        byte[] expected = AnchorHash(slot, chain[slot == -1 ? chain.Length - 1 : slot]);
-
-        int at = ours.AsSpan().IndexOf(leaf);
-        if (at < 0)
-            return false;
-
-        byte[] rewritten = [.. ours];
-        expected.CopyTo(rewritten, at);
-        return rewritten.AsSpan().SequenceEqual(codesign);
-
-        // opAnchorHash, the certificate slot, and the SHA-1 hash as a length-prefixed blob
-        static byte[] AnchorHash(int slot, X509Certificate2 certificate)
-        {
-            byte[] data = new byte[12 + 20];
-            WriteUInt32BigEndian(data, 4);
-            WriteInt32BigEndian(data.AsSpan(4), slot);
-            WriteUInt32BigEndian(data.AsSpan(8), 20);
-            CryptographicOperations.HashData(HashAlgorithmName.SHA1, certificate.RawData).CopyTo(data, 12);
-            return data;
-        }
-
-        static string? Organization(X509Certificate2 certificate)
-            => certificate.SubjectName.EnumerateRelativeDistinguishedNames().Where(x => x.GetSingleElementType().Value == "2.5.4.10").Select(x => x.GetSingleElementValue()).FirstOrDefault();
-    }
-
     private static bool IsSameEntitlements(MachCase tc, byte[] codesign, byte[] ours)
     {
         if (tc.Entitlements == null || !codesign.AsSpan(8).SequenceEqual(System.Text.Encoding.UTF8.GetBytes(MacSigners.EntitlementsPlist(tc.Entitlements))))
@@ -464,7 +407,7 @@ internal static class MachComparer
         };
     }
 
-    private sealed record CodeDirectoryContext(HashSet<int> PatchedOffsets, bool EntitlementsFormat, bool RequirementsAnchor);
+    private sealed record CodeDirectoryContext(HashSet<int> PatchedOffsets, bool EntitlementsFormat);
 
     private static void CompareCodeDirectory(List<string> diffs, string name, byte[] c, byte[] o, CodeDirectoryContext ctx)
     {
@@ -497,7 +440,6 @@ internal static class MachComparer
             bool known = slot switch
             {
                 (int)EntitlementsSlot => ctx.EntitlementsFormat && ch != null && oh != null,
-                (int)RequirementsSlot => ctx.RequirementsAnchor && ch != null && oh != null,
                 _ => false
             };
 

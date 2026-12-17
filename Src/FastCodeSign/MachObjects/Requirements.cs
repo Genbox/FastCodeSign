@@ -125,19 +125,54 @@ public class Requirements
         return req;
     }
 
-    public static Requirements CreateDefault(string identifier, X509Certificate2 cert)
+    /// <summary>Creates the designated requirement codesign makes for a certificate that is not Apple's, with the chain built from the certificate and the given CAs.</summary>
+    public static Requirements CreateDefault(string identifier, X509Certificate2 cert, IEnumerable<X509Certificate2>? additionalCertificates = null)
+    {
+        ArgumentNullException.ThrowIfNull(cert);
+        return CreateDefault(identifier, MachCmsSigner.BuildChain(cert, additionalCertificates));
+    }
+
+    /// <summary>
+    /// Creates the designated requirement codesign makes for a chain (leaf first) that is not Apple's, like DRMaker::nonAppleAnchor: identifier "&lt;ident&gt;" and
+    /// certificate &lt;slot&gt; = H"&lt;SHA-1 of the certificate&gt;". The slot climbs from the leaf while each CA has the leaf's Organization, so the requirement
+    /// names the highest CA of the same organization; when that is the top of the chain it is the anchor (root). A leaf without an Organization is named itself.
+    /// </summary>
+    public static Requirements CreateDefault(string identifier, IReadOnlyList<X509Certificate2> chain)
     {
         ArgumentException.ThrowIfNullOrEmpty(identifier);
-        ArgumentNullException.ThrowIfNull(cert);
+        ArgumentNullException.ThrowIfNull(chain);
+        if (chain.Count == 0)
+            throw new ArgumentException("The chain must hold at least the signing certificate.", nameof(chain));
 
-        // identifier "<ident>"
-        // and certificate leaf = H"<hash>"
+        string? organization = GetOrganization(chain[0]);
+        int slot = 0;
 
-        Expr expr = Expr.And(Expr.Ident(identifier),
-            Expr.AnchorHash(0, Convert.FromHexString(cert.Thumbprint)));
+        if (organization != null)
+        {
+            while (slot + 1 < chain.Count && string.Equals(GetOrganization(chain[slot + 1]), organization, StringComparison.Ordinal))
+                slot++;
+
+            if (slot == chain.Count - 1)
+                slot = -1;
+        }
+
+        X509Certificate2 authority = chain[slot == -1 ? chain.Count - 1 : slot];
+        Expr expr = Expr.And(Expr.Ident(identifier), Expr.AnchorHash(slot, Convert.FromHexString(authority.Thumbprint)));
 
         Requirements req = new Requirements();
         req.Add(RequirementType.Designated, expr);
         return req;
+    }
+
+    // The first Organization (O) of the subject, as Apple's certificateOrganization reads it
+    private static string? GetOrganization(X509Certificate2 certificate)
+    {
+        foreach (X500RelativeDistinguishedName name in certificate.SubjectName.EnumerateRelativeDistinguishedNames())
+        {
+            if (!name.HasMultipleElements && name.GetSingleElementType().Value == "2.5.4.10")
+                return name.GetSingleElementValue();
+        }
+
+        return null;
     }
 }

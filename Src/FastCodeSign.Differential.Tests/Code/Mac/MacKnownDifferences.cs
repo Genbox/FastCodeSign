@@ -5,7 +5,6 @@ internal static class MacKnownDifferences
     internal const MacKnownDifference Tolerated = MacKnownDifference.AbsentDigestParameters
                                                   | MacKnownDifference.EntitlementsXmlFormat
                                                   | MacKnownDifference.CertificateExpiry
-                                                  | MacKnownDifference.NonAppleRequirementAnchor
                                                   | MacKnownDifference.SignsWithNonCodeSigningCertificate
                                                   | MacKnownDifference.DualCodeDirectories
                                                   | MacKnownDifference.LegacyCodeDirectoryVersion

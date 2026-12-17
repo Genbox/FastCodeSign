@@ -29,13 +29,6 @@ internal enum MacKnownDifference
     CertificateExpiry = 128,
 
     /// <summary>
-    /// For a signer that is not Apple's, codesign anchors the designated requirement at the highest certificate in the chain that has the leaf's Organization, or at
-    /// the root when every certificate has it (DRMaker::nonAppleAnchor in Apple's Security framework). FastCodeSign always writes "certificate leaf = H". They differ when
-    /// the leaf has an Organization, so the requirements blob, its special slot hash and the signature differ.
-    /// </summary>
-    NonAppleRequirementAnchor = 256,
-
-    /// <summary>
     /// codesign finds no signing identity for a certificate without the code signing EKU, so it refuses to sign, and codesign --verify rejects such a signature
     /// ("Invalid Extended Key Usage for policy"), even when the certificate has no EKU extension at all. FastCodeSign signs with it, and trusts a certificate without
     /// an EKU extension, as Windows does.

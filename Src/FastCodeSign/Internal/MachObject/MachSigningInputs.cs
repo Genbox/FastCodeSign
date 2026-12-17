@@ -7,12 +7,13 @@ namespace Genbox.FastCodeSign.Internal.MachObject;
 
 internal sealed record MachSigningInputs
 {
-    internal MachSigningInputs(X509Certificate2 certificate, string identifier, string? teamId, MachObjectSigningFlags flags, Requirements? requirements = null, Entitlements? entitlements = null)
+    internal MachSigningInputs(SignOptions signOptions, string identifier, string? teamId, MachObjectSigningFlags flags, Requirements? requirements = null, Entitlements? entitlements = null)
     {
+        X509Certificate2 certificate = signOptions.Certificate;
         Identifier = identifier;
         TeamId = teamId ?? (certificate.IsAppleDeveloperCertificate() ? certificate.GetTeamId() : null);
         DirectoryFlags = GetCodeDirectoryFlags(flags);
-        RequirementBytes = (requirements ?? DefaultRequirements(identifier, certificate)).ToArray();
+        RequirementBytes = (requirements ?? DefaultRequirements(identifier, signOptions)).ToArray();
         SegmentFlags = entitlements == null ? ExecSegFlags.MainBinary : GetExecSegFlags(entitlements);
         EntitlementsXml = entitlements?.EncodeAsXml();
         EntitlementsDer = entitlements?.EncodeAsDer();
@@ -28,9 +29,9 @@ internal sealed record MachSigningInputs
     internal ReadOnlyMemory<byte> Resources { get; init; }
     internal ReadOnlyMemory<byte> Info { get; init; }
 
-    internal static Requirements DefaultRequirements(string identifier, X509Certificate2 certificate) => certificate.IsAppleDeveloperCertificate()
-        ? Requirements.CreateAppleDevDefault(identifier, certificate)
-        : Requirements.CreateDefault(identifier, certificate);
+    internal static Requirements DefaultRequirements(string identifier, SignOptions signOptions) => signOptions.Certificate.IsAppleDeveloperCertificate()
+        ? Requirements.CreateAppleDevDefault(identifier, signOptions.Certificate)
+        : Requirements.CreateDefault(identifier, signOptions.Certificate, signOptions.AdditionalCertificates);
 
     private static ExecSegFlags GetExecSegFlags(Entitlements entitlements)
     {

@@ -42,14 +42,14 @@ public sealed class AppBundleHandler : IBundleHandler
         if (!obj.HasValidRoot())
             throw new InvalidDataException($"Unsealed contents are present in the root directory of the bundle '{obj.BundlePath}'.");
 
-        MachSigningInputs inputs = new MachSigningInputs(signOptions.Certificate, obj.Identifier, opt.TeamId, opt.SigningFlags, opt.Requirements, opt.Entitlements);
+        MachSigningInputs inputs = new MachSigningInputs(signOptions, obj.Identifier, opt.TeamId, opt.SigningFlags, opt.Requirements, opt.Entitlements);
         Dictionary<string, object> signingRules2 = opt.ResourcesPropertyList?.TryGetValue("rules2", out object? customRules) == true && customRules is Dictionary<string, object> customRules2 ? customRules2 : ResourceRules.BuildRules2(obj.IsShallow);
         SealEntry[] entries = BundleContents.Scan(obj, new ResourceRules(signingRules2)).ToArray();
 
         // FCS-002: Nested code is signed before the parent envelope captures its CodeDirectory hash.
         Dictionary<string, SigningPlan> children = PrepareNestedCode(obj, signOptions, entries, inputs.TeamId, opt.SigningFlags);
 
-        Dictionary<string, object> pList = opt.ResourcesPropertyList ?? BuildPList(obj, signOptions.Certificate, children, entries, signingRules2);
+        Dictionary<string, object> pList = opt.ResourcesPropertyList ?? BuildPList(obj, signOptions, children, entries, signingRules2);
         byte[] resourcesBytes = PListSerializer.Serialize(pList);
 
         Dictionary<string, object>? propertyList = opt.InfoPropertyList;
@@ -217,7 +217,7 @@ public sealed class AppBundleHandler : IBundleHandler
 
     [SuppressMessage("Security", "CA5350:Do Not Use Weak Cryptographic Algorithms", Justification = "The legacy CodeResources 'files' seal is defined by Apple to use SHA-1.")]
     [SuppressMessage("Security", "S4790:Using weak hashing algorithms is security-sensitive", Justification = "The legacy CodeResources 'files' seal is defined by Apple to use SHA-1.")]
-    private static Dictionary<string, object> BuildPList(AppBundleContext obj, X509Certificate2 certificate, Dictionary<string, SigningPlan> children, SealEntry[] entries, Dictionary<string, object> rules2)
+    private static Dictionary<string, object> BuildPList(AppBundleContext obj, SignOptions signOptions, Dictionary<string, SigningPlan> children, SealEntry[] entries, Dictionary<string, object> rules2)
     {
         Dictionary<string, object> files = new Dictionary<string, object>(StringComparer.Ordinal);
         Dictionary<string, object> files2 = new Dictionary<string, object>(StringComparer.Ordinal);
@@ -235,7 +235,7 @@ public sealed class AppBundleHandler : IBundleHandler
             if (sealEntry.NestedCode != null)
             {
                 NestedCode nested = sealEntry.NestedCode;
-                Requirements nestedRequirement = MachSigningInputs.DefaultRequirements(nested.Identifier, certificate);
+                Requirements nestedRequirement = MachSigningInputs.DefaultRequirements(nested.Identifier, signOptions);
 
                 Dictionary<string, object> nestedValue = new Dictionary<string, object>(StringComparer.Ordinal) { { "cdhash", GetExecutableCdHash(children[relative].Slices[0].SignedCms) } };
 
@@ -311,7 +311,7 @@ public sealed class AppBundleHandler : IBundleHandler
             }
             else
             {
-                MachSigningInputs inputs = new MachSigningInputs(signOptions.Certificate, nested.Identifier, teamId, signingFlags);
+                MachSigningInputs inputs = new MachSigningInputs(signOptions, nested.Identifier, teamId, signingFlags);
                 children.Add(entry.RelativePath, new SigningPlan(PrepareSlices(nested.ExecutablePath, signOptions, inputs)));
             }
         }

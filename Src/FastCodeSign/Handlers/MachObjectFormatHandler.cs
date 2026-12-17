@@ -355,7 +355,7 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         if (identifier == null!)
             throw new InvalidOperationException($"Identifier cannot be null. Please supply a filename or set the identifier directly on {nameof(MachObjectFormatHandler)}");
 
-        MachSigningInputs inputs = new MachSigningInputs(signOptions.Certificate, identifier, opt.TeamId, opt.SigningFlags, opt.Requirements, opt.Entitlements)
+        MachSigningInputs inputs = new MachSigningInputs(signOptions, identifier, opt.TeamId, opt.SigningFlags, opt.Requirements, opt.Entitlements)
         {
             Resources = opt.ResourcesPropertyList == null ? default : PListSerializer.Serialize(opt.ResourcesPropertyList),
             Info = opt.InfoPropertyList == null ? GetEmbeddedInfoPlist(obj, data) : PListSerializer.Serialize(opt.InfoPropertyList)
