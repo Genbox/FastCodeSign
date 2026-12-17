@@ -11,6 +11,8 @@ namespace Genbox.FastCodeSign.Internal.MachObject;
 
 internal static class MachObjectSignatureHelper
 {
+    private const uint MinimumSliceAlign = 14;
+
     public static void WriteSignatures(IAllocation allocation, MachObjectModel[] machObjects, Signature[] signatures)
     {
         if (machObjects.Length != signatures.Length)
@@ -65,11 +67,13 @@ internal static class MachObjectSignatureHelper
         bool littleEndian = magic is MachMagic.FatMagicLE or MachMagic.FatMagic64LE;
         int archHeaderSize = is64Bit ? 32 : 20;
         int headerSize = checked(8 + (machObjects.Length * archHeaderSize));
+        // codesign_allocate aligns every slice to at least 2^14, the 16 KB page size of Apple silicon, whatever the input's alignment was (2^12 for x86_64 from lipo)
+        uint[] aligns = machObjects.Select(static slice => Math.Max(slice.Align, MinimumSliceAlign)).ToArray();
         ulong offset = (ulong)headerSize;
 
         for (int i = 0; i < slices.Length; i++)
         {
-            offset = Align(offset, 1UL << checked((int)machObjects[i].Align));
+            offset = Align(offset, 1UL << checked((int)aligns[i]));
             offset += (uint)slices[i].GetSpan().Length;
         }
 
@@ -80,7 +84,7 @@ internal static class MachObjectSignatureHelper
 
         for (int i = 0; i < slices.Length; i++)
         {
-            offset = Align(offset, 1UL << checked((int)machObjects[i].Align));
+            offset = Align(offset, 1UL << checked((int)aligns[i]));
             Span<byte> slice = slices[i].GetSpan();
             slice.CopyTo(rebuilt.AsSpan(checked((int)offset)));
             int archOffset = 8 + (i * archHeaderSize);
@@ -91,13 +95,13 @@ internal static class MachObjectSignatureHelper
             {
                 WriteU64(rebuilt.AsSpan(archOffset + 8), offset, littleEndian);
                 WriteU64(rebuilt.AsSpan(archOffset + 16), (ulong)slice.Length, littleEndian);
-                WriteU32(rebuilt.AsSpan(archOffset + 24), machObjects[i].Align, littleEndian);
+                WriteU32(rebuilt.AsSpan(archOffset + 24), aligns[i], littleEndian);
             }
             else
             {
                 WriteU32(rebuilt.AsSpan(archOffset + 8), checked((uint)offset), littleEndian);
                 WriteU32(rebuilt.AsSpan(archOffset + 12), (uint)slice.Length, littleEndian);
-                WriteU32(rebuilt.AsSpan(archOffset + 16), machObjects[i].Align, littleEndian);
+                WriteU32(rebuilt.AsSpan(archOffset + 16), aligns[i], littleEndian);
             }
 
             offset += (uint)slice.Length;

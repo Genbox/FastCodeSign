@@ -287,6 +287,32 @@ public class MachObjectSecurityTests
         Assert.False(provider.HasValidSignature(provider.GetSignature()!));
     }
 
+    [Fact]
+    public void SigningAlignsFatSlicesTo16K()
+    {
+        // lipo aligns x86_64 slices to 2^12; codesign_allocate realigns every slice to 2^14 when it signs
+        byte[] slice = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"));
+        byte[] fat = new byte[4096 + slice.Length];
+        BinaryPrimitives.WriteUInt32BigEndian(fat, 0xcafebabe);
+        BinaryPrimitives.WriteUInt32BigEndian(fat.AsSpan(4), 1);
+        BinaryPrimitives.WriteUInt32BigEndian(fat.AsSpan(8), (uint)CpuType.X86_64);
+        BinaryPrimitives.WriteUInt32BigEndian(fat.AsSpan(12), 3);
+        BinaryPrimitives.WriteUInt32BigEndian(fat.AsSpan(16), 4096);
+        BinaryPrimitives.WriteUInt32BigEndian(fat.AsSpan(20), (uint)slice.Length);
+        BinaryPrimitives.WriteUInt32BigEndian(fat.AsSpan(24), 12);
+        slice.CopyTo(fat, 4096);
+
+        MemoryAllocation allocation = new MemoryAllocation(fat);
+        CodeSignProvider provider = CodeSignProvider.FromAllocation(allocation, new FatMachObjectFormatHandler());
+        using X509Certificate2 certificate = Constants.GetCert();
+        provider.WriteSignature(provider.CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho_unsigned" }));
+
+        MachObject signed = Assert.Single(MachObjectHelper.GetMachObjects(allocation.GetSpan()));
+        Assert.Equal(14U, signed.Align);
+        Assert.Equal(16384UL, signed.Offset);
+        Assert.Equal(SignatureIntegrityStatus.Valid, provider.VerifySignature().IntegrityStatus);
+    }
+
     [Theory]
     [InlineData(2U, 0x11UL)] // MH_EXECUTE: CS_EXECSEG_MAIN_BINARY | CS_EXECSEG_ALLOW_UNSIGNED
     [InlineData(6U, 0UL)] // MH_DYLIB

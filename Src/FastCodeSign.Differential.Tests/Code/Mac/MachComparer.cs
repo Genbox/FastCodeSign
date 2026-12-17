@@ -24,7 +24,7 @@ internal static class MachComparer
 
     private static readonly byte[] DerNull = [0x05, 0x00];
 
-    internal static List<string> Compare(byte[] input, byte[] codesign, byte[] ours, MachCase tc, ref MacKnownDifference observed)
+    internal static List<string> Compare(byte[] codesign, byte[] ours, MachCase tc, ref MacKnownDifference observed)
     {
         List<string> diffs = [];
         MachLayout.Slice[] c;
@@ -54,7 +54,7 @@ internal static class MachComparer
         }
 
         if (MachLayout.IsFat(codesign))
-            CompareFat(diffs, input, codesign, ours, c, o, ref observed);
+            CompareFat(diffs, codesign, ours, c, o);
         else if (codesign.Length - c[0].Signature?.DataSize != ours.Length - o[0].Signature?.DataSize)
             diffs.Add($"file size: codesign {codesign.Length}, FastCodeSign {ours.Length}, which the signature space does not explain");
 
@@ -64,11 +64,10 @@ internal static class MachComparer
         return diffs;
     }
 
-    private static void CompareFat(List<string> diffs, byte[] input, byte[] codesign, byte[] ours, MachLayout.Slice[] c, MachLayout.Slice[] o, ref MacKnownDifference observed)
+    private static void CompareFat(List<string> diffs, byte[] codesign, byte[] ours, MachLayout.Slice[] c, MachLayout.Slice[] o)
     {
         MachLayout.FatEntry[] ce = MachLayout.ReadFat(codesign);
         MachLayout.FatEntry[] oe = MachLayout.ReadFat(ours);
-        MachLayout.FatEntry[]? ie = MachLayout.IsFat(input) ? MachLayout.ReadFat(input) : null;
 
         if (MachLayout.FatHeaderSize(codesign) != MachLayout.FatHeaderSize(ours) || ReadUInt32BigEndian(codesign) != ReadUInt32BigEndian(ours))
             diffs.Add("the fat headers have different formats");
@@ -88,36 +87,11 @@ internal static class MachComparer
         }
 
         if (layoutDiffers)
-        {
-            // codesign_allocate aligns every slice to 2^14; FastCodeSign keeps the alignment the input had
-            bool known = ie != null && ie.Length == oe.Length
-                         && ce.All(x => x.Align == 14) && oe.Select(x => x.Align).SequenceEqual(ie.Select(x => x.Align))
-                         && IsPacked(ce) && IsPacked(oe)
-                         && Tolerate(MacKnownDifference.FatSliceAlignment, ref observed);
-
-            if (!known)
-                diffs.Add($"fat layout: codesign [{string.Join(", ", ce.Select(x => $"{x.Offset} align 2^{x.Align}"))}], FastCodeSign [{string.Join(", ", oe.Select(x => $"{x.Offset} align 2^{x.Align}"))}]");
-        }
+            diffs.Add($"fat layout: codesign [{string.Join(", ", ce.Select(x => $"{x.Offset} align 2^{x.Align}"))}], FastCodeSign [{string.Join(", ", oe.Select(x => $"{x.Offset} align 2^{x.Align}"))}]");
 
         // Between the header and the first slice, and between slices, there is only padding
         CheckZeroGaps(diffs, "codesign", codesign, ce);
         CheckZeroGaps(diffs, "FastCodeSign", ours, oe);
-
-        // Each slice starts at the first offset its alignment allows after the one before it
-        static bool IsPacked(MachLayout.FatEntry[] entries)
-        {
-            long end = 1; // The fat header is at offset 0, so the first slice starts at its alignment
-            foreach (MachLayout.FatEntry e in entries.OrderBy(x => x.Offset))
-            {
-                long alignment = 1L << (int)e.Align;
-                if (e.Offset != (end + alignment - 1) / alignment * alignment)
-                    return false;
-
-                end = e.Offset + e.Size;
-            }
-
-            return true;
-        }
     }
 
     private static void CheckZeroGaps(List<string> diffs, string side, byte[] data, MachLayout.FatEntry[] entries)

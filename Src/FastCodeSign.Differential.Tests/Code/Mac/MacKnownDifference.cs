@@ -19,10 +19,5 @@ internal enum MacKnownDifference
     /// codesign embeds the entitlements file as given. FastCodeSign serializes the entitlements itself, with other whitespace and an encoding name in lower case,
     /// so the XML entitlements blob and its special slot hash differ although the plist is the same. The DER entitlements are equal.
     /// </summary>
-    EntitlementsXmlFormat = 16,
-
-    /// <summary>
-    /// In a universal file, codesign (codesign_allocate) aligns every slice to 2^14, FastCodeSign keeps the input's alignment. Both are valid layouts.
-    /// </summary>
-    FatSliceAlignment = 64
+    EntitlementsXmlFormat = 16
 }
