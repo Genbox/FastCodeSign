@@ -58,6 +58,13 @@ internal static class PeCases
                 yield return new SigningCase($"{prefix}/timestamp/{key}-{hash.Name}-ts-{timestampHash.Name}", ext, () => Fixture(kind), key, hash, TimestampHash: timestampHash);
 
             yield return new SigningCase($"{prefix}/timestamp/resign-over-timestamped-windows-signature", ext, () => Signers.SignWithWindows(Fixture(kind), ext, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384, HashAlgorithmName.SHA384), KeyKind.Rsa2048, HashAlgorithmName.SHA256, TimestampHash: HashAlgorithmName.SHA256);
+
+            // Certificates issued by an intermediate CA, or with an unusual serial number, subject or EKU, or expired
+            foreach (KeyKind key in SigningKeys.UnusualCertificates)
+                yield return new SigningCase($"{prefix}/certificates/{key}", ext, () => Fixture(kind), key, HashAlgorithmName.SHA256);
+
+            // An expired certificate with a timestamp from after it expired is still expired
+            yield return new SigningCase($"{prefix}/certificates/RsaExpired-ts", ext, () => Fixture(kind), KeyKind.RsaExpired, HashAlgorithmName.SHA256, TimestampHash: HashAlgorithmName.SHA256);
         }
 
         // 3) Real-world files. Most already carry a Microsoft signature, which both signers replace.

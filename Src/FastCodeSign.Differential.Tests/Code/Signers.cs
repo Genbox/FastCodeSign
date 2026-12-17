@@ -1,6 +1,7 @@
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using Genbox.FastCodeSign.Allocations;
 using Genbox.FastCodeSign.Enums;
 using Genbox.FastCodeSign.Misc;
 using Genbox.FastCodeSign.Models;
@@ -14,7 +15,7 @@ namespace Genbox.FastCodeSign.Differential.Tests.Code;
 internal static class Signers
 {
     /// <summary>Signs with SignerSignEx3. With <paramref name="timestampHash" />, it also requests an RFC 3161 timestamp from <see cref="TimestampAuthority" />.</summary>
-    internal static byte[] SignWithWindows(byte[] input, string extension, X509Certificate2 certificate, HashAlgorithmName hash, HashAlgorithmName? timestampHash = null)
+    internal static byte[] SignWithWindows(byte[] input, string extension, X509Certificate2 certificate, HashAlgorithmName hash, HashAlgorithmName? timestampHash = null, IReadOnlyCollection<X509Certificate2>? intermediates = null, bool append = false)
     {
         // The SIP is picked by extension, so the file needs its real one
         string path = Workspace.NewFile(extension);
@@ -24,7 +25,7 @@ internal static class Signers
         try
         {
             TimeStampConfiguration? timestamp = timestampHash is HashAlgorithmName th ? new TimeStampConfiguration(TimestampAuthority.Instance.Url, th, TimeStampType.Rfc3161) : null;
-            AuthenticodeSigner.SignFile(path, certificate, key, hash, timestamp);
+            AuthenticodeSigner.SignFile(path, certificate, key, hash, timestamp, intermediates is { Count: > 0 } ? intermediates : null, append);
             return File.ReadAllBytes(path);
         }
         finally
@@ -33,7 +34,8 @@ internal static class Signers
         }
     }
 
-    internal static byte[] SignWithFastCodeSign(byte[] input, string extension, X509Certificate2 certificate, HashAlgorithmName hash, HashAlgorithmName? timestampHash = null)
+    /// <summary>Signs with FastCodeSign. The intermediates go in through the CmsSigner callback of <see cref="CodeSignProvider.CreateSignature" />, the only way the API takes them.</summary>
+    internal static byte[] SignWithFastCodeSign(byte[] input, string extension, X509Certificate2 certificate, HashAlgorithmName hash, HashAlgorithmName? timestampHash = null, IReadOnlyCollection<X509Certificate2>? intermediates = null)
     {
         SignOptions options = new SignOptions
         {
@@ -42,6 +44,17 @@ internal static class Signers
             ExistingSignatureBehavior = ExistingSignatureBehavior.Replace,
             Timestamp = timestampHash is HashAlgorithmName th ? new TimestampOptions { TimestampAuthorityUri = TimestampAuthority.Instance.Url, HashAlgorithm = th } : null
         };
+
+        if (intermediates is { Count: > 0 })
+        {
+            if (timestampHash != null)
+                throw new NotSupportedException("The harness cannot timestamp a signature with intermediates: SignAsync takes no CmsSigner callback.");
+
+            MemoryAllocation allocation = new MemoryAllocation(input.ToArray());
+            CodeSignProvider provider = CodeSignProvider.FromAllocation(allocation, null, "file" + extension);
+            provider.WriteSignature(provider.CreateSignature(options, null, s => s.Certificates.AddRange(intermediates.ToArray())));
+            return allocation.GetSpan().ToArray();
+        }
 
         return CodeSign.SignData(input.ToArray(), options, "file" + extension).ToArray();
     }
@@ -69,7 +82,7 @@ internal static class Signers
         CodeSignVerificationOptions options = new CodeSignVerificationOptions
         {
             TrustMode = X509ChainTrustMode.CustomRootTrust,
-            CustomTrustRoots = [certificate, TimestampAuthority.Instance.Certificate],
+            CustomTrustRoots = [SigningKeys.GetRoot(certificate), TimestampAuthority.Instance.Certificate],
             RevocationMode = X509RevocationMode.NoCheck
         };
 

@@ -28,7 +28,7 @@ internal static class DifferentialRunner
 
         try
         {
-            windows = Signers.SignWithWindows(input, tc.Extension, certificate, tc.Hash, tc.TimestampHash);
+            windows = Signers.SignWithWindows(input, tc.Extension, certificate, tc.Hash, tc.TimestampHash, SigningKeys.GetAdditionalCertificates(tc.Key));
         }
         catch (InvalidOperationException ex)
         {
@@ -37,7 +37,7 @@ internal static class DifferentialRunner
 
         try
         {
-            ours = Signers.SignWithFastCodeSign(input, tc.Extension, certificate, tc.Hash, tc.TimestampHash);
+            ours = Signers.SignWithFastCodeSign(input, tc.Extension, certificate, tc.Hash, tc.TimestampHash, SigningKeys.GetAdditionalCertificates(tc.Key));
         }
         catch (Exception ex) when (ex is InvalidDataException or InvalidFileException or CryptographicException or ArgumentException or NotSupportedException or InvalidOperationException)
         {
@@ -65,6 +65,21 @@ internal static class DifferentialRunner
         }
         else if (windowsError != null && oursError != null)
             failures.Add($"Both signers refused the input, so nothing was compared. Windows: {windowsError.Message} FastCodeSign threw {oursError.GetType().Name}: {oursError.Message}");
+        else if (windowsError != null && SigningKeys.IsExpired(tc.Key))
+        {
+            observed |= KnownDifference.SignsWithExpiredCertificate;
+
+            if (!KnownDifferences.IsTolerated(KnownDifference.SignsWithExpiredCertificate))
+                failures.Add($"Windows refused to sign with the expired certificate, but FastCodeSign signed it. Windows: {windowsError.Message}");
+
+            // With nothing to compare, FastCodeSign's signature must still be intact and its certificate expired to both verifiers
+            if (!Signers.WindowsAcceptsIntegrity(ours!, tc.Extension, out WinVerifyTrustResult result) && result != WinVerifyTrustResult.CERT_E_EXPIRED)
+                failures.Add($"WinVerifyTrust returns {result} for the FastCodeSign signature with the expired certificate; expected CERT_E_EXPIRED.");
+
+            CodeSignVerificationResult own = Signers.VerifyWithFastCodeSign(ours!, tc.Extension, certificate);
+            if (own.IntegrityStatus != SignatureIntegrityStatus.Valid || own.TrustStatus != CertificateTrustStatus.Untrusted)
+                failures.Add($"FastCodeSign verifies its signature with the expired certificate as integrity {own.IntegrityStatus}, trust {own.TrustStatus}; expected Valid and Untrusted.");
+        }
         else if (windowsError != null)
             failures.Add($"Windows refused to sign, but FastCodeSign signed it. Windows: {windowsError.Message}");
         else if (oursError != null)
@@ -220,31 +235,49 @@ internal static class DifferentialRunner
 
     private static void CrossVerify(byte[] windows, byte[] ours, SigningCase tc, X509Certificate2 certificate, List<string> failures)
     {
-        if (!Signers.WindowsAcceptsIntegrity(ours, tc.Extension, out WinVerifyTrustResult result))
-            failures.Add($"WinVerifyTrust rejects the FastCodeSign signature: {result}.");
+        // A certificate that is not valid for code signing, or has expired, leaves the signature intact but untrusted
+        // (WinVerifyTrust reports the untrusted test root before a wrong EKU, so only FastCodeSign shows the wrong usage)
+        WinVerifyTrustResult? expectedWindows = null;
+        if (SigningKeys.IsExpired(tc.Key))
+            expectedWindows = WinVerifyTrustResult.CERT_E_EXPIRED;
 
-        if (!Signers.WindowsAcceptsIntegrity(windows, tc.Extension, out result))
-            failures.Add($"WinVerifyTrust rejects its own signature ({result}); the harness or the input is broken.");
+        CertificateTrustStatus expectedTrust = expectedWindows == null && !SigningKeys.IsWrongUsage(tc.Key) ? CertificateTrustStatus.Trusted : CertificateTrustStatus.Untrusted;
+
+        CheckWindows(ours, "the FastCodeSign signature");
+        CheckWindows(windows, "its own signature");
 
         try
         {
             CodeSignVerificationResult verification = Signers.VerifyWithFastCodeSign(windows, tc.Extension, certificate);
 
-            if (verification.IntegrityStatus != SignatureIntegrityStatus.Valid || verification.TrustStatus != CertificateTrustStatus.Trusted)
-                failures.Add($"FastCodeSign does not verify the Windows signature: integrity {verification.IntegrityStatus}, trust {verification.TrustStatus}. {verification.Diagnostic}");
+            if (verification.IntegrityStatus != SignatureIntegrityStatus.Valid || verification.TrustStatus != expectedTrust)
+                failures.Add($"FastCodeSign does not verify the Windows signature as expected (integrity Valid, trust {expectedTrust}): integrity {verification.IntegrityStatus}, trust {verification.TrustStatus}. {verification.Diagnostic} {Chains(verification)}");
 
             if (tc.TimestampHash != null && verification.Signers is not [{ TimestampStatus: TimestampVerificationStatus.Trusted }])
                 failures.Add($"FastCodeSign does not verify the Windows timestamp: {string.Join(", ", verification.Signers.Select(x => x.TimestampStatus))}.");
 
             CodeSignVerificationResult own = Signers.VerifyWithFastCodeSign(ours, tc.Extension, certificate);
 
+            if (own.IntegrityStatus != SignatureIntegrityStatus.Valid || own.TrustStatus != expectedTrust)
+                failures.Add($"FastCodeSign does not verify its own signature as expected (integrity Valid, trust {expectedTrust}): integrity {own.IntegrityStatus}, trust {own.TrustStatus}. {own.Diagnostic} {Chains(own)}");
+
             if (tc.TimestampHash != null && own.Signers is not [{ TimestampStatus: TimestampVerificationStatus.Trusted }])
                 failures.Add($"FastCodeSign does not verify its own timestamp: {string.Join(", ", own.Signers.Select(x => x.TimestampStatus))}.");
         }
         catch (Exception ex) when (ex is InvalidDataException or InvalidFileException or CryptographicException or ArgumentException or NotSupportedException or InvalidOperationException)
         {
-            failures.Add($"FastCodeSign throws when verifying the Windows signature: {ex.GetType().Name}: {ex.Message}");
+            failures.Add($"FastCodeSign throws when verifying: {ex.GetType().Name}: {ex.Message}");
         }
+
+        void CheckWindows(byte[] data, string what)
+        {
+            bool accepted = Signers.WindowsAcceptsIntegrity(data, tc.Extension, out WinVerifyTrustResult result);
+
+            if (expectedWindows is WinVerifyTrustResult expected ? result != expected : !accepted)
+                failures.Add($"WinVerifyTrust returns {result} for {what}; expected {(expectedWindows?.ToString() ?? "SUCCESS or CERT_E_UNTRUSTEDROOT")}.");
+        }
+
+        static string Chains(CodeSignVerificationResult result) => string.Join("; ", result.Signers.Select(x => $"[{string.Join(", ", x.ChainStatuses.Select(s => s.Status))}]"));
     }
 
     /// <summary>Finds the start of the line holding the "SIG # Begin signature block" marker, in the script's own encoding.</summary>

@@ -19,7 +19,14 @@ public static class AuthenticodeSigner
     private static readonly SignCallback _signCallback = SignCallback; //Need this rooted so the GC does not collect it
 
     [SupportedOSPlatform("windows")]
-    public static unsafe void SignFile(string path, X509Certificate2 signingCertificate, AsymmetricAlgorithm signingAlgorithm, HashAlgorithmName fileDigestAlgorithm, TimeStampConfiguration? timeStampConfig)
+    public static void SignFile(string path, X509Certificate2 signingCertificate, AsymmetricAlgorithm signingAlgorithm, HashAlgorithmName fileDigestAlgorithm, TimeStampConfiguration? timeStampConfig)
+        => SignFile(path, signingCertificate, signingAlgorithm, fileDigestAlgorithm, timeStampConfig, null, false);
+
+    /// <summary>Signs a file with SignerSignEx3.</summary>
+    /// <param name="additionalCertificates">Certificates to add to the signature, such as intermediate CAs, as signtool /ac adds them.</param>
+    /// <param name="appendSignature">Adds the signature as a nested signature of the existing one, as signtool /as does, instead of replacing it.</param>
+    [SupportedOSPlatform("windows")]
+    public static unsafe void SignFile(string path, X509Certificate2 signingCertificate, AsymmetricAlgorithm signingAlgorithm, HashAlgorithmName fileDigestAlgorithm, TimeStampConfiguration? timeStampConfig, IEnumerable<X509Certificate2>? additionalCertificates, bool appendSignature)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(signingCertificate);
@@ -32,6 +39,9 @@ public static class AuthenticodeSigner
             throw new FileNotFoundException(path);
 
         SPCEx3 flags = SPCEx3.SIGN_CALLBACK_UNDOCUMENTED;
+
+        if (appendSignature)
+            flags |= SPCEx3.SIG_APPEND;
 
         SIGNER_TIMESTAMP timeStampFlags = default;
         ReadOnlySpan<byte> timestampAlgorithmOid = null;
@@ -61,71 +71,93 @@ public static class AuthenticodeSigner
         path.AsSpan().CopyTo(pathBuf);
         pathBuf[^1] = '\0';
 
-        fixed (char* pTimestampUrl = timestampUrl)
-        fixed (char* pPath = pathBuf)
-        fixed (byte* pTimestampAlgorithmOid = timestampAlgorithmOid)
+        IntPtr store = IntPtr.Zero;
+        if (additionalCertificates != null)
         {
-            SIGNER_FILE_INFO fileInfo = new SIGNER_FILE_INFO(pPath, 0);
-            uint subjectIndex = 0u;
-            SIGNER_SUBJECT_INFO_UNION signerSubjectInfoUnion = new SIGNER_SUBJECT_INFO_UNION(&fileInfo);
-            SIGNER_SUBJECT_INFO subjectInfo = new SIGNER_SUBJECT_INFO(&subjectIndex, SIGNER_SUBJECT.SIGNER_SUBJECT_FILE, signerSubjectInfoUnion);
+            store = Win32Native.CertOpenStore(Win32Native.CERT_STORE_PROV_MEMORY, 0, IntPtr.Zero, 0, IntPtr.Zero);
+            if (store == IntPtr.Zero)
+                throw new InvalidOperationException($"CertOpenStore failed: {Marshal.GetLastPInvokeErrorMessage()}");
 
-            SIGNER_CERT_STORE_INFO storeInfo = new SIGNER_CERT_STORE_INFO(signingCertificate.Handle, SIGNER_CERT_POLICY.SIGNER_CERT_POLICY_CHAIN, IntPtr.Zero);
-            SIGNER_CERT signerCert = new SIGNER_CERT(SIGNER_CERT_CHOICE.SIGNER_CERT_STORE, new SIGNER_CERT_UNION(&storeInfo));
-
-            SIGNER_ATTR_AUTHCODE authCodeStructure = new SIGNER_ATTR_AUTHCODE();
-            SIGNER_SIGNATURE_INFO signatureInfo = new SIGNER_SIGNATURE_INFO(OidHelper.HashAlgorithmToAlgId(fileDigestAlgorithm), SIGNER.SIGNER_AUTHCODE_ATTR, new SIGNER_SIGNATURE_INFO_UNION(&authCodeStructure));
-
-            IntPtr context = IntPtr.Zero;
-
-            IntPtr callbackPtr = Marshal.GetFunctionPointerForDelegate(_signCallback);
-            SignContext ctx = new SignContext(signingAlgorithm, fileDigestAlgorithm);
-            GCHandle gch = GCHandle.Alloc(ctx, GCHandleType.Normal);
-            SIGNER_DIGEST_SIGN_INFO signCallbackInfo = new SIGNER_DIGEST_SIGN_INFO(callbackPtr, (IntPtr)gch);
-
-            SipKind sipKind = GetSipKind(path);
-            APPX_SIP_CLIENT_DATA appxClientData = default;
-            void* sipData = null;
-            Exception? cleanupException = null;
-
-            try
+            foreach (X509Certificate2 certificate in additionalCertificates)
             {
-                if (sipKind == SipKind.Appx)
-                {
-                    flags &= ~SPCEx3.SPC_INC_PE_PAGE_HASHES_FLAG;
-                    flags |= SPCEx3.SPC_EXC_PE_PAGE_HASHES_FLAG;
+                if (!Win32Native.CertAddCertificateContextToStore(store, certificate.Handle, Win32Native.CERT_STORE_ADD_ALWAYS, IntPtr.Zero))
+                    throw new InvalidOperationException($"CertAddCertificateContextToStore failed: {Marshal.GetLastPInvokeErrorMessage()}");
+            }
+        }
 
-                    SIGNER_SIGN_EX3_PARAMS parameters = new SIGNER_SIGN_EX3_PARAMS(flags, timeStampFlags, &subjectInfo, &signerCert, &signatureInfo, &context, pTimestampUrl, pTimestampAlgorithmOid, &signCallbackInfo);
-                    appxClientData = new APPX_SIP_CLIENT_DATA(&parameters);
-                    sipData = &appxClientData;
+        try
+        {
+            fixed (char* pTimestampUrl = timestampUrl)
+            fixed (char* pPath = pathBuf)
+            fixed (byte* pTimestampAlgorithmOid = timestampAlgorithmOid)
+            {
+                SIGNER_FILE_INFO fileInfo = new SIGNER_FILE_INFO(pPath, 0);
+                uint subjectIndex = 0u;
+                SIGNER_SUBJECT_INFO_UNION signerSubjectInfoUnion = new SIGNER_SUBJECT_INFO_UNION(&fileInfo);
+                SIGNER_SUBJECT_INFO subjectInfo = new SIGNER_SUBJECT_INFO(&subjectIndex, SIGNER_SUBJECT.SIGNER_SUBJECT_FILE, signerSubjectInfoUnion);
+
+                SIGNER_CERT_STORE_INFO storeInfo = new SIGNER_CERT_STORE_INFO(signingCertificate.Handle, store == IntPtr.Zero ? SIGNER_CERT_POLICY.SIGNER_CERT_POLICY_CHAIN : SIGNER_CERT_POLICY.SIGNER_CERT_POLICY_CHAIN | SIGNER_CERT_POLICY.SIGNER_CERT_POLICY_STORE, store);
+                SIGNER_CERT signerCert = new SIGNER_CERT(SIGNER_CERT_CHOICE.SIGNER_CERT_STORE, new SIGNER_CERT_UNION(&storeInfo));
+
+                SIGNER_ATTR_AUTHCODE authCodeStructure = new SIGNER_ATTR_AUTHCODE();
+                SIGNER_SIGNATURE_INFO signatureInfo = new SIGNER_SIGNATURE_INFO(OidHelper.HashAlgorithmToAlgId(fileDigestAlgorithm), SIGNER.SIGNER_AUTHCODE_ATTR, new SIGNER_SIGNATURE_INFO_UNION(&authCodeStructure));
+
+                IntPtr context = IntPtr.Zero;
+
+                IntPtr callbackPtr = Marshal.GetFunctionPointerForDelegate(_signCallback);
+                SignContext ctx = new SignContext(signingAlgorithm, fileDigestAlgorithm);
+                GCHandle gch = GCHandle.Alloc(ctx, GCHandleType.Normal);
+                SIGNER_DIGEST_SIGN_INFO signCallbackInfo = new SIGNER_DIGEST_SIGN_INFO(callbackPtr, (IntPtr)gch);
+
+                SipKind sipKind = GetSipKind(path);
+                APPX_SIP_CLIENT_DATA appxClientData = default;
+                void* sipData = null;
+                Exception? cleanupException = null;
+
+                try
+                {
+                    if (sipKind == SipKind.Appx)
+                    {
+                        flags &= ~SPCEx3.SPC_INC_PE_PAGE_HASHES_FLAG;
+                        flags |= SPCEx3.SPC_EXC_PE_PAGE_HASHES_FLAG;
+
+                        SIGNER_SIGN_EX3_PARAMS parameters = new SIGNER_SIGN_EX3_PARAMS(flags, timeStampFlags, &subjectInfo, &signerCert, &signatureInfo, &context, pTimestampUrl, pTimestampAlgorithmOid, &signCallbackInfo);
+                        appxClientData = new APPX_SIP_CLIENT_DATA(&parameters);
+                        sipData = &appxClientData;
+                    }
+
+                    int result = Win32Native.SignerSignEx3(flags, &subjectInfo, &signerCert, &signatureInfo, IntPtr.Zero, timeStampFlags, pTimestampAlgorithmOid, pTimestampUrl, IntPtr.Zero, sipData, &context, IntPtr.Zero, ref signCallbackInfo, IntPtr.Zero);
+
+                    if (ctx.SignException != null)
+                        throw new InvalidOperationException("Signing callback failed.", ctx.SignException);
+
+                    if (result != 0)
+                        throw new InvalidOperationException($"Signing failed with code {Marshal.GetPInvokeErrorMessage(result)}");
+                }
+                finally
+                {
+                    if (context != IntPtr.Zero && Win32Native.SignerFreeSignerContext(context) != 0)
+                        cleanupException = new InvalidOperationException("Error happened while freeing signer context");
+
+                    if (sipKind == SipKind.Appx && sipData != null)
+                    {
+                        IntPtr state = ((APPX_SIP_CLIENT_DATA*)sipData)->pAppxSipState;
+                        if (state != IntPtr.Zero)
+                            Marshal.Release(state); //State is an IUnknown COM interface pointer
+                    }
+
+                    if (gch.IsAllocated)
+                        gch.Free();
                 }
 
-                int result = Win32Native.SignerSignEx3(flags, &subjectInfo, &signerCert, &signatureInfo, IntPtr.Zero, timeStampFlags, pTimestampAlgorithmOid, pTimestampUrl, IntPtr.Zero, sipData, &context, IntPtr.Zero, ref signCallbackInfo, IntPtr.Zero);
-
-                if (ctx.SignException != null)
-                    throw new InvalidOperationException("Signing callback failed.", ctx.SignException);
-
-                if (result != 0)
-                    throw new InvalidOperationException($"Signing failed with code {Marshal.GetPInvokeErrorMessage(result)}");
+                if (cleanupException != null)
+                    throw cleanupException;
             }
-            finally
-            {
-                if (context != IntPtr.Zero && Win32Native.SignerFreeSignerContext(context) != 0)
-                    cleanupException = new InvalidOperationException("Error happened while freeing signer context");
-
-                if (sipKind == SipKind.Appx && sipData != null)
-                {
-                    IntPtr state = ((APPX_SIP_CLIENT_DATA*)sipData)->pAppxSipState;
-                    if (state != IntPtr.Zero)
-                        Marshal.Release(state); //State is an IUnknown COM interface pointer
-                }
-
-                if (gch.IsAllocated)
-                    gch.Free();
-            }
-
-            if (cleanupException != null)
-                throw cleanupException;
+        }
+        finally
+        {
+            if (store != IntPtr.Zero)
+                Win32Native.CertCloseStore(store, 0);
         }
     }
 

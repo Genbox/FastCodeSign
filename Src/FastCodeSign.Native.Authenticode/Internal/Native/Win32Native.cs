@@ -114,6 +114,20 @@ internal static partial class Win32Native
         IntPtr pReserved            // PVOID
     );
 
+    internal static readonly IntPtr CERT_STORE_PROV_MEMORY = 2;
+    internal const uint CERT_STORE_ADD_ALWAYS = 4;
+
+    [LibraryImport(Crypt32, SetLastError = true)]
+    internal static partial IntPtr CertOpenStore(IntPtr lpszStoreProvider, uint dwEncodingType, IntPtr hCryptProv, uint dwFlags, IntPtr pvPara);
+
+    [LibraryImport(Crypt32, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool CertAddCertificateContextToStore(IntPtr hCertStore, IntPtr pCertContext, uint dwAddDisposition, IntPtr ppStoreContext);
+
+    [LibraryImport(Crypt32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool CertCloseStore(IntPtr hCertStore, uint dwFlags);
+
     [LibraryImport(Mssign32)]
     internal static partial int SignerFreeSignerContext(IntPtr pSignerContext);
 

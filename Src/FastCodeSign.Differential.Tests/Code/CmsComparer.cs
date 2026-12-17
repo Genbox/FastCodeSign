@@ -16,6 +16,8 @@ internal static class CmsComparer
     private const string MessageDigestOid = "1.2.840.113549.1.9.4";
     private const string SpcPeImageDataOid = "1.3.6.1.4.1.311.2.1.15";
     private const string EcPublicKeyOid = "1.2.840.10045.2.1";
+    private const string SpcStatementTypeOid = "1.3.6.1.4.1.311.2.1.11";
+    private const string CodeSigningEkuOid = "1.3.6.1.5.5.7.3.3";
     private static readonly byte[] Null = [0x05, 0x00];
 
     private static readonly Dictionary<string, HashAlgorithmName> DigestOids = new Dictionary<string, HashAlgorithmName>(StringComparer.Ordinal)
@@ -60,7 +62,7 @@ internal static class CmsComparer
         Check(diffs, "signer count", w.Signers.Length, o.Signers.Length);
 
         for (int i = 0; i < Math.Min(w.Signers.Length, o.Signers.Length); i++)
-            CompareSigner(diffs, $"signer {i}", w.Signers[i], o.Signers[i], deterministic, timestampHash, ref observed);
+            CompareSigner(diffs, $"signer {i}", w.Signers[i], o.Signers[i], deterministic, timestampHash, HasCodeSigningEku(certificate), ref observed);
 
         return diffs;
     }
@@ -179,14 +181,21 @@ internal static class CmsComparer
         CheckBytes(diffs, "SpcIndirectDataContent value", wValue, oValue);
     }
 
-    private static void CompareSigner(List<string> diffs, string name, SignerInfoData w, SignerInfoData o, bool deterministic, HashAlgorithmName? timestampHash, ref KnownDifference observed)
+    private static void CompareSigner(List<string> diffs, string name, SignerInfoData w, SignerInfoData o, bool deterministic, HashAlgorithmName? timestampHash, bool codeSigningEku, ref KnownDifference observed)
     {
         Check(diffs, $"{name} version", w.Version, o.Version);
         CheckBytes(diffs, $"{name} signer identifier", w.SignerIdentifier, o.SignerIdentifier);
         CompareAlgorithm(diffs, $"{name} digest algorithm", w.DigestAlgorithm, o.DigestAlgorithm, ref observed);
 
-        string[] wOids = w.SignedAttributes.Select(x => x.Oid).ToArray();
-        string[] oOids = o.SignedAttributes.Select(x => x.Oid).ToArray();
+        Attribute[] wAttributes = w.SignedAttributes;
+        Attribute[] oAttributes = o.SignedAttributes;
+
+        // Windows writes SpcStatementType only for a certificate with the code signing EKU, FastCodeSign always does
+        if (!codeSigningEku && !wAttributes.Any(x => x.Oid == SpcStatementTypeOid) && oAttributes.Any(x => x.Oid == SpcStatementTypeOid) && Tolerate(KnownDifference.StatementTypeWithoutCodeSigningEku, ref observed))
+            oAttributes = [.. oAttributes.Where(x => x.Oid != SpcStatementTypeOid)];
+
+        string[] wOids = wAttributes.Select(x => x.Oid).ToArray();
+        string[] oOids = oAttributes.Select(x => x.Oid).ToArray();
 
         if (!wOids.SequenceEqual(oOids))
             diffs.Add($"{name} signed attributes: Windows [{string.Join(", ", wOids)}], FastCodeSign [{string.Join(", ", oOids)}]");
@@ -198,7 +207,7 @@ internal static class CmsComparer
                 if (wOids[i] == MessageDigestOid)
                     continue;
 
-                CheckBytes(diffs, $"{name} signed attribute {wOids[i]}", w.SignedAttributes[i].Values, o.SignedAttributes[i].Values);
+                CheckBytes(diffs, $"{name} signed attribute {wOids[i]}", wAttributes[i].Values, oAttributes[i].Values);
             }
         }
 
@@ -244,6 +253,9 @@ internal static class CmsComparer
 
         diffs.Add($"{name} parameters: Windows {Hex(w.Parameters)}, FastCodeSign {Hex(o.Parameters)}");
     }
+
+    private static bool HasCodeSigningEku(X509Certificate2 certificate)
+        => certificate.Extensions.OfType<X509EnhancedKeyUsageExtension>().Any(x => x.EnhancedKeyUsages.Cast<Oid>().Any(o => o.Value == CodeSigningEkuOid));
 
     private static bool Tolerate(KnownDifference difference, ref KnownDifference observed)
     {
