@@ -42,13 +42,13 @@ public sealed class AppBundleHandler : IBundleHandler
         if (!obj.HasValidRoot())
             throw new InvalidDataException($"Unsealed contents are present in the root directory of the bundle '{obj.BundlePath}'.");
 
-        string identifier = CodeIdentifier.Implicit(obj.Identifier, null, signOptions.Certificate == null, obj.BundleExecutablePath);
+        string identifier = opt.Identifier ?? CodeIdentifier.Implicit(obj.Identifier, opt.IdentifierPrefix, signOptions.Certificate == null, obj.BundleExecutablePath);
         MachSigningInputs inputs = new MachSigningInputs(signOptions, identifier, opt.TeamId, opt.SigningFlags, opt.Requirements, opt.Entitlements) { RuntimeVersion = EncodeRuntimeVersion(opt.RuntimeVersion) };
         Dictionary<string, object> signingRules2 = opt.ResourcesPropertyList?.TryGetValue("rules2", out object? customRules) == true && customRules is Dictionary<string, object> customRules2 ? customRules2 : ResourceRules.BuildRules2(obj.IsShallow);
         SealEntry[] entries = BundleContents.Scan(obj, new ResourceRules(signingRules2)).ToArray();
 
         // FCS-002: Nested code is signed before the parent envelope captures its CodeDirectory hash.
-        Dictionary<string, SigningPlan> children = PrepareNestedCode(obj, signOptions, entries, inputs.TeamId, opt.SigningFlags, opt.RuntimeVersion);
+        Dictionary<string, SigningPlan> children = PrepareNestedCode(obj, signOptions, entries, NestedOptions(opt, inputs.TeamId));
 
         // The seal hashes every file with each of the main executable's CodeDirectory hashes, as codesign does
         Dictionary<string, object> pList = opt.ResourcesPropertyList ?? BuildPList(obj, signOptions, GetHashAlgorithms(obj.BundleExecutablePath, signOptions), children, entries, signingRules2);
@@ -60,7 +60,7 @@ public sealed class AppBundleHandler : IBundleHandler
             throw new InvalidOperationException("InfoPropertyList must serialize to the exact on-disk Info.plist bytes.");
 
         inputs = inputs with { Resources = resourcesBytes, Info = infoBytes };
-        return new BundlePlan(PrepareSlices(obj.BundleExecutablePath, signOptions, inputs), resourcesBytes, children);
+        return new BundlePlan(PrepareSlices(obj.BundleExecutablePath, signOptions, inputs), identifier, resourcesBytes, children);
     }
 
     void IBundleHandler.WriteSignature(IContext context, BundleSignature signature)
@@ -249,7 +249,6 @@ public sealed class AppBundleHandler : IBundleHandler
 
             if (sealEntry.NestedCode != null)
             {
-                NestedCode nested = sealEntry.NestedCode;
                 // Like codesign, name nested code by the hash of its strongest CodeDirectory
                 byte[] cdHash = ((CodeDirectoryBuilder.MachObjectInfo)children[relative].Slices[0].SignatureInfo!).CdHash;
                 Dictionary<string, object> nestedValue = new Dictionary<string, object>(StringComparer.Ordinal) { { "cdhash", cdHash } };
@@ -259,7 +258,7 @@ public sealed class AppBundleHandler : IBundleHandler
 
                 // FCS-002/FCS-003: This text corresponds byte-for-byte to the designated requirement retained or generated for nested code.
                 // Ad hoc code has no designated requirement of its own: it is implicitly its CDHash
-                nestedValue.Add("requirement", signOptions.Certificate == null ? Expr.CdHash(cdHash).ToString() : MachSigningInputs.DefaultRequirements(nested.Identifier, signOptions).GetDesignatedRequirementText());
+                nestedValue.Add("requirement", signOptions.Certificate == null ? Expr.CdHash(cdHash).ToString() : MachSigningInputs.DefaultRequirements(children[relative].Identifier, signOptions).GetDesignatedRequirementText());
 
                 files2.Add(relative, nestedValue);
                 continue;
@@ -314,7 +313,7 @@ public sealed class AppBundleHandler : IBundleHandler
         };
     }
 
-    private static Dictionary<string, SigningPlan> PrepareNestedCode(AppBundleContext context, SignOptions signOptions, SealEntry[] entries, string? teamId, MachObjectSigningFlags signingFlags, Version? runtimeVersion)
+    private static Dictionary<string, SigningPlan> PrepareNestedCode(AppBundleContext context, SignOptions signOptions, SealEntry[] entries, AppBundleOptions options)
     {
         Dictionary<string, SigningPlan> children = new Dictionary<string, SigningPlan>(StringComparer.Ordinal);
         foreach (SealEntry entry in entries)
@@ -327,18 +326,28 @@ public sealed class AppBundleHandler : IBundleHandler
 
             if (nested.IsBundle)
             {
-                AppBundleOptions options = new AppBundleOptions { TeamId = teamId, SigningFlags = signingFlags, RuntimeVersion = runtimeVersion };
                 children.Add(entry.RelativePath, PrepareBundle(AppBundleContext.Create(nested.SealPath), signOptions, options));
             }
             else
             {
-                MachSigningInputs inputs = new MachSigningInputs(signOptions, CodeIdentifier.Implicit(nested.Identifier, null, signOptions.Certificate == null, nested.ExecutablePath), teamId, signingFlags) { RuntimeVersion = EncodeRuntimeVersion(runtimeVersion) };
-                children.Add(entry.RelativePath, new SigningPlan(PrepareSlices(nested.ExecutablePath, signOptions, inputs)));
+                string identifier = options.Identifier ?? CodeIdentifier.Implicit(nested.Identifier, options.IdentifierPrefix, signOptions.Certificate == null, nested.ExecutablePath);
+                MachSigningInputs inputs = new MachSigningInputs(signOptions, identifier, options.TeamId, options.SigningFlags) { RuntimeVersion = EncodeRuntimeVersion(options.RuntimeVersion) };
+                children.Add(entry.RelativePath, new SigningPlan(PrepareSlices(nested.ExecutablePath, signOptions, inputs), identifier));
             }
         }
 
         return children;
     }
+
+    /// <summary>codesign --deep signs nested code with the options of the bundle, but with its own entitlements, requirements and seal.</summary>
+    private static AppBundleOptions NestedOptions(AppBundleOptions options, string? teamId) => new AppBundleOptions
+    {
+        TeamId = teamId,
+        SigningFlags = options.SigningFlags,
+        RuntimeVersion = options.RuntimeVersion,
+        Identifier = options.Identifier,
+        IdentifierPrefix = options.IdentifierPrefix
+    };
 
     private static uint EncodeRuntimeVersion(Version? version) => version == null ? 0 : MachSigningInputs.EncodeRuntimeVersion(version);
 
@@ -411,7 +420,7 @@ public sealed class AppBundleHandler : IBundleHandler
         return true;
     }
 
-    private record SigningPlan(Signature[] Slices);
+    private record SigningPlan(Signature[] Slices, string Identifier);
 
-    private sealed record BundlePlan(Signature[] Slices, byte[] Resources, Dictionary<string, SigningPlan> Children) : SigningPlan(Slices);
+    private sealed record BundlePlan(Signature[] Slices, string Identifier, byte[] Resources, Dictionary<string, SigningPlan> Children) : SigningPlan(Slices, Identifier);
 }

@@ -7,9 +7,14 @@ namespace Genbox.FastCodeSign.Handlers;
 public class MachObjectFormatOptions : IFormatOptions
 {
     /// <summary>
-    /// The identifier to use. By default, macOS codesign uses the filename of the file.
+    /// The identifier, as codesign -i takes it. Unset, it is derived as codesign derives it: the CFBundleIdentifier of the Info.plist embedded in __TEXT,__info_plist,
+    /// or else the file name the provider was given, without its extension (libz.1.2.3.dylib becomes libz.1). <see cref="IdentifierPrefix" /> is put before a
+    /// derived identifier without a dot, and ad hoc code whose identifier still has none gets "-" and a hash of its LC_UUID.
     /// </summary>
-    public required string Identifier { get; init; }
+    public string? Identifier { get; init; }
+
+    /// <summary>Put before a derived identifier that has no dot, as codesign --prefix does: "com.example." makes "tool" "com.example.tool".</summary>
+    public string? IdentifierPrefix { get; set; }
 
     /// <summary>
     /// The requirements to embed into the signature. Set to null to use macOS defaults.

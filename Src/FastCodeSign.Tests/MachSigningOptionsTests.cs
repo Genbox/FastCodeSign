@@ -67,6 +67,35 @@ public class MachSigningOptionsTests
     public void InvalidRuntimeVersionIsRefused(string version)
         => Assert.Throws<ArgumentOutOfRangeException>(() => CodeDirectory(new MachObjectFormatOptions { Identifier = "macho_unsigned", SigningFlags = MachObjectSigningFlags.HardenedRuntime, RuntimeVersion = Version.Parse(version) }));
 
+    [Theory]
+    [InlineData("tool", null, "tool")]
+    [InlineData("libfoo.1.2.3.dylib", null, "libfoo.1")]
+    [InlineData("tool", "com.example.", "com.example.tool")]
+    [InlineData("libfoo.1.dylib", "com.example.", "libfoo.1")] // Already has a dot
+    public void IdentifierIsDerivedFromTheFileName(string fileName, string? prefix, string expected)
+    {
+        using X509Certificate2 certificate = Constants.GetCert();
+        Signature signature = CodeSignProvider.FromData(Unsigned(), null, fileName, true).CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { IdentifierPrefix = prefix });
+        Assert.Equal(expected, Identifier(signature.SignedCms!.ContentInfo.Content));
+    }
+
+    [Fact]
+    public void ExplicitIdentifierIsNotPrefixed()
+        => Assert.Equal("tool", Identifier(CodeDirectory(new MachObjectFormatOptions { Identifier = "tool", IdentifierPrefix = "com.example." })));
+
+    [Fact]
+    public void IdentifierNeedsAFileName()
+    {
+        using X509Certificate2 certificate = Constants.GetCert();
+        Assert.Throws<InvalidOperationException>(() => CodeSignProvider.FromData(Unsigned(), new MachObjectFormatHandler()).CreateSignature(new SignOptions { Certificate = certificate }));
+    }
+
+    private static string Identifier(byte[] codeDirectory)
+    {
+        int offset = (int)BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(20));
+        return System.Text.Encoding.UTF8.GetString(codeDirectory.AsSpan(offset, codeDirectory.AsSpan(offset).IndexOf((byte)0)));
+    }
+
     /// <summary>A signature with the expires flag is checked for expiry whatever the verifier asks for, as codesign does (kSecCodeSignatureForceExpiration).</summary>
     [Theory]
     [InlineData(MachObjectSigningFlags.None, null, true)]

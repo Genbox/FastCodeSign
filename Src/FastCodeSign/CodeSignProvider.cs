@@ -270,11 +270,7 @@ public class CodeSignProvider
         if (context.IsSigned)
             throw new InvalidOperationException("The file already contains a signature.");
 
-        //Small hack to transfer the filename to the MachObjectFormatHandler if user didn't set the format options, but provided a filename.
-        if (formatOptions == null && _fileName != null && _handler is MachObjectFormatHandler or FatMachObjectFormatHandler)
-            return _handler.CreateSignature(context, data, signOptions, new MachObjectFormatOptions { Identifier = _fileName }, configureSigner);
-
-        return _handler.CreateSignature(context, data, signOptions, formatOptions, configureSigner);
+        return _handler.CreateSignature(context, data, signOptions, formatOptions, configureSigner, _fileName);
     }
 
     /// <summary>Writes a signature immediately. This low-level operation mutates the provider allocation.</summary>

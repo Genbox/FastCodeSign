@@ -7,6 +7,15 @@ namespace Genbox.FastCodeSign.BundleHandlers;
 public class AppBundleOptions : IBundleOptions
 {
     /// <summary>
+    /// The identifier, as codesign --deep -i takes it, which is given to the bundle and to all of its nested code. Unset, each gets its own: the bundle and nested
+    /// bundles their CFBundleIdentifier, and nested Mach-O files their file name without its extension.
+    /// </summary>
+    public string? Identifier { get; set; }
+
+    /// <summary>Put before a derived identifier that has no dot, as codesign --prefix does, in the bundle and in its nested code.</summary>
+    public string? IdentifierPrefix { get; set; }
+
+    /// <summary>
     /// The requirements to embed into the signature. Set to null to use macOS defaults.
     /// </summary>
     public Requirements? Requirements { get; set; }

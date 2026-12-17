@@ -351,19 +351,58 @@ public sealed class MachObjectFormatHandler : IFormatHandler
     }
 
     Signature IFormatHandler.CreateSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, IFormatOptions? formatOptions, Action<CmsSigner>? configureSigner)
-        => CreateSliceSignature(context, data, signOptions, formatOptions, configureSigner, CodeDirectoryBuilder.ChooseHashAlgorithms(signOptions, [(MachOContext)context]));
+        => ((IFormatHandler)this).CreateSignature(context, data, signOptions, formatOptions, configureSigner, null);
+
+    Signature IFormatHandler.CreateSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, IFormatOptions? formatOptions, Action<CmsSigner>? configureSigner, string? fileName)
+    {
+        MachObjectFormatOptions options = GetOptions(formatOptions);
+        string identifier = ResolveIdentifier(options, data, signOptions, fileName);
+        return CreateSliceSignature(context, data, signOptions, options, identifier, configureSigner, CodeDirectoryBuilder.ChooseHashAlgorithms(signOptions, [(MachOContext)context]));
+    }
+
+    internal static MachObjectFormatOptions GetOptions(IFormatOptions? formatOptions) => formatOptions switch
+    {
+        null => new MachObjectFormatOptions(),
+        MachObjectFormatOptions options => options,
+        _ => throw new ArgumentException($"Mach-O files take {nameof(MachObjectFormatOptions)}.", nameof(formatOptions))
+    };
+
+    /// <summary>The explicit identifier, or the one codesign derives (Signer::prepare and MachORep::recommendedIdentifier in Security). See <see cref="MachObjectFormatOptions.Identifier" />.</summary>
+    internal static string ResolveIdentifier(MachObjectFormatOptions options, ReadOnlySpan<byte> file, SignOptions signOptions, string? fileName)
+    {
+        if (options.Identifier != null)
+            return options.Identifier;
+
+        ReadOnlySpan<byte> slice = CodeIdentifier.HostSlice(file);
+        string recommended = GetEmbeddedBundleIdentifier(MachOContext.Create(slice), slice)
+                             ?? (fileName == null ? null : CodeIdentifier.FromFileName(fileName))
+                             ?? throw new InvalidOperationException($"Set {nameof(MachObjectFormatOptions)}.{nameof(MachObjectFormatOptions.Identifier)}: the file has no embedded Info.plist with a CFBundleIdentifier, and no file name was given to derive one from.");
+
+        return CodeIdentifier.Implicit(recommended, options.IdentifierPrefix, signOptions.Certificate == null, file);
+    }
+
+    private static string? GetEmbeddedBundleIdentifier(MachOContext context, ReadOnlySpan<byte> data)
+    {
+        if (GetEmbeddedInfoPlist(context, data) is not { } plist)
+            return null;
+
+        Dictionary<string, object> values;
+        try
+        {
+            values = PListSerializer.Deserialize(plist);
+        }
+        catch (Exception ex) when (ex is System.Xml.XmlException or FormatException)
+        {
+            throw new InvalidDataException("The embedded Info.plist is invalid.", ex);
+        }
+
+        return values.TryGetValue("CFBundleIdentifier", out object? value) ? value as string ?? throw new InvalidDataException("CFBundleIdentifier in the embedded Info.plist is not a string.") : null;
+    }
 
     /// <summary>Signs a slice with CodeDirectories of the given hashes, which a universal file chooses for all its slices together, as codesign does.</summary>
-    internal static Signature CreateSliceSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, IFormatOptions? formatOptions, Action<CmsSigner>? configureSigner, IReadOnlyList<HashAlgorithmName> hashAlgorithms)
+    internal static Signature CreateSliceSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, MachObjectFormatOptions opt, string identifier, Action<CmsSigner>? configureSigner, IReadOnlyList<HashAlgorithmName> hashAlgorithms)
     {
         MachOContext obj = (MachOContext)context;
-        MachObjectFormatOptions opt = formatOptions == null ? throw new InvalidOperationException("You must set format options with a valid identifier") : (MachObjectFormatOptions)formatOptions;
-
-        string identifier = opt.Identifier;
-
-        if (identifier == null!)
-            throw new InvalidOperationException($"Identifier cannot be null. Please supply a filename or set the identifier directly on {nameof(MachObjectFormatHandler)}");
-
         MachSigningInputs inputs = new MachSigningInputs(signOptions, identifier, opt.TeamId, opt.SigningFlags, opt.Requirements, opt.Entitlements)
         {
             Resources = opt.ResourcesPropertyList == null ? default : PListSerializer.Serialize(opt.ResourcesPropertyList),

@@ -27,7 +27,7 @@ internal static class CodeIdentifier
     /// <summary>As <see cref="Implicit(string, string?, bool, ReadOnlySpan{byte})" />, for the code in a file, which is only read when its unique name is needed.</summary>
     internal static string Implicit(string identifier, string? prefix, bool adHoc, string path)
     {
-        if (!adHoc || (identifier.Contains('.', StringComparison.Ordinal) || prefix?.Contains('.', StringComparison.Ordinal) == true))
+        if (!adHoc || identifier.Contains('.', StringComparison.Ordinal) || prefix?.Contains('.', StringComparison.Ordinal) == true)
             return Implicit(identifier, prefix, false, []);
 
         using FileAllocation file = new FileAllocation(path);
@@ -42,16 +42,7 @@ internal static class CodeIdentifier
     [SuppressMessage("Security", "S4790:Using weak hashing algorithms is security-sensitive", Justification = "Apple's identification of code without a UUID is a SHA-1 hash.")]
     internal static string UniqueName(ReadOnlySpan<byte> file)
     {
-        Models.MachObject[] slices = MachObjectHelper.GetMachObjects(file);
-        CpuType native = RuntimeInformation.ProcessArchitecture switch
-        {
-            Architecture.Arm64 => CpuType.ARM64,
-            Architecture.X86 => CpuType.X86,
-            _ => CpuType.X86_64
-        };
-
-        int index = Array.FindIndex(slices, x => x.CpuType == native);
-        ReadOnlySpan<byte> data = slices.Length == 0 ? file : slices[Math.Max(index, 0)].GetSpan(file);
+        ReadOnlySpan<byte> data = HostSlice(file);
         MachOContext context = MachOContext.Create(data);
 
         if (context.UuidCommand is (int offset, uint size))
@@ -62,8 +53,27 @@ internal static class CodeIdentifier
             return "55554944" + Convert.ToHexStringLower(data.Slice(offset + 8, 16)); // "UUID"
         }
 
-        int headerSize = context.Is64Bit ? 32 : 28;
-        return Convert.ToHexStringLower(SHA1.HashData(data[..checked(headerSize + (int)context.MachHeader.SizeOfCommands)]));
+        // Security hashes sizeof(mach_header), 28 bytes, even for a 64-bit file, whose header has 4 more bytes before the load commands
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
+        hash.AppendData(data[..28]);
+        int commands = context.Is64Bit ? 32 : 28;
+        hash.AppendData(data.Slice(commands, checked((int)context.MachHeader.SizeOfCommands)));
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
+    /// <summary>The slice codesign reads identification from (Universal::architecture): the one of the host's architecture, here the one this process runs on, or else the first.</summary>
+    internal static ReadOnlySpan<byte> HostSlice(ReadOnlySpan<byte> file)
+    {
+        Models.MachObject[] slices = MachObjectHelper.GetMachObjects(file);
+        CpuType native = RuntimeInformation.ProcessArchitecture switch
+        {
+            Architecture.Arm64 => CpuType.ARM64,
+            Architecture.X86 => CpuType.X86,
+            _ => CpuType.X86_64
+        };
+
+        int index = Array.FindIndex(slices, x => x.CpuType == native);
+        return slices.Length == 0 ? file : slices[Math.Max(index, 0)].GetSpan(file);
     }
 
     /// <summary>

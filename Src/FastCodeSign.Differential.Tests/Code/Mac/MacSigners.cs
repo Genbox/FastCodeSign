@@ -16,12 +16,18 @@ internal static class MacSigners
 {
     internal static byte[] SignWithCodesign(byte[] input, MachCase tc)
     {
-        string path = Workspace.NewFile("");
+        string path = Path.Combine(Path.GetDirectoryName(Workspace.NewFile(""))!, tc.FileName);
         File.WriteAllBytes(path, input);
 
         try
         {
-            List<string> args = [.. tc.AdHoc ? (string[])["--sign", "-"] : ["--sign", MacKeychain.GetIdentity(tc.Key), "--keychain", MacKeychain.KeychainPath], tc.Timestamp ? $"--timestamp={TimestampAuthority.Instance.Url}" : "--timestamp=none", "--force", "--identifier", tc.Identifier];
+            List<string> args = [.. tc.AdHoc ? (string[])["--sign", "-"] : ["--sign", MacKeychain.GetIdentity(tc.Key), "--keychain", MacKeychain.KeychainPath], tc.Timestamp ? $"--timestamp={TimestampAuthority.Instance.Url}" : "--timestamp=none", "--force"];
+
+            if (tc.Identifier != null)
+                args.AddRange(["--identifier", tc.Identifier]);
+
+            if (tc.Prefix != null)
+                args.Add("--prefix=" + tc.Prefix);
 
             if (tc.Timestamp)
                 MacKeychain.TrustTimestampAuthority();
@@ -83,13 +89,14 @@ internal static class MacSigners
         MachObjectFormatOptions format = new MachObjectFormatOptions
         {
             Identifier = tc.Identifier,
+            IdentifierPrefix = tc.Prefix,
             SigningFlags = tc.Runtime ? tc.Flags | MachObjectSigningFlags.HardenedRuntime : tc.Flags,
             RuntimeVersion = ParseRuntimeVersion(tc.RuntimeVersion),
             Entitlements = entitlements,
             Requirements = tc.Requirement?.Build()
         };
 
-        return CodeSign.SignData(input.ToArray(), options, format, "file", true).ToArray();
+        return CodeSign.SignData(input.ToArray(), options, format, tc.FileName, true).ToArray();
     }
 
     /// <summary>codesign --verify --strict on every architecture, which also checks the designated requirement.</summary>

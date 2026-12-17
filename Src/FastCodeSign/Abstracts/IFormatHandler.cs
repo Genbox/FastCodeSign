@@ -73,6 +73,10 @@ public interface IFormatHandler
     /// <returns>The ContentInfo object to sign in the CMS structure</returns>
     Signature CreateSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, IFormatOptions? formatOptions = null, Action<CmsSigner>? configureSigner = null);
 
+    // The provider passes the file name it was given, from which a Mach-O file derives its identifier
+    internal Signature CreateSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, IFormatOptions? formatOptions, Action<CmsSigner>? configureSigner, string? fileName)
+        => CreateSignature(context, data, signOptions, formatOptions, configureSigner);
+
     /// <summary>Writes the encoded CMS structure into a signature structure.</summary>
     void WriteSignature(IContext context, IAllocation allocation, Signature signature);
 

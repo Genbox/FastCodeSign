@@ -100,6 +100,25 @@ internal static class MacBundles
             Framework(app);
             WriteExecutable(Path.Combine(app, "Contents", "MacOS", "helper"), MachCases.Compile(MachCases.SmallSource, "exe", "arm64", "11.0"));
         }, AdHoc: true);
+        // codesign --deep -i gives every piece of code the identifier; --prefix goes before the implicit identifiers without a dot (the helper tool's)
+        yield return new BundleCase("identifier/explicit", app =>
+        {
+            App(app);
+            Framework(app);
+            WriteExecutable(Path.Combine(app, "Contents", "MacOS", "helper"), MachCases.Compile(MachCases.SmallSource, "exe", "arm64", "11.0"));
+        }, Identifier: "com.fastcodesign.explicit");
+        yield return new BundleCase("identifier/prefix", app =>
+        {
+            App(app);
+            Framework(app);
+            WriteExecutable(Path.Combine(app, "Contents", "MacOS", "helper"), MachCases.Compile(MachCases.SmallSource, "exe", "arm64", "11.0"));
+            WriteExecutable(Path.Combine(app, "Contents", "Frameworks", "libextra.1.dylib"), MachCases.Compile(MachCases.SmallSource, "dylib", "arm64", "11.0"));
+        }, Prefix: "com.fastcodesign.");
+        yield return new BundleCase("identifier/adhoc-prefix", app =>
+        {
+            App(app);
+            WriteExecutable(Path.Combine(app, "Contents", "MacOS", "helper"), MachCases.Compile(MachCases.SmallSource, "exe", "arm64", "11.0"));
+        }, AdHoc: true, Prefix: "com.fastcodesign.");
         yield return new BundleCase(TamperCase, app =>
         {
             App(app);
@@ -220,6 +239,12 @@ internal static class MacBundles
         if (tc.Runtime)
             args.Add("--options=runtime");
 
+        if (tc.Identifier != null)
+            args.AddRange(["--identifier", tc.Identifier]);
+
+        if (tc.Prefix != null)
+            args.Add("--prefix=" + tc.Prefix);
+
         if (tc.Entitlements != null)
         {
             string entitlements = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(app))!, "entitlements.plist");
@@ -248,7 +273,9 @@ internal static class MacBundles
         CodeSign.SignBundle(app, options, new AppBundleOptions
         {
             SigningFlags = tc.Runtime ? MachObjectSigningFlags.HardenedRuntime : MachObjectSigningFlags.None,
-            Entitlements = entitlements
+            Entitlements = entitlements,
+            Identifier = tc.Identifier,
+            IdentifierPrefix = tc.Prefix
         });
     }
 

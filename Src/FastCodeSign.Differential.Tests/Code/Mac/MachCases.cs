@@ -187,6 +187,20 @@ internal static class MachCases
         yield return Rsa("adhoc/x86_64/requirement", exe) with { AdHoc = true, Requirement = new CustomRequirement($"designated => identifier \"{id}\"", () => Designated(Expr.Ident(id))) };
         yield return Rsa("adhoc/x86_64/large", () => Compile(LargeSource, "exe", "x86_64", "11.0")) with { AdHoc = true };
 
+        // Implicit identifiers: from the embedded Info.plist, or the file name without its extension; --prefix for one without a dot; ad hoc code gets a unique suffix
+        Func<byte[]> dylib = () => Compile(SmallSource, "dylib", "x86_64", "11.0");
+        Func<byte[]> fat = () => Lipo(Compile(SmallSource, "exe", "x86_64", "11.0"), Compile(SmallSource, "exe", "arm64", "11.0"));
+        yield return Rsa("identifier/implicit/file-name", exe) with { Identifier = null, FileName = "tool" };
+        yield return Rsa("identifier/implicit/versioned-dylib", dylib) with { Identifier = null, FileName = "libfoo.1.2.3.dylib" };
+        yield return Rsa("identifier/implicit/prefix", exe) with { Identifier = null, FileName = "tool", Prefix = "com.fastcodesign." };
+        yield return Rsa("identifier/implicit/prefix-not-needed", dylib) with { Identifier = null, FileName = "libfoo.1.dylib", Prefix = "com.fastcodesign." };
+        yield return Rsa("identifier/implicit/embedded-info-plist", () => CompileWithInfoPlist("x86_64")) with { Identifier = null, FileName = "tool", Prefix = "com.fastcodesign." };
+        yield return Rsa("identifier/explicit/prefix-ignored", exe) with { Identifier = "tool", Prefix = "com.fastcodesign." };
+        yield return Rsa("identifier/implicit/adhoc", exe) with { Identifier = null, FileName = "tool", AdHoc = true };
+        yield return Rsa("identifier/implicit/adhoc-fat", fat) with { Identifier = null, FileName = "tool", AdHoc = true };
+        yield return Rsa("identifier/implicit/adhoc-without-uuid", () => Compile(SmallSource, "exe", "x86_64", "11.0", "-Wl,-no_uuid")) with { Identifier = null, FileName = "tool", AdHoc = true };
+        yield return Rsa("identifier/implicit/adhoc-prefix", exe) with { Identifier = null, FileName = "tool", AdHoc = true, Prefix = "com.fastcodesign." };
+
         // Without --digest-algorithm, codesign picks the CodeDirectories from the deployment target: SHA-1 and SHA-256 before macOS 10.11.4, SHA-256 alone after
         yield return Rsa("digest/x86_64/default-macos10.9", () => Compile(SmallSource, "exe", "x86_64", "10.9")) with { DefaultDigest = true };
         yield return Rsa("digest/x86_64/default-macos11", exe) with { DefaultDigest = true };
