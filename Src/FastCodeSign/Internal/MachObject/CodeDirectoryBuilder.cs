@@ -44,6 +44,7 @@ internal static class CodeDirectoryBuilder
     {
         string identifier = inputs.Identifier;
         string? teamId = inputs.TeamId;
+        int pageSize = inputs.PageSize;
         ExecSegFlags segFlags = inputs.SegmentFlags;
 
         //Build the SuperBlob
@@ -119,14 +120,14 @@ internal static class CodeDirectoryBuilder
         byte[][] cdBlobs = new byte[hashAlgorithms.Count][];
         for (int i = 0; i < cdBlobs.Length; i++)
         {
-            cdBlobs[i] = new byte[GetCodeDirectorySize(version, hashAlgorithms[i], identifier, teamId, codeLimit, maxSlot, out _, out _, out _)];
+            cdBlobs[i] = new byte[GetCodeDirectorySize(version, hashAlgorithms[i], identifier, teamId, codeLimit, maxSlot, pageSize, out _, out _, out _)];
             blobs.Add(i == 0 ? CsSlot.CodeDirectory : (CsSlot)((uint)CsSlot.AlternateCodeDirectories + (uint)(i - 1)), cdBlobs[i]);
         }
 
         // The space codesign reserves, so the header fields that hold it (and the code page they are in) are the same. SuperBlob::Maker::size in Security counts
         // the SuperBlob header, an index entry per blob, the other blobs, each CodeDirectory at the size the builder estimates for version 0x20500 whatever
         // version it writes, and the CMS at 18,000 bytes without a blob header, aligned to 16 bytes
-        int estimatedDirectories = hashAlgorithms.Sum(x => GetCodeDirectorySize(Supports.SupportsPreEncrypt, x, identifier, teamId, codeLimit, maxSlot, out _, out _, out _));
+        int estimatedDirectories = hashAlgorithms.Sum(x => GetCodeDirectorySize(Supports.SupportsPreEncrypt, x, identifier, teamId, codeLimit, maxSlot, pageSize, out _, out _, out _));
         uint sbSize = Align((uint)(SuperBlobHeader.StructSize
                                    + (BlobIndex.StructSize * (blobs.Count + 1))
                                    + blobs.Sum(x => x.Value.Length) - cdBlobs.Sum(x => x.Length) + estimatedDirectories
@@ -153,20 +154,16 @@ internal static class CodeDirectoryBuilder
         {
             HashAlgorithmName hashAlgo = hashAlgorithms[i];
             byte[] cdBlob = cdBlobs[i];
-            int cdSize = GetCodeDirectorySize(version, hashAlgo, identifier, teamId, codeLimit, maxSlot, out int idOffset, out int teamIdOffset, out int hashesOffset);
+            int cdSize = GetCodeDirectorySize(version, hashAlgo, identifier, teamId, codeLimit, maxSlot, pageSize, out int idOffset, out int teamIdOffset, out int hashesOffset);
             Span<byte> cdSpan = cdBlob.AsSpan();
-            WriteCodeDirectoryHeader(ref cdSpan, version, runtimeVersion, identifier, teamId, hashAlgo, maxSlot, codeLimit, execSegment, inputs.DirectoryFlags, segFlags, cdSize, idOffset, teamIdOffset, hashesOffset);
+            WriteCodeDirectoryHeader(ref cdSpan, version, runtimeVersion, identifier, teamId, hashAlgo, maxSlot, codeLimit, pageSize, execSegment, inputs.DirectoryFlags, segFlags, cdSize, idOffset, teamIdOffset, hashesOffset);
 
             using IncrementalHash hasher = IncrementalHash.CreateHash(hashAlgo);
             byte hashSize = hashAlgo.GetSize();
 
             HashSpecialSlots(ref cdSpan, specialSlots, maxSlot, hasher, hashSize);
 
-            //The code range may end inside the patched header pages. Only hash what is within codeLimit.
-            HashCodeSlotsPatch(ref cdSpan, patch.AsSpan(0, (int)Math.Min((ulong)patch.Length, codeLimit)), hasher, hashSize);
-
-            if (codeLimit > (ulong)patch.Length)
-                HashCodeSlots(cdSpan, data, padLen, codeLimit - (ulong)patch.Length, hasher, hashSize);
+            HashCodeSlots(cdSpan, patch, data, codeLimit, pageSize, hasher, hashSize);
 
             hasher.AppendData(cdBlob);
             directories[i] = (hashAlgo, cdBlob, hasher.GetHashAndReset());
@@ -225,7 +222,7 @@ internal static class CodeDirectoryBuilder
         }
     }
 
-    private static void WriteCodeDirectoryHeader(ref Span<byte> span, Supports version, uint runtimeVersion, string identifier, string? teamId, HashAlgorithmName hashAlgorithm, int maxSlot, ulong codeLimit, (ulong Base, ulong Limit) execSegment, CdFlags codeDirectoryFlags, ExecSegFlags segmentFlags, int cdSize, int idOffset, int teamIdOffset, int hashesOffset)
+    private static void WriteCodeDirectoryHeader(ref Span<byte> span, Supports version, uint runtimeVersion, string identifier, string? teamId, HashAlgorithmName hashAlgorithm, int maxSlot, ulong codeLimit, int pageSize, (ulong Base, ulong Limit) execSegment, CdFlags codeDirectoryFlags, ExecSegFlags segmentFlags, int cdSize, int idOffset, int teamIdOffset, int hashesOffset)
     {
         //The first header is the code directory header. It contains the size of the rest of the header.
         CodeDirectoryHeader header = new CodeDirectoryHeader
@@ -237,12 +234,12 @@ internal static class CodeDirectoryBuilder
             HashOffset = (uint)hashesOffset,
             IdentOffset = (uint)idOffset,
             nSpecialSlots = (uint)maxSlot,
-            nCodeSlots = (uint)(((codeLimit + PageSize) - 1) / PageSize),
+            nCodeSlots = CodeSlotCount(codeLimit, pageSize),
             CodeLimit = (uint)codeLimit, // 32bit truncated code limit
             HashSize = hashAlgorithm.GetSize(),
             HashType = GetHashType(hashAlgorithm),
             Platform = 0,
-            PageSize = (byte)Math.Log2(PageSize),
+            PageSize = pageSize == 0 ? (byte)0 : (byte)int.Log2(pageSize),
             Spare2 = 0
         };
 
@@ -319,52 +316,39 @@ internal static class CodeDirectoryBuilder
         }
     }
 
-    private static void HashCodeSlotsPatch(ref Span<byte> span, ReadOnlySpan<byte> patch, IncrementalHash hasher, int hashSize)
+    /// <summary>
+    /// Hashes the code: the patched header pages, the rest of the file and the zero padding up to <paramref name="codeLimit" />, in pages of <paramref name="pageSize" />.
+    /// A page size of 0 is one page of all of the code, as codesign --pagesize 0 makes.
+    /// </summary>
+    private static void HashCodeSlots(Span<byte> span, ReadOnlySpan<byte> patch, ReadOnlySpan<byte> rest, ulong codeLimit, int pageSize, IncrementalHash hasher, int hashSize)
     {
-        //If there is a patch, it means we are running in virtual hashing mode.
-        // When true: We need to use the patch, and pad the last page to 4096
-        // When false: Run on the original data only, and assume already padded to 4096
+        patch = patch[..(int)Math.Min((ulong)patch.Length, codeLimit)];
+        ReadOnlySpan<byte> padding = stackalloc byte[checked((int)(codeLimit - (ulong)patch.Length - (ulong)rest.Length))];
+        ulong page = pageSize == 0 ? codeLimit : (ulong)pageSize;
 
-        //The patch is a whole number of pages, unless the code limit ends inside it. In that case the last page is partial, like the last page of the code.
-        for (int offset = 0; offset < patch.Length; offset += PageSize)
+        for (ulong start = 0; start < codeLimit; start += page)
         {
-            hasher.AppendData(patch.Slice(offset, Math.Min(PageSize, patch.Length - offset)));
+            ulong end = Math.Min(start + page, codeLimit);
+            AppendRange(hasher, patch, 0, start, end);
+            AppendRange(hasher, rest, (ulong)patch.Length, start, end);
+            AppendRange(hasher, padding, (ulong)patch.Length + (ulong)rest.Length, start, end);
             hasher.GetHashAndReset().AsSpan(0, hashSize).CopyTo(span);
             span = span[hashSize..];
         }
     }
 
-    private static void HashCodeSlots(Span<byte> span, ReadOnlySpan<byte> data, int padLen, ulong codeLimit, IncrementalHash hasher, int hashSize)
+    /// <summary>Hashes the part of <paramref name="segment" />, which starts at <paramref name="segmentStart" /> in the code, that lies within start and end.</summary>
+    private static void AppendRange(IncrementalHash hasher, ReadOnlySpan<byte> segment, ulong segmentStart, ulong start, ulong end)
     {
-        uint codeSlots = (uint)(((codeLimit + PageSize) - 1) / PageSize);
-        ulong remaining = codeLimit - (ulong)padLen;
-        int offset = 0;
-
-        for (int slot = 0; slot < codeSlots - 1; ++slot)
-        {
-            ulong thisPage = Math.Min(remaining, PageSize);
-
-            hasher.AppendData(data.Slice(offset, (int)thisPage));
-            hasher.GetHashAndReset().AsSpan(0, hashSize).CopyTo(span);
-            span = span[hashSize..];
-
-            offset += (int)thisPage;
-            remaining -= thisPage;
-        }
-
-        //Handle the last page. It is done for perf as it is the only one that has padding.
-        {
-            ulong thisPage = Math.Min(remaining, PageSize);
-            hasher.AppendData(data.Slice(offset, (int)thisPage));
-
-            if (padLen > 0)
-                hasher.AppendData(stackalloc byte[padLen]);
-
-            hasher.GetHashAndReset().AsSpan(0, hashSize).CopyTo(span);
-        }
+        ulong low = Math.Max(start, segmentStart);
+        ulong high = Math.Min(end, segmentStart + (ulong)segment.Length);
+        if (high > low)
+            hasher.AppendData(segment[(int)(low - segmentStart)..(int)(high - segmentStart)]);
     }
 
-    private static int GetCodeDirectorySize(Supports version, HashAlgorithmName hashAlgorithm, string identifier, string? teamId, ulong codeLimit, int specialSlotCount, out int idOffset, out int teamIdOffset, out int hashesOffset)
+    internal static uint CodeSlotCount(ulong codeLimit, int pageSize) => pageSize == 0 ? 1 : checked((uint)((codeLimit + (ulong)pageSize - 1) / (ulong)pageSize));
+
+    private static int GetCodeDirectorySize(Supports version, HashAlgorithmName hashAlgorithm, string identifier, string? teamId, ulong codeLimit, int specialSlotCount, int pageSize, out int idOffset, out int teamIdOffset, out int hashesOffset)
     {
         //Static sizes
         int cdSize = CodeDirectoryHeader.StructSize;
@@ -394,8 +378,7 @@ internal static class CodeDirectoryBuilder
 
         hashesOffset = cdSize; //Hashes go after the special hashes
 
-        int codeSlotCount = (int)(((codeLimit + PageSize) - 1) / PageSize);
-        cdSize += codeSlotCount * hashSize; //Code page hashes
+        cdSize += checked((int)CodeSlotCount(codeLimit, pageSize) * hashSize); //Code page hashes
 
         return cdSize;
     }

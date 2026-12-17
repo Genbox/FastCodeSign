@@ -90,6 +90,34 @@ public class MachSigningOptionsTests
         Assert.Throws<InvalidOperationException>(() => CodeSignProvider.FromData(Unsigned(), new MachObjectFormatHandler()).CreateSignature(new SignOptions { Certificate = certificate }));
     }
 
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(2, 1)]
+    [InlineData(1024, 10)]
+    [InlineData(16384, 14)]
+    [InlineData(1 << 30, 30)]
+    public void PageSizeIsWrittenAndVerified(int pageSize, byte log2)
+    {
+        byte[] data = CodeSign.SignData(Unsigned(), new SignOptions { Certificate = null }, new MachObjectFormatOptions { Identifier = "macho_unsigned", PageSize = pageSize }, "macho_unsigned", true).ToArray();
+
+        int cd = data.AsSpan().IndexOf((ReadOnlySpan<byte>)[0xfa, 0xde, 0x0c, 0x02]);
+        uint codeLimit = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(cd + 32));
+        uint slots = pageSize == 0 ? 1 : (uint)((codeLimit + (ulong)pageSize - 1) / (ulong)pageSize);
+
+        Assert.Equal(log2, data[cd + 39]);
+        Assert.Equal(slots, BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(cd + 28)));
+        Assert.Equal(SignatureIntegrityStatus.Valid, CodeSignProvider.FromData(data, new MachObjectFormatHandler()).VerifySignature().IntegrityStatus);
+    }
+
+    // codesign refuses a size that is not a power of two, and signs with size 1 a file it then calls unsigned, as log2(1) is the 0 of "one page"
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3000)]
+    [InlineData(-4096)]
+    [InlineData(int.MinValue)]
+    public void InvalidPageSizeIsRefused(int pageSize)
+        => Assert.Throws<ArgumentOutOfRangeException>(() => CodeDirectory(new MachObjectFormatOptions { Identifier = "macho_unsigned", PageSize = pageSize }));
+
     private static string Identifier(byte[] codeDirectory)
     {
         int offset = (int)BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(20));

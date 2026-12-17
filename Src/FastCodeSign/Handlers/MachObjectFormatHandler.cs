@@ -164,7 +164,9 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         if (hashOff + ((ulong)nCodeSlots * hashSize) > (ulong)cdSpan.Length)
             throw new InvalidDataException("The CodeDirectory contains invalid code hash offsets.");
 
-        if (codeLimit32 > data.Length || nCodeSlots != ((ulong)codeLimit32 + ((1U << pageSizeLg2) - 1)) >> pageSizeLg2)
+        // A page size of 0 is one page of all of the code (codesign --pagesize 0)
+        uint pageSize = pageSizeLg2 == 0 ? codeLimit32 : 1u << pageSizeLg2;
+        if (codeLimit32 > data.Length || nCodeSlots != (pageSizeLg2 == 0 ? 1 : ((ulong)codeLimit32 + (pageSize - 1)) >> pageSizeLg2))
             throw new InvalidDataException("The CodeDirectory code limit is invalid.");
 
         //We create two hashers here. One to produce special/code page hashes, and one to consume the hashes which eventually become the CodeDirectory hash.
@@ -196,8 +198,6 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         }
 
         //Now we need to hash the file in <pageSize> chunks up to <codeLimit> and add the hashes to cdHasher
-        uint pageSize = 1u << pageSizeLg2;
-
         ulong remaining = codeLimit32;
         int offset = 0;
 
@@ -411,7 +411,8 @@ public sealed class MachObjectFormatHandler : IFormatHandler
             LaunchConstraintSelf = opt.LaunchConstraintSelf,
             LaunchConstraintParent = opt.LaunchConstraintParent,
             LaunchConstraintResponsible = opt.LaunchConstraintResponsible,
-            LibraryConstraint = opt.LibraryConstraint
+            LibraryConstraint = opt.LibraryConstraint,
+            PageSize = opt.PageSize
         };
         return CreateSignature(obj, data, signOptions, inputs, configureSigner, hashAlgorithms);
     }

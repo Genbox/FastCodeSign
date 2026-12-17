@@ -201,6 +201,17 @@ internal static class MachCases
         yield return Rsa("constraints/fat/library", () => Lipo(Compile(SmallSource, "exe", "x86_64", "11.0"), Compile(SmallSource, "exe", "arm64", "11.0"))) with { Constraints = [team with { Kind = ConstraintKind.Library }] };
         yield return Rsa("constraints/x86_64/adhoc", exe) with { AdHoc = true, Constraints = [operators, team with { Kind = ConstraintKind.Parent }] };
 
+        // Code page sizes: 0 is one hash of all of the code; codesign refuses a size that is not a power of two
+        yield return Rsa("pagesize/x86_64/none", exe) with { PageSize = 0 };
+        yield return Rsa("pagesize/x86_64/1024", exe) with { PageSize = 1024 };
+        yield return Rsa("pagesize/x86_64/16384", exe) with { PageSize = 16384 };
+        yield return Rsa("pagesize/x86_64/larger-than-file", exe) with { PageSize = 1 << 20 };
+        yield return Rsa("pagesize/x86_64/large-16384", () => Compile(LargeSource, "exe", "x86_64", "11.0")) with { PageSize = 16384 };
+        yield return Rsa("pagesize/x86_64/large-none-sha1", () => Compile(LargeSource, "exe", "x86_64", "11.0")) with { PageSize = 0, Hash = HashAlgorithmName.SHA1 };
+        yield return Rsa("pagesize/fat/16384", () => Lipo(Compile(SmallSource, "exe", "x86_64", "11.0"), Compile(SmallSource, "exe", "arm64", "11.0"))) with { PageSize = 16384 };
+        yield return Rsa("pagesize/x86_64/adhoc-none", exe) with { AdHoc = true, PageSize = 0 };
+        yield return Rsa("pagesize/x86_64/not-power-of-two", exe) with { PageSize = 3000, BothRefuse = true };
+
         // Implicit identifiers: from the embedded Info.plist, or the file name without its extension; --prefix for one without a dot; ad hoc code gets a unique suffix
         Func<byte[]> dylib = () => Compile(SmallSource, "dylib", "x86_64", "11.0");
         Func<byte[]> fat = () => Lipo(Compile(SmallSource, "exe", "x86_64", "11.0"), Compile(SmallSource, "exe", "arm64", "11.0"));

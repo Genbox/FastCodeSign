@@ -350,7 +350,8 @@ public sealed class AppBundleHandler : IBundleHandler
         LaunchConstraintSelf = options.LaunchConstraintSelf,
         LaunchConstraintParent = options.LaunchConstraintParent,
         LaunchConstraintResponsible = options.LaunchConstraintResponsible,
-        LibraryConstraint = options.LibraryConstraint
+        LibraryConstraint = options.LibraryConstraint,
+        PageSize = options.PageSize
     };
 
     private static MachSigningInputs CreateInputs(SignOptions signOptions, string identifier, AppBundleOptions options) => new MachSigningInputs(signOptions, identifier, options.TeamId, options.SigningFlags, options.Requirements, options.Entitlements)
@@ -359,7 +360,8 @@ public sealed class AppBundleHandler : IBundleHandler
         LaunchConstraintSelf = options.LaunchConstraintSelf,
         LaunchConstraintParent = options.LaunchConstraintParent,
         LaunchConstraintResponsible = options.LaunchConstraintResponsible,
-        LibraryConstraint = options.LibraryConstraint
+        LibraryConstraint = options.LibraryConstraint,
+        PageSize = options.PageSize
     };
 
     private static HashAlgorithmName[] GetHashAlgorithms(string path, SignOptions options)

@@ -119,6 +119,13 @@ internal static class MacBundles
             App(app);
             WriteExecutable(Path.Combine(app, "Contents", "MacOS", "helper"), MachCases.Compile(MachCases.SmallSource, "exe", "arm64", "11.0"));
         }, AdHoc: true, Prefix: "com.fastcodesign.");
+        // codesign --deep gives the page size to all nested code
+        yield return new BundleCase("pagesize/16384", app =>
+        {
+            App(app);
+            Framework(app);
+            WriteExecutable(Path.Combine(app, "Contents", "MacOS", "helper"), MachCases.Compile(MachCases.SmallSource, "exe", "arm64", "11.0"));
+        }, PageSize: 16384);
         // codesign --deep gives the constraints to all nested code too
         yield return new BundleCase("constraints/all", app =>
         {
@@ -255,6 +262,9 @@ internal static class MacBundles
         if (tc.Constraints != null)
             args.AddRange(Constraint.CodesignArguments(tc.Constraints, Path.GetDirectoryName(Path.GetDirectoryName(app))!));
 
+        if (tc.PageSize != null)
+            args.Add("--pagesize=" + tc.PageSize.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
         if (tc.Entitlements != null)
         {
             string entitlements = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(app))!, "entitlements.plist");
@@ -289,7 +299,8 @@ internal static class MacBundles
             LaunchConstraintSelf = Constraint.Get(tc.Constraints, ConstraintKind.Self),
             LaunchConstraintParent = Constraint.Get(tc.Constraints, ConstraintKind.Parent),
             LaunchConstraintResponsible = Constraint.Get(tc.Constraints, ConstraintKind.Responsible),
-            LibraryConstraint = Constraint.Get(tc.Constraints, ConstraintKind.Library)
+            LibraryConstraint = Constraint.Get(tc.Constraints, ConstraintKind.Library),
+            PageSize = tc.PageSize ?? 4096
         });
     }
 

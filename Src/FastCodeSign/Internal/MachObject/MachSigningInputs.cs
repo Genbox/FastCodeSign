@@ -32,6 +32,13 @@ internal sealed record MachSigningInputs
     /// <summary>The hardened runtime version (--runtime-version), encoded. Zero takes the SDK version of each file.</summary>
     internal uint RuntimeVersion { get; init; }
 
+    /// <summary>The code page size (--pagesize): 0 for one page of all of the code, or a power of two.</summary>
+    internal int PageSize
+    {
+        get;
+        init => field = value is 0 || (value is >= 2 and <= 1 << 30 && int.IsPow2(value)) ? value : throw new ArgumentOutOfRangeException(nameof(value), value, "The page size must be 0 or a power of two from 2 to 2^30.");
+    } = CodeDirectoryBuilder.PageSize;
+
     internal LaunchConstraint? LaunchConstraintSelf { get; init; }
     internal LaunchConstraint? LaunchConstraintParent { get; init; }
     internal LaunchConstraint? LaunchConstraintResponsible { get; init; }

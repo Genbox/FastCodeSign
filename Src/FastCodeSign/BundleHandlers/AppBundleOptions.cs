@@ -65,4 +65,9 @@ public class AppBundleOptions : IBundleOptions
 
     /// <summary>The constraint on the libraries this code loads, as codesign --library-constraint takes it.</summary>
     public LaunchConstraint? LibraryConstraint { get; set; }
+    /// <summary>
+    /// The size of the code pages that are hashed, as codesign --pagesize takes it: a power of two, or 0 for one hash of all of the code. codesign and FastCodeSign
+    /// use 4096 by default.
+    /// </summary>
+    public int PageSize { get; set; } = 4096;
 }
