@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
+using Genbox.FastCodeSign.Extensions;
 using Genbox.FastCodeSign.Abstracts;
 using Genbox.FastCodeSign.Internal;
 using Genbox.FastCodeSign.Internal.Extensions;
@@ -169,10 +170,15 @@ public sealed class PeFormatHandler : IFormatHandler
 
         // Docs/authenticode_pe.pdf, "SignerInfo" and "SpcSpOpusInfo" (pp. 8-9, 11-12).
         SpcSpOpusInfo oi = new SpcSpOpusInfo(null, null);
-        SpcStatementType st = new SpcStatementType([new Oid(OidConstants.MsKeyPurpose, "SPC_INDIVIDUAL_SP_KEY_PURPOSE_OBJID")]);
-
         signer.SignedAttributes.Add(new AsnEncodedData(SpcSpOpusInfo.ObjectIdentifier, oi.Encode()));
-        signer.SignedAttributes.Add(new AsnEncodedData(SpcStatementType.ObjectIdentifier, st.Encode()));
+
+        // Like Windows (SignerSignEx3), write the optional SpcStatementType only for a certificate with the code signing EKU, not for one without an EKU
+        // extension or with other EKUs
+        if (signOptions.Certificate.HasExtendedKeyUsage(OidConstants.CodeSigningEku))
+        {
+            SpcStatementType st = new SpcStatementType([new Oid(OidConstants.MsKeyPurpose, "SPC_INDIVIDUAL_SP_KEY_PURPOSE_OBJID")]);
+            signer.SignedAttributes.Add(new AsnEncodedData(SpcStatementType.ObjectIdentifier, st.Encode()));
+        }
 
         configureSigner?.Invoke(signer);
 

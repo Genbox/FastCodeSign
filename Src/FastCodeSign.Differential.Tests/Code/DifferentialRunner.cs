@@ -75,7 +75,7 @@ internal static class DifferentialRunner
         {
             try
             {
-                CompareOutputs(windows!, ours!, tc, format, failures, ref observed);
+                CompareOutputs(windows!, ours!, tc, format, failures);
             }
             catch (Exception ex) when (ex is InvalidDataException or AsnContentException or ArgumentException)
             {
@@ -96,7 +96,7 @@ internal static class DifferentialRunner
         return observed;
     }
 
-    private static void CompareOutputs(byte[] windows, byte[] ours, SigningCase tc, FileFormat format, List<string> failures, ref KnownDifference observed)
+    private static void CompareOutputs(byte[] windows, byte[] ours, SigningCase tc, FileFormat format, List<string> failures)
     {
         bool deterministic = SigningKeys.IsDeterministic(tc.Key);
 
@@ -146,7 +146,7 @@ internal static class DifferentialRunner
             oursCms = ExtractScriptCms(ours, tc.Extension);
         }
 
-        foreach (string diff in CmsComparer.Compare(windowsCms, oursCms, SigningKeys.Get(tc.Key), deterministic, tc.TimestampHash, ref observed))
+        foreach (string diff in CmsComparer.Compare(windowsCms, oursCms, SigningKeys.Get(tc.Key), deterministic, tc.TimestampHash))
             failures.Add("CMS " + diff);
     }
 

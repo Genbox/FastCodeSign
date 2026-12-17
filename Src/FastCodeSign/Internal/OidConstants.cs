@@ -15,6 +15,7 @@ internal static class OidConstants
     internal const string MsCounterSign = "1.3.6.1.4.1.311.3.3.1"; // Timestamping signature (Ms-CounterSign)
     internal const string Rfc3161TimestampToken = "1.2.840.113549.1.9.16.2.14"; // id-aa-timeStampToken (RFC 3161 appendix A)
     internal const string MsKeyPurpose = "1.3.6.1.4.1.311.2.1.21"; // SPC_INDIVIDUAL_SP_KEY_PURPOSE_OBJID
+    internal const string CodeSigningEku = "1.3.6.1.5.5.7.3.3"; // id-kp-codeSigning
     internal const string SigningTime = "1.2.840.113549.1.9.5"; // SigningTime attribute
     internal const string ApplePListAttrOid = "1.2.840.113635.100.9.1";
     internal const string AppleHashAttrOid = "1.2.840.113635.100.9.2";

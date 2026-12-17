@@ -7,12 +7,5 @@ namespace Genbox.FastCodeSign.Differential.Tests.Code;
 [Flags]
 internal enum KnownDifference
 {
-    None = 0,
-
-    /// <summary>
-    /// Windows (SignerSignEx3) writes the SpcStatementType signed attribute only when the signing certificate has the code signing EKU; for a certificate
-    /// without an EKU extension, or with other EKUs, it leaves it out. FastCodeSign always writes it. The attribute is optional (Authenticode PE specification,
-    /// "Authenticode-Specific SignerInfo Authenticated Attributes"), so verifiers accept both.
-    /// </summary>
-    StatementTypeWithoutCodeSigningEku = 128
+    None = 0
 }
