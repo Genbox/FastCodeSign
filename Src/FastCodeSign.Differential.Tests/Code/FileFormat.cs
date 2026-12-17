@@ -6,5 +6,6 @@ internal enum FileFormat
     Pe,
     Script,
     Catalog,
-    Cab
+    Cab,
+    Msi
 }

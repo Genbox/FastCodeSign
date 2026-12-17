@@ -116,6 +116,13 @@ internal static class DifferentialRunner
         if (deterministic && windows.AsSpan().SequenceEqual(ours))
             return;
 
+        // Windows and FastCodeSign lay out compound files differently, so installer files are compared by their entries
+        if (format == FileFormat.Msi)
+        {
+            CompareMsi(input, windows, ours, tc, deterministic, failures);
+            return;
+        }
+
         // Editing a signature signs nothing, and the timestamp authority answers equal requests with equal tokens, so the files must be identical
         if (tc.IsEdit)
         {
@@ -299,8 +306,11 @@ internal static class DifferentialRunner
         if (tc.Extension == ".cat" && HasNestedSignature(windows))
             expectedWindows = WinVerifyTrustResult.TRUST_E_NOSIGNATURE;
 
-        CheckWindows(ours, "the FastCodeSign signature");
-        CheckWindows(windows, "its own signature");
+        CheckWindows(ours, "the FastCodeSign signature", expectedWindows);
+
+        // WinVerifyTrust rejects an installer file that ends with the first sector of a chain, as it does not count that sector when it checks for data after
+        // the end, also one that Windows signed itself. FastCodeSign lays out its files so they do not end that way.
+        CheckWindows(windows, "its own signature", tc.Extension == ".msi" && expectedWindows == null && MsiEndsWithChainStart(windows) ? WinVerifyTrustResult.TRUST_E_BAD_DIGEST : expectedWindows);
 
         // An appended signature is nested in an existing one by another key, whose root must be trusted too, and only the appended signature is timestamped
         X509Certificate2[] otherRoots = tc.Append || tc.IsEdit ? [.. SigningCase.KeyMatrix.Select(x => SigningKeys.GetRoot(x.Key)).Distinct()] : [];
@@ -328,12 +338,12 @@ internal static class DifferentialRunner
             failures.Add($"FastCodeSign throws when verifying: {ex.GetType().Name}: {ex.Message}");
         }
 
-        void CheckWindows(byte[] data, string what)
+        void CheckWindows(byte[] data, string what, WinVerifyTrustResult? expectedResult)
         {
             bool accepted = Signers.WindowsAcceptsIntegrity(data, tc.Extension, out WinVerifyTrustResult result);
 
-            if (expectedWindows is WinVerifyTrustResult expected ? result != expected : !accepted)
-                failures.Add($"WinVerifyTrust returns {result} for {what}; expected {(expectedWindows?.ToString() ?? "SUCCESS or CERT_E_UNTRUSTEDROOT")}.");
+            if (expectedResult is WinVerifyTrustResult expected ? result != expected : !accepted)
+                failures.Add($"WinVerifyTrust returns {result} for {what}; expected {(expectedResult?.ToString() ?? "SUCCESS or CERT_E_UNTRUSTEDROOT")}.");
         }
 
         bool HasTrustedTimestamp(CodeSignVerificationResult result)
@@ -345,6 +355,27 @@ internal static class DifferentialRunner
         }
 
         static string Chains(CodeSignVerificationResult result) => string.Join("; ", result.Signers.Select(x => $"[{string.Join(", ", x.ChainStatuses.Select(s => s.Status))}]"));
+    }
+
+    /// <summary>Whether the last sector of a compound file is no sector's successor in the FAT, so it starts a chain or is free.</summary>
+    private static bool MsiEndsWithChainStart(byte[] data)
+    {
+        int sectorSize = 1 << ReadUInt16LittleEndian(data.AsSpan(0x1E));
+        int headerSpace = Math.Max(512, sectorSize);
+        uint last = (uint)(((data.Length - headerSpace) / sectorSize) - 1);
+        int fatSectors = (int)Math.Min(109, ReadUInt32LittleEndian(data.AsSpan(0x2C)));
+
+        for (int i = 0; i < fatSectors; i++)
+        {
+            int offset = headerSpace + ((int)ReadUInt32LittleEndian(data.AsSpan(0x4C + (i * 4))) * sectorSize);
+            for (int j = 0; j < sectorSize; j += 4)
+            {
+                if (ReadUInt32LittleEndian(data.AsSpan(offset + j)) == last)
+                    return false;
+            }
+        }
+
+        return true;
     }
 
     private static bool HasNestedSignature(byte[] data)
@@ -407,6 +438,64 @@ internal static class DifferentialRunner
     }
 
     private static void Blank(byte[] data, int offset, int length) => data.AsSpan(offset, length).Clear();
+
+    /// <summary>The entries must be the same, except the signature stream, which holds equal signatures by the CMS rules, or the same bytes after an edit.</summary>
+    private static void CompareMsi(byte[] input, byte[] windows, byte[] ours, SigningCase tc, bool deterministic, List<string> failures)
+    {
+        const string signatureStream = "\u0005DigitalSignature";
+        IReadOnlyList<CompoundFileEntry> w = ReadCompoundFile(windows);
+        IReadOnlyList<CompoundFileEntry> o = ReadCompoundFile(ours);
+
+        static string Describe(IEnumerable<CompoundFileEntry> entries) => string.Join(", ", entries.Select(x => x.Path.Replace("\u0005", "\\5", StringComparison.Ordinal)));
+
+        if (!w.Select(x => x.Path).SequenceEqual(o.Select(x => x.Path), StringComparer.Ordinal))
+        {
+            failures.Add($"The installer entries differ: Windows [{Describe(w)}], FastCodeSign [{Describe(o)}].");
+            return;
+        }
+
+        byte[]? windowsCms = null;
+        byte[]? oursCms = null;
+
+        for (int i = 0; i < w.Count; i++)
+        {
+            if (w[i].IsStorage != o[i].IsStorage || w[i].Clsid != o[i].Clsid)
+                failures.Add($"The installer entry {Describe([w[i]])} differs in type or class.");
+            else if (w[i].Path == signatureStream && !tc.IsEdit)
+            {
+                windowsCms = w[i].Data;
+                oursCms = o[i].Data;
+            }
+            else if (!w[i].Data.AsSpan().SequenceEqual(o[i].Data))
+                failures.Add($"The installer stream {Describe([w[i]])} differs (Windows {w[i].Data.Length} bytes, FastCodeSign {o[i].Data.Length}).");
+        }
+
+        if (windowsCms == null || oursCms == null)
+        {
+            if (!tc.IsEdit)
+                failures.Add("The installer has no signature stream.");
+
+            return;
+        }
+
+        bool appended = tc.Append && CodeSignProvider.FromData(input.ToArray(), null, "file" + tc.Extension).HasSignature();
+        foreach (string diff in CmsComparer.Compare(windowsCms, oursCms, SigningKeys.Get(tc.Key), deterministic, tc.TimestampHash, appended))
+            failures.Add("CMS " + diff);
+    }
+
+    private static IReadOnlyList<CompoundFileEntry> ReadCompoundFile(byte[] data)
+    {
+        string path = Workspace.NewFile(".msi");
+        try
+        {
+            File.WriteAllBytes(path, data);
+            return CompoundFileReader.Read(path);
+        }
+        finally
+        {
+            Workspace.Delete(path);
+        }
+    }
 
     private static int Asn1Length(byte[] data)
     {

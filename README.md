@@ -95,6 +95,12 @@ Windows cabinet files:
 
 * cab: Cabinet files
 
+Windows Installer files:
+
+* msi: Windows Installer databases
+* msp: Windows Installer patches
+* mst: Windows Installer transforms
+
 #### macOS code sign
 
 * Mach-O files
@@ -107,7 +113,6 @@ Windows cabinet files:
 * manifest: Application manifest file
 * application: ClickOnce deployment manifest file
 * xap: Silverlight Application file
-* msi: Windows Installer file
 * wsf, vbe, jse: Windows Script Host job and encoded script files
 
 ### Mach Object signatures
