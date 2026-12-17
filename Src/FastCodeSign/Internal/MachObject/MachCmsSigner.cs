@@ -14,9 +14,9 @@ internal static class MachCmsSigner
 {
     private const string CodeSigningEkuOid = "1.3.6.1.5.5.7.3.3";
 
-    internal static SignedCms Sign(SignOptions signOptions, byte[] directory, byte[] cdHash, Action<CmsSigner>? configureSigner)
+    /// <summary>Signs the first CodeDirectory, and binds every CodeDirectory (the first and its alternates, in slot order) with the signed hash attributes.</summary>
+    internal static SignedCms Sign(SignOptions signOptions, IReadOnlyList<(HashAlgorithmName Algorithm, byte[] Blob, byte[] Hash)> directories, Action<CmsSigner>? configureSigner)
     {
-        HashAlgorithmName hashAlgo = signOptions.HashAlgorithm;
         X509Certificate2 cert = signOptions.Certificate;
 
         // codesign finds no valid identity for a certificate outside its validity period, or without the code signing EKU, even one without an EKU extension
@@ -34,25 +34,15 @@ internal static class MachCmsSigner
 
         signer.SignedAttributes.Add(new Pkcs9SigningTime());
 
-        signer.SignedAttributes.Add(MakeAttribute(OidConstants.AppleHashAttrOid,
-            EncodeSeq(hashAlgo.ToOidString(), cdHash)));
+        // The hash of each CodeDirectory with its own algorithm, and the list of their hashes cut to 20 bytes, as codesign writes them
+        AsnEncodedDataCollection hashes = [];
+        foreach ((HashAlgorithmName algorithm, _, byte[] hash) in directories)
+            hashes.Add(new AsnEncodedData(OidConstants.AppleHashAttrOid, EncodeSeq(algorithm.ToOidString(), hash)));
 
-        signer.SignedAttributes.Add(MakeAttribute(OidConstants.ApplePListAttrOid,
-            EncodeString(Encoding.UTF8.GetBytes($"""
-                                                 <?xml version="1.0" encoding="UTF-8"?>
-                                                 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-                                                 <plist version="1.0">
-                                                 <dict>
-                                                     <key>cdhashes</key>
-                                                     <array>
-                                                         <data>
-                                                         {Convert.ToBase64String(cdHash.AsSpan(0, 20))}
-                                                         </data>
-                                                     </array>
-                                                 </dict>
-                                                 </plist>
+        signer.SignedAttributes.Add(new CryptographicAttributeObject(new Oid(OidConstants.AppleHashAttrOid), hashes));
 
-                                                 """.Replace("    ", "\t", StringComparison.Ordinal).ReplaceLineEndings("\n")))));
+        Dictionary<string, object> cdHashes = new Dictionary<string, object>(StringComparer.Ordinal) { { "cdhashes", directories.Select(x => (object)x.Hash[..20]).ToArray() } };
+        signer.SignedAttributes.Add(MakeAttribute(OidConstants.ApplePListAttrOid, EncodeString(PListSerializer.Serialize(cdHashes))));
 
         configureSigner?.Invoke(signer);
 
@@ -68,7 +58,7 @@ internal static class MachCmsSigner
                 signer.Certificates.Add(certificate);
         }
 
-        ContentInfo contentInfo = new ContentInfo(directory);
+        ContentInfo contentInfo = new ContentInfo(directories[0].Blob);
         SignedCms signed = new SignedCms(contentInfo, true);
         signed.ComputeSignature(signer, signOptions.Silent);
 

@@ -83,6 +83,15 @@ internal static class MacBundles
             App(app);
             Framework(app);
         }, true);
+        // For macOS 10.9, codesign signs each Mach-O file with a SHA-1 and a SHA-256 CodeDirectory, and seals each file with both hashes
+        yield return new BundleCase("app/macos10.9-default-digest", app =>
+        {
+            static byte[] old(string type) => MachCases.Compile(MachCases.SmallSource, type, "x86_64", "10.9");
+            App(app, old("exe"));
+            Resources(app);
+            WriteExecutable(Path.Combine(app, "Contents", "MacOS", "helper"), old("exe"));
+            WriteExecutable(Path.Combine(app, "Contents", "Frameworks", "libold.dylib"), old("dylib"));
+        }, DefaultDigest: true);
         yield return new BundleCase(TamperCase, app =>
         {
             App(app);
@@ -195,7 +204,10 @@ internal static class MacBundles
 
     internal static void SignWithCodesign(string app, BundleCase tc)
     {
-        List<string> args = ["--sign", MacKeychain.GetIdentity(Key), "--keychain", MacKeychain.KeychainPath, "--timestamp=none", "--force", "--deep", "--digest-algorithm=sha256"];
+        List<string> args = ["--sign", MacKeychain.GetIdentity(Key), "--keychain", MacKeychain.KeychainPath, "--timestamp=none", "--force", "--deep"];
+
+        if (!tc.DefaultDigest)
+            args.Add("--digest-algorithm=sha256");
 
         if (tc.Runtime)
             args.Add("--options=runtime");
@@ -221,7 +233,11 @@ internal static class MacBundles
                 entitlements.Add(entitlement.Key, entitlement.Value);
         }
 
-        CodeSign.SignBundle(app, new SignOptions { Certificate = SigningKeys.Get(Key), HashAlgorithm = HashAlgorithmName.SHA256 }, new AppBundleOptions
+        SignOptions options = new SignOptions { Certificate = SigningKeys.Get(Key) };
+        if (!tc.DefaultDigest)
+            options.HashAlgorithm = HashAlgorithmName.SHA256;
+
+        CodeSign.SignBundle(app, options, new AppBundleOptions
         {
             SigningFlags = tc.Runtime ? MachObjectSigningFlags.HardenedRuntime : MachObjectSigningFlags.None,
             Entitlements = entitlements

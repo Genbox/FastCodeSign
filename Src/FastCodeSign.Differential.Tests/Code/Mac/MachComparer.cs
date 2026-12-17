@@ -197,20 +197,7 @@ internal static class MachComparer
             return;
         }
 
-        // Without --digest-algorithm, codesign signs a file for an old deployment target with a SHA-1 CodeDirectory and an alternate SHA-256 one. FastCodeSign writes
-        // the SHA-256 one alone, so it is compared with codesign's alternate. The CMS then differs in the CodeDirectory hashes it signs, and is not compared.
-        bool dual = false;
-        if (tc.DefaultDigest && cs.Blobs.FirstOrDefault(x => x.Slot is >= 0x1000 and < 0x1005) is { } alternate && !os.Blobs.Any(x => x.Slot is >= 0x1000 and < 0x1005)
-            && cs.Blobs.First(x => x.Slot == 0) is { } sha1 && CodeDirectory.Read(sha1.Data).HashType == 1 && CodeDirectory.Read(alternate.Data).HashType == 2
-            && Tolerate(MacKnownDifference.DualCodeDirectories, ref observed))
-        {
-            dual = true;
-            cs = cs with { Blobs = [.. cs.Blobs.Where(x => x.Slot != 0 && x != alternate && x.Slot != MachLayout.CmsSlot).Prepend(alternate with { Slot = 0 })] };
-            os = os with { Blobs = [.. os.Blobs.Where(x => x.Slot != MachLayout.CmsSlot)] };
-        }
-
-        if (!dual)
-            CheckSpace(diffs, name, cs, os);
+        CheckSpace(diffs, name, cs, os);
         CheckLinkEdit(diffs, $"{name} codesign", c, cData.Length);
         CheckLinkEdit(diffs, $"{name} FastCodeSign", o, oData.Length);
 
@@ -270,9 +257,6 @@ internal static class MachComparer
         MachLayout.Blob? cCms = cs.Blobs.FirstOrDefault(x => x.Slot == MachLayout.CmsSlot);
         MachLayout.Blob? oCms = os.Blobs.FirstOrDefault(x => x.Slot == MachLayout.CmsSlot);
 
-        if (dual)
-            return;
-
         if (cCms == null || oCms == null)
             diffs.Add($"{name} CMS: codesign {(cCms == null ? "none" : "present")}, FastCodeSign {(oCms == null ? "none" : "present")}");
         else
@@ -291,15 +275,18 @@ internal static class MachComparer
     }
 
     /// <summary>
-    /// The SuperBlob header, an index entry per blob, the blobs other than the CMS, the CMS blob header and 18,000 bytes for the CMS, aligned to 16 bytes.
-    /// codesign estimates a CodeDirectory of version 0x20500 or later without the 8 bytes of its runtime fields, so they are not counted.
+    /// The SuperBlob header, an index entry per blob, the blobs other than the CMS and 18,000 bytes for the CMS without its blob header, aligned to 16 bytes.
+    /// codesign estimates each CodeDirectory at its size for version 0x20500 (CodeDirectory::Builder::size), so an older one counts the fields it lacks too.
     /// </summary>
     private static int Space(MachLayout.Signature signature)
     {
         int indexes = signature.Blobs.Length;
-        int blobs = signature.Blobs.Where(x => x.Slot != MachLayout.CmsSlot).Sum(x => x.Data.Length - (x.Magic == MachLayout.CodeDirectoryMagic && ReadUInt32BigEndian(x.Data.AsSpan(8)) >= 0x20500 ? 8 : 0));
-        return (12 + (8 * indexes) + blobs + 8 + CmsSizeEstimate + 15) & ~15;
+        int blobs = signature.Blobs.Where(x => x.Slot != MachLayout.CmsSlot).Sum(x => x.Data.Length + (x.Magic == MachLayout.CodeDirectoryMagic ? MissingHeaderFields(ReadUInt32BigEndian(x.Data.AsSpan(8))) : 0));
+        return (12 + (8 * indexes) + blobs + CmsSizeEstimate + 15) & ~15;
     }
+
+    /// <summary>The bytes of the version 0x20500 header that a CodeDirectory of an older version lacks: the team offset, the 64-bit code limit, the executable segment and the runtime fields.</summary>
+    private static int MissingHeaderFields(uint version) => (version < 0x20200 ? 4 : 0) + (version < 0x20300 ? 12 : 0) + (version < 0x20400 ? 24 : 0) + (version < 0x20500 ? 8 : 0);
 
     /// <summary>__LINKEDIT must end where the signature space ends, which is the end of the slice.</summary>
     private static void CheckLinkEdit(List<string> diffs, string name, MachLayout.Slice slice, int sliceLength)

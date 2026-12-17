@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using Genbox.FastCodeSign.Abstracts;
@@ -124,11 +125,24 @@ internal static class ResourceSealVerifier
             return string.Equals(fsi.LinkTarget, expectedTarget, StringComparison.Ordinal);
         }
 
-        if (dict.TryGetValue("hash2", out object? hash2Obj) && hash2Obj is byte[] hash2)
-            return IsRegularFile(fullPath) && ValidateFileHash(fullPath, hash2, HashAlgorithmName.SHA256);
+        // A file is sealed with a hash for each of the bundle's CodeDirectory hashes. Every hash there must match, and there must be one.
+        bool hashed = false;
+        foreach (HashAlgorithmName algorithm in (HashAlgorithmName[])[HashAlgorithmName.SHA1, HashAlgorithmName.SHA256, HashAlgorithmName.SHA384])
+        {
+            if (!dict.TryGetValue(HashKey(algorithm), out object? hashObj))
+                continue;
 
-        return false;
+            if (hashObj is not byte[] hash || !IsRegularFile(fullPath) || !ValidateFileHash(fullPath, hash, algorithm))
+                return false;
+
+            hashed = true;
+        }
+
+        return hashed;
     }
+
+    /// <summary>The key of a file's hash in the seal, as Apple's ResourceBuilder::hashName names it: "hash" for SHA-1, otherwise "hash" and the CodeDirectory hash type.</summary>
+    internal static string HashKey(HashAlgorithmName algorithm) => algorithm == HashAlgorithmName.SHA1 ? "hash" : "hash" + CodeDirectoryBuilder.GetHashType(algorithm).ToString(CultureInfo.InvariantCulture);
 
     [SuppressMessage("Security", "CA5350:Do Not Use Weak Cryptographic Algorithms", Justification = "The legacy CodeResources 'files' seal is defined by Apple to use SHA-1.")]
     [SuppressMessage("Security", "S4790:Using weak hashing algorithms is security-sensitive", Justification = "The legacy CodeResources 'files' seal is defined by Apple to use SHA-1.")]
@@ -138,7 +152,7 @@ internal static class ResourceSealVerifier
             return false;
 
         using FileStream fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        byte[] actual = algo == HashAlgorithmName.SHA256 ? SHA256.HashData(fs) : SHA1.HashData(fs);
+        byte[] actual = CryptographicOperations.HashData(algo, fs);
         return expectedHash.SequenceEqual(actual);
     }
 
@@ -204,7 +218,10 @@ internal static class ResourceSealVerifier
             return false;
         }
 
-        ReadOnlySpan<byte> cdHash = digest.Length > 20 ? digest.AsSpan(0, 20) : digest;
+        // The seal names nested code by the hash of its strongest CodeDirectory, which the signature check has bound to the CMS
+        if (!MachObjectFormatHandler.TryGetCdHash(signedCms, out byte[]? cdHash))
+            return false;
+
         matchesCdHash = cdHash.SequenceEqual(expectedCdHash);
         return true;
     }

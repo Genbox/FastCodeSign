@@ -16,7 +16,6 @@ public class MacKnownDifferenceTests
         MacKnownDifference observed = MacDifferentialRunner.Run(MachCases.Get("entitlements/mixed-unsorted"))
                                       | MacDifferentialRunner.Run(MachCases.Get("options/x86_64/certificates/RsaNonAsciiSubject"))
                                       | MacDifferentialRunner.Run(MachCases.Get("options/x86_64/certificates/RsaChain"))
-                                      | MacDifferentialRunner.Run(MachCases.Get("digest/x86_64/default-macos10.9"))
                                       | MacDifferentialRunner.Run(MachCases.Get("handmade/i386/exe"))
                                       | MacBundles.Run(MacBundles.Get("app/dylib"));
         Assert.Null(MacVerifyTests.VerifyAppleSigned("/usr/bin/diff", ref observed));

@@ -21,6 +21,12 @@ internal class MachOContext : IContext
     /// <summary>The SDK version from LC_BUILD_VERSION or LC_VERSION_MIN_*, encoded as xxxx.yy.zz in nibbles, or 0 when there is none.</summary>
     internal uint SdkVersion { get; init; }
 
+    /// <summary>
+    /// The platform (PLATFORM_MACOS is 1, PLATFORM_IOS 2, PLATFORM_TVOS 3, PLATFORM_WATCHOS 4) and the minimum OS version, encoded like <see cref="SdkVersion" />,
+    /// as Apple's MachOBase::version reads them: from the first LC_BUILD_VERSION, or else the first LC_VERSION_MIN_*. Both are 0 when there is neither.
+    /// </summary>
+    internal (uint Platform, uint MinVersion) Deployment { get; init; }
+
     /// <summary>The file range of the __TEXT,__info_plist section, which command line tools embed their Info.plist in, if there is one.</summary>
     internal (ulong Offset, ulong Size)? InfoPlist { get; init; }
 
@@ -61,6 +67,8 @@ internal class MachOContext : IContext
         (ulong Offset, ulong Size)? infoPlist = null;
         CodeSignatureHeader? codeSignature = null;
         uint sdkVersion = 0;
+        (uint Platform, uint MinVersion)? buildVersion = null;
+        (uint Platform, uint MinVersion)? minVersion = null;
 
         for (int i = 0; i < machHeader.NumberOfCommands; i++)
         {
@@ -126,6 +134,7 @@ internal class MachOContext : IContext
                         throw new InvalidDataException("The Mach Object build version load command is truncated.");
 
                     sdkVersion = ReadU32(data[(offset + 16)..], le);
+                    buildVersion ??= (ReadU32(data[(offset + 8)..], le), ReadU32(data[(offset + 12)..], le));
                     break;
                 case LoadCommandType.VERSION_MIN_MACOSX or LoadCommandType.VERSION_MIN_IPHONEOS or LoadCommandType.VERSION_MIN_TVOS or LoadCommandType.VERSION_MIN_WATCHOS:
                     // version_min_command { cmd, cmdsize, version, sdk }
@@ -133,6 +142,13 @@ internal class MachOContext : IContext
                         throw new InvalidDataException("The Mach Object minimum version load command is truncated.");
 
                     sdkVersion = ReadU32(data[(offset + 12)..], le);
+                    minVersion ??= (lcHeader.Type switch
+                    {
+                        LoadCommandType.VERSION_MIN_MACOSX => 1u,
+                        LoadCommandType.VERSION_MIN_IPHONEOS => 2u,
+                        LoadCommandType.VERSION_MIN_TVOS => 3u,
+                        _ => 4u
+                    }, ReadU32(data[(offset + 8)..], le));
                     break;
             }
 
@@ -164,6 +180,7 @@ internal class MachOContext : IContext
             LinkEdit = linkEdit,
             Text = text,
             SdkVersion = sdkVersion,
+            Deployment = buildVersion ?? minVersion ?? (0, 0),
             InfoPlist = infoPlist
         };
     }

@@ -60,10 +60,13 @@ internal static class MacSigners
         {
             Certificate = certificate,
             AdditionalCertificates = SigningKeys.GetIntermediates(tc.Key),
-            HashAlgorithm = tc.DefaultDigest ? new SignOptions { Certificate = certificate }.HashAlgorithm : tc.Hash,
             ExistingSignatureBehavior = ExistingSignatureBehavior.Replace,
             Timestamp = tc.Timestamp ? new TimestampOptions { TimestampAuthorityUri = TimestampAuthority.Instance.Url, HashAlgorithm = HashAlgorithmName.SHA256 } : null
         };
+
+        // Like codesign without --digest-algorithm, FastCodeSign chooses the CodeDirectories itself when the hash is not set
+        if (!tc.DefaultDigest)
+            options.HashAlgorithm = tc.Hash;
 
         Entitlements? entitlements = null;
         if (tc.Entitlements != null)

@@ -12,7 +12,34 @@ internal static class CodeDirectoryBuilder
     private const int CmsSizeEst = 18_000;
     internal const int PageSize = 4096;
 
-    internal static MachObjectInfo Build(MachOContext context, ReadOnlySpan<byte> data, HashAlgorithmName hashAlgo, MachSigningInputs inputs, out byte[] cdBlob, out byte[] cdHash)
+    /// <summary>
+    /// The CodeDirectory hashes codesign writes. With --digest-algorithm, that one. Without it (MachORep::prepareForSigning), a SHA-1 CodeDirectory and an alternate
+    /// SHA-256 one when any architecture targets a system that does not know SHA-256 CodeDirectories for certain, and otherwise SHA-256 alone.
+    /// </summary>
+    internal static HashAlgorithmName[] ChooseHashAlgorithms(SignOptions signOptions, IEnumerable<MachOContext> slices)
+    {
+        if (signOptions.HasHashAlgorithm)
+            return [signOptions.HashAlgorithm];
+
+        foreach (MachOContext slice in slices)
+        {
+            uint limit = slice.Deployment.Platform switch
+            {
+                1 => 0x000A0B04, // macOS 10.11.4 had the first proper SHA-256 support
+                2 or 3 => 0x000B0000, // iOS 11 and tvOS 11
+                4 => 0x000C0000, // watchOS 12 (watchOS 26) prefers SHA-256 over SHA-1
+                _ => 0 // Other platforms, and code without a version, are taken to know SHA-256
+            };
+
+            if (slice.Deployment.MinVersion < limit)
+                return [HashAlgorithmName.SHA1, HashAlgorithmName.SHA256];
+        }
+
+        return [HashAlgorithmName.SHA256];
+    }
+
+    /// <summary>Builds a CodeDirectory for each hash algorithm: the first in slot 0, the others in the alternate CodeDirectory slots.</summary>
+    internal static MachObjectInfo Build(MachOContext context, ReadOnlySpan<byte> data, IReadOnlyList<HashAlgorithmName> hashAlgorithms, MachSigningInputs inputs, out (HashAlgorithmName Algorithm, byte[] Blob, byte[] Hash)[] directories)
     {
         string identifier = inputs.Identifier;
         string? teamId = inputs.TeamId;
@@ -58,22 +85,25 @@ internal static class CodeDirectoryBuilder
         Supports version = inputs.DirectoryFlags.HasFlag(CdFlags.Runtime) && context.SdkVersion != 0 ? Supports.SupportsPreEncrypt : Supports.SupportsExecSegment;
 
         ulong codeLimit = Align(linkEditEnd, 16); // Start of SuperBlob (16 byte aligned)
-        int cdSize = GetCodeDirectorySize(version, hashAlgo, identifier, teamId, codeLimit, maxSlot, out int idOffset, out int teamIdOffset, out int hashesOffset);
+        if (hashAlgorithms.Count is 0 or > 6)
+            throw new ArgumentOutOfRangeException(nameof(hashAlgorithms), "A signature holds one to six CodeDirectories.");
 
-        cdBlob = new byte[cdSize];
-        blobs.Add(CsSlot.CodeDirectory, cdBlob);
+        // The sizes of all CodeDirectories are needed for the reserved space, which the headers hold, before any is hashed
+        byte[][] cdBlobs = new byte[hashAlgorithms.Count][];
+        for (int i = 0; i < cdBlobs.Length; i++)
+        {
+            cdBlobs[i] = new byte[GetCodeDirectorySize(version, hashAlgorithms[i], identifier, teamId, codeLimit, maxSlot, out _, out _, out _)];
+            blobs.Add(i == 0 ? CsSlot.CodeDirectory : (CsSlot)((uint)CsSlot.AlternateCodeDirectories + (uint)(i - 1)), cdBlobs[i]);
+        }
 
-        Span<byte> cdSpan = cdBlob.AsSpan();
-        WriteCodeDirectoryHeader(ref cdSpan, version, context.SdkVersion, identifier, teamId, hashAlgo, maxSlot, codeLimit, context.Text, inputs.DirectoryFlags, segFlags, cdSize, idOffset, teamIdOffset, hashesOffset);
-
-        // The space codesign reserves, so the header fields that hold it (and the code page they are in) are the same: the SuperBlob header, the blobs with
-        // their index entries, and the CMS blob with its index entry, wrapper header and estimated size. codesign estimates a version 0x20500 CodeDirectory
-        // without its 8 bytes of runtime fields, observed on macOS 15 and checked by the differential tests.
-        int runtimeFields = version >= Supports.SupportsPreEncrypt ? RuntimeHeader.StructSize : 0;
-        uint sbSize = Align((uint)(SuperBlobHeader.StructSize // SuperBlob header size
-                                   + BlobIndex.StructSize + BlobWrapper.StructSize + CmsSizeEst //CMS index entry, wrapper header size and estimated cms size
-                                   + blobs.Sum(x => x.Value.Length + BlobIndex.StructSize) //Size of all the other blobs
-                                   - runtimeFields), 16);
+        // The space codesign reserves, so the header fields that hold it (and the code page they are in) are the same. SuperBlob::Maker::size in Security counts
+        // the SuperBlob header, an index entry per blob, the other blobs, each CodeDirectory at the size the builder estimates for version 0x20500 whatever
+        // version it writes, and the CMS at 18,000 bytes without a blob header, aligned to 16 bytes
+        int estimatedDirectories = hashAlgorithms.Sum(x => GetCodeDirectorySize(Supports.SupportsPreEncrypt, x, identifier, teamId, codeLimit, maxSlot, out _, out _, out _));
+        uint sbSize = Align((uint)(SuperBlobHeader.StructSize
+                                   + (BlobIndex.StructSize * (blobs.Count + 1))
+                                   + blobs.Sum(x => x.Value.Length) - cdBlobs.Sum(x => x.Length) + estimatedDirectories
+                                   + CmsSizeEst), 16);
 
         //We need to update the header etc. before adding the CodeDirectory as it calculates page hashes, and they otherwise won't be correct.
         //Create a temporary storage for patching the header (paged aligned to make things easier down the road)
@@ -90,8 +120,17 @@ internal static class CodeDirectoryBuilder
         int padLen = checked((int)(codeLimit - linkEditEnd));
         WriteHeaders(patch, context, codeLimit, padLen, sbSize);
 
-        using (IncrementalHash hasher = IncrementalHash.CreateHash(hashAlgo))
+        directories = new (HashAlgorithmName, byte[], byte[])[cdBlobs.Length];
+
+        for (int i = 0; i < cdBlobs.Length; i++)
         {
+            HashAlgorithmName hashAlgo = hashAlgorithms[i];
+            byte[] cdBlob = cdBlobs[i];
+            int cdSize = GetCodeDirectorySize(version, hashAlgo, identifier, teamId, codeLimit, maxSlot, out int idOffset, out int teamIdOffset, out int hashesOffset);
+            Span<byte> cdSpan = cdBlob.AsSpan();
+            WriteCodeDirectoryHeader(ref cdSpan, version, context.SdkVersion, identifier, teamId, hashAlgo, maxSlot, codeLimit, context.Text, inputs.DirectoryFlags, segFlags, cdSize, idOffset, teamIdOffset, hashesOffset);
+
+            using IncrementalHash hasher = IncrementalHash.CreateHash(hashAlgo);
             byte hashSize = hashAlgo.GetSize();
 
             HashSpecialSlots(ref cdSpan, specialSlots, maxSlot, hasher, hashSize);
@@ -103,7 +142,7 @@ internal static class CodeDirectoryBuilder
                 HashCodeSlots(cdSpan, data, padLen, codeLimit - (ulong)patch.Length, hasher, hashSize);
 
             hasher.AppendData(cdBlob);
-            cdHash = hasher.GetHashAndReset();
+            directories[i] = (hashAlgo, cdBlob, hasher.GetHashAndReset());
         }
 
         return new MachObjectInfo

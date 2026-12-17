@@ -504,6 +504,55 @@ public class MachObjectSecurityTests
         Assert.Equal(SignatureIntegrityStatus.Invalid, provider.VerifySignature().IntegrityStatus);
     }
 
+    /// <summary>
+    /// Like codesign, the default for a file built for macOS before 10.11.4 is a SHA-1 CodeDirectory with an alternate SHA-256 one, and a SHA-256 one for a newer
+    /// file. A hash set in the options always gives that one CodeDirectory.
+    /// </summary>
+    [Theory]
+    [InlineData("Signed/MachO/macho_dual_signed.dat", false, new[] { 1, 2 })]
+    [InlineData("Signed/MachO/macho_dual_signed.dat", true, new[] { 2 })]
+    [InlineData("Unsigned/MachO/macho_unsigned.dat", false, new[] { 2 })]
+    public void DefaultHashesFollowTheDeploymentTarget(string file, bool setSha256, int[] hashTypes)
+    {
+        MemoryAllocation allocation = new MemoryAllocation(File.ReadAllBytes(Path.Combine(Constants.FilesDir, file)));
+        CodeSignProvider provider = CodeSignProvider.FromAllocation(allocation, new MachObjectFormatHandler());
+        using X509Certificate2 certificate = Constants.GetCert();
+
+        provider.TryRemoveSignature(true);
+
+        SignOptions options = new SignOptions { Certificate = certificate };
+        if (setSha256)
+            options.HashAlgorithm = HashAlgorithmName.SHA256;
+
+        provider.WriteSignature(provider.CreateSignature(options, new MachObjectFormatOptions { Identifier = "macho" }));
+        byte[] signed = allocation.GetSpan().ToArray();
+
+        // The hash type is at offset 37 of a CodeDirectory: the primary is in slot 0, the alternates from slot 0x1000
+        List<int> written = [];
+        foreach (uint slot in (uint[])[0, 0x1000, 0x1001])
+        {
+            if (TryFindBlob(signed, slot, out int directory))
+                written.Add(signed[directory + 37]);
+        }
+
+        Assert.Equal(hashTypes, written);
+        Assert.Equal(SignatureIntegrityStatus.Valid, CodeSignProvider.FromData(signed, new MachObjectFormatHandler()).VerifySignature().IntegrityStatus);
+    }
+
+    private static bool TryFindBlob(byte[] data, uint slot, out int blob)
+    {
+        try
+        {
+            blob = FindBlob(data, slot).Blob;
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            blob = 0;
+            return false;
+        }
+    }
+
     /// <summary>Returns the offsets of a blob's index entry and of the blob, in the embedded signature SuperBlob.</summary>
     private static (int IndexEntry, int Blob) FindBlob(byte[] data, uint slot)
     {

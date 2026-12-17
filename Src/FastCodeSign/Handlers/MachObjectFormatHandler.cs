@@ -349,6 +349,10 @@ public sealed class MachObjectFormatHandler : IFormatHandler
     }
 
     Signature IFormatHandler.CreateSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, IFormatOptions? formatOptions, Action<CmsSigner>? configureSigner)
+        => CreateSliceSignature(context, data, signOptions, formatOptions, configureSigner, CodeDirectoryBuilder.ChooseHashAlgorithms(signOptions, [(MachOContext)context]));
+
+    /// <summary>Signs a slice with CodeDirectories of the given hashes, which a universal file chooses for all its slices together, as codesign does.</summary>
+    internal static Signature CreateSliceSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, IFormatOptions? formatOptions, Action<CmsSigner>? configureSigner, IReadOnlyList<HashAlgorithmName> hashAlgorithms)
     {
         MachOContext obj = (MachOContext)context;
         MachObjectFormatOptions opt = formatOptions == null ? throw new InvalidOperationException("You must set format options with a valid identifier") : (MachObjectFormatOptions)formatOptions;
@@ -363,7 +367,7 @@ public sealed class MachObjectFormatHandler : IFormatHandler
             Resources = opt.ResourcesPropertyList == null ? default : PListSerializer.Serialize(opt.ResourcesPropertyList),
             Info = opt.InfoPropertyList == null ? GetEmbeddedInfoPlist(obj, data) : PListSerializer.Serialize(opt.InfoPropertyList)
         };
-        return CreateSignature(obj, data, signOptions, inputs, configureSigner);
+        return CreateSignature(obj, data, signOptions, inputs, configureSigner, hashAlgorithms);
     }
 
     /// <summary>codesign binds the Info.plist that command line tools embed in __TEXT,__info_plist, when there is no bundle Info.plist (MachORep::infoPlist in Security).</summary>
@@ -376,6 +380,47 @@ public sealed class MachObjectFormatHandler : IFormatHandler
             throw new InvalidDataException("The __info_plist section is outside the Mach Object file.");
 
         return data.Slice((int)offset, (int)size).ToArray();
+    }
+
+    /// <summary>
+    /// The code's CDHash, which a bundle seal and a cdhash requirement name: the hash of its strongest CodeDirectory, SHA-384, then SHA-256, then SHA-1
+    /// (CodeDirectory::bestHashOf in Security), cut to 20 bytes. It is read from the signed hash attribute, which has a value for each CodeDirectory.
+    /// </summary>
+    private static readonly HashAlgorithmName[] HashPriorities = [HashAlgorithmName.SHA384, HashAlgorithmName.SHA256, HashAlgorithmName.SHA1];
+
+    internal static bool TryGetCdHash(SignedCms signedCms, [NotNullWhen(true)] out byte[]? cdHash)
+    {
+        cdHash = null;
+        if (signedCms.SignerInfos.Count == 0)
+            return false;
+
+        CryptographicAttributeObject? attr = signedCms.SignerInfos[0].SignedAttributes.Cast<CryptographicAttributeObject>().FirstOrDefault(a => a.Oid.Value == OidConstants.AppleHashAttrOid);
+        if (attr is null)
+            return false;
+
+        int best = int.MaxValue;
+        foreach (AsnEncodedData value in attr.Values)
+        {
+            try
+            {
+                AsnReader seq = new AsnReader(value.RawData, AsnEncodingRules.DER).ReadSequence();
+                HashAlgorithmName algorithm = OidHelper.OidToHashAlgorithm(seq.ReadObjectIdentifier());
+                byte[] digest = seq.ReadOctetString();
+
+                int rank = Array.IndexOf(HashPriorities, algorithm);
+                if (rank >= 0 && rank < best)
+                {
+                    best = rank;
+                    cdHash = digest.AsSpan(0, Math.Min(20, digest.Length)).ToArray();
+                }
+            }
+            catch (Exception ex) when (ex is AsnContentException or NotSupportedException)
+            {
+                // A hash this cannot read is not a candidate, as codesign does not choose an unknown hash type
+            }
+        }
+
+        return cdHash != null;
     }
 
     bool IFormatHandler.ExtractHashFromSignedCms(SignedCms signedCms, [NotNullWhen(true)]out byte[]? digest, out HashAlgorithmName algo)
@@ -640,10 +685,10 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         throw new InvalidOperationException($"The Mach-O signature does not contain slot {slot}.");
     }
 
-    internal static Signature CreateSignature(MachOContext context, ReadOnlySpan<byte> data, SignOptions signOptions, MachSigningInputs inputs, Action<CmsSigner>? configureSigner = null)
+    internal static Signature CreateSignature(MachOContext context, ReadOnlySpan<byte> data, SignOptions signOptions, MachSigningInputs inputs, Action<CmsSigner>? configureSigner, IReadOnlyList<HashAlgorithmName> hashAlgorithms)
     {
-        CodeDirectoryBuilder.MachObjectInfo info = CodeDirectoryBuilder.Build(context, data, signOptions.HashAlgorithm, inputs, out byte[] directory, out byte[] hash);
-        SignedCms signed = MachCmsSigner.Sign(signOptions, directory, hash, configureSigner);
+        CodeDirectoryBuilder.MachObjectInfo info = CodeDirectoryBuilder.Build(context, data, hashAlgorithms, inputs, out (HashAlgorithmName Algorithm, byte[] Blob, byte[] Hash)[] directories);
+        SignedCms signed = MachCmsSigner.Sign(signOptions, directories, configureSigner);
         return new Signature(signed, info);
     }
 

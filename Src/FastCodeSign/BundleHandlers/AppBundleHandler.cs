@@ -49,7 +49,8 @@ public sealed class AppBundleHandler : IBundleHandler
         // FCS-002: Nested code is signed before the parent envelope captures its CodeDirectory hash.
         Dictionary<string, SigningPlan> children = PrepareNestedCode(obj, signOptions, entries, inputs.TeamId, opt.SigningFlags);
 
-        Dictionary<string, object> pList = opt.ResourcesPropertyList ?? BuildPList(obj, signOptions, children, entries, signingRules2);
+        // The seal hashes every file with each of the main executable's CodeDirectory hashes, as codesign does
+        Dictionary<string, object> pList = opt.ResourcesPropertyList ?? BuildPList(obj, signOptions, GetHashAlgorithms(obj.BundleExecutablePath, signOptions), children, entries, signingRules2);
         byte[] resourcesBytes = PListSerializer.Serialize(pList);
 
         Dictionary<string, object>? propertyList = opt.InfoPropertyList;
@@ -217,7 +218,7 @@ public sealed class AppBundleHandler : IBundleHandler
 
     [SuppressMessage("Security", "CA5350:Do Not Use Weak Cryptographic Algorithms", Justification = "The legacy CodeResources 'files' seal is defined by Apple to use SHA-1.")]
     [SuppressMessage("Security", "S4790:Using weak hashing algorithms is security-sensitive", Justification = "The legacy CodeResources 'files' seal is defined by Apple to use SHA-1.")]
-    private static Dictionary<string, object> BuildPList(AppBundleContext obj, SignOptions signOptions, Dictionary<string, SigningPlan> children, SealEntry[] entries, Dictionary<string, object> rules2)
+    private static Dictionary<string, object> BuildPList(AppBundleContext obj, SignOptions signOptions, IReadOnlyList<HashAlgorithmName> hashAlgorithms, Dictionary<string, SigningPlan> children, SealEntry[] entries, Dictionary<string, object> rules2)
     {
         Dictionary<string, object> files = new Dictionary<string, object>(StringComparer.Ordinal);
         Dictionary<string, object> files2 = new Dictionary<string, object>(StringComparer.Ordinal);
@@ -262,7 +263,12 @@ public sealed class AppBundleHandler : IBundleHandler
             else
             {
                 using FileStream fs = File.OpenRead(entry);
-                files2Value.Add("hash2", SHA256.HashData(fs));
+
+                foreach (HashAlgorithmName algorithm in hashAlgorithms)
+                {
+                    fs.Position = 0;
+                    files2Value.Add(ResourceSealVerifier.HashKey(algorithm), CryptographicOperations.HashData(algorithm, fs));
+                }
 
                 // The legacy seal covers the files its own rules include: Resources and version.plist, or everything in a shallow bundle.
                 RuleDecision legacyRule = legacy.Evaluate(relative);
@@ -319,6 +325,18 @@ public sealed class AppBundleHandler : IBundleHandler
         return children;
     }
 
+    private static HashAlgorithmName[] GetHashAlgorithms(string path, SignOptions options)
+    {
+        using FileAllocation file = new FileAllocation(path);
+        ReadOnlySpan<byte> data = file.GetReadOnlySpan();
+        MachObject[] objects = MachObjectHelper.GetMachObjects(data);
+        MachOContext[] contexts = new MachOContext[objects.Length];
+        for (int i = 0; i < objects.Length; i++)
+            contexts[i] = MachOContext.Create(objects[i].GetSpan(data));
+
+        return CodeDirectoryBuilder.ChooseHashAlgorithms(options, contexts);
+    }
+
     private static Signature[] PrepareSlices(string path, SignOptions options, MachSigningInputs inputs)
     {
         using FileAllocation file = new FileAllocation(path);
@@ -333,12 +351,15 @@ public sealed class AppBundleHandler : IBundleHandler
             objects = MachObjectHelper.GetMachObjects(data);
         }
 
+        MachOContext[] contexts = new MachOContext[objects.Length];
+        for (int i = 0; i < objects.Length; i++)
+            contexts[i] = MachOContext.Create(objects[i].GetSpan(data));
+
+        // codesign chooses the CodeDirectory hashes for all architectures of a file together
+        IReadOnlyList<HashAlgorithmName> hashAlgorithms = CodeDirectoryBuilder.ChooseHashAlgorithms(options, contexts);
         Signature[] signatures = new Signature[objects.Length];
         for (int i = 0; i < objects.Length; i++)
-        {
-            ReadOnlySpan<byte> slice = objects[i].GetSpan(data);
-            signatures[i] = MachObjectFormatHandler.CreateSignature(MachOContext.Create(slice), slice, options, inputs);
-        }
+            signatures[i] = MachObjectFormatHandler.CreateSignature(contexts[i], objects[i].GetSpan(data), options, inputs, null, hashAlgorithms);
 
         return signatures;
     }
@@ -375,11 +396,11 @@ public sealed class AppBundleHandler : IBundleHandler
 
     private static byte[] GetExecutableCdHash(SignedCms cms)
     {
-        IFormatHandler handler = new MachObjectFormatHandler();
-        if (!handler.ExtractHashFromSignedCms(cms, out byte[]? digest, out _))
+        // Like codesign, name nested code by the hash of its strongest CodeDirectory
+        if (!MachObjectFormatHandler.TryGetCdHash(cms, out byte[]? cdHash))
             throw new InvalidDataException("The nested bundle CMS does not contain a CodeDirectory hash.");
 
-        return digest.AsSpan(0, Math.Min(20, digest.Length)).ToArray();
+        return cdHash;
     }
 
     private record SigningPlan(Signature[] Slices);

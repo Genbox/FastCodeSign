@@ -5,7 +5,6 @@ internal static class MacKnownDifferences
     internal const MacKnownDifference Tolerated = MacKnownDifference.AbsentDigestParameters
                                                   | MacKnownDifference.EntitlementsXmlFormat
                                                   | MacKnownDifference.CertificateExpiry
-                                                  | MacKnownDifference.DualCodeDirectories
                                                   | MacKnownDifference.LegacyCodeDirectoryVersion;
 
     internal static bool IsTolerated(MacKnownDifference difference) => (Tolerated & difference) == difference;

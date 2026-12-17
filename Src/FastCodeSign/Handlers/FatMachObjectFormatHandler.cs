@@ -91,8 +91,11 @@ internal sealed class FatMachObjectFormatHandler : IFormatHandler
         MachObjectFormatOptions options = formatOptions as MachObjectFormatOptions ?? throw new InvalidOperationException("You must set Mach-O format options with a valid identifier.");
         Signature[] signatures = new Signature[fatContext.Slices.Length];
 
+        // codesign chooses the CodeDirectory hashes for all architectures together
+        IReadOnlyList<HashAlgorithmName> hashAlgorithms = CodeDirectoryBuilder.ChooseHashAlgorithms(signOptions, fatContext.SliceContexts.Cast<MachOContext>());
+
         for (int i = 0; i < signatures.Length; i++)
-            signatures[i] = SliceHandler.CreateSignature(fatContext.SliceContexts[i], fatContext.Slices[i].GetSpan(data), signOptions, options, configureSigner);
+            signatures[i] = MachObjectFormatHandler.CreateSliceSignature(fatContext.SliceContexts[i], fatContext.Slices[i].GetSpan(data), signOptions, options, configureSigner, hashAlgorithms);
 
         return new Signature(signatures[0].SignedCms, signatures.Select(signature => signature.SignedCms).ToArray(), new FatMachObjectInfo(signatures));
     }

@@ -30,12 +30,6 @@ internal enum MacKnownDifference
     CertificateExpiry = 128,
 
     /// <summary>
-    /// Without --digest-algorithm, codesign signs a file whose deployment target is older than macOS 10.11.4 with a SHA-1 CodeDirectory and an alternate SHA-256
-    /// CodeDirectory, so that older systems, which know only SHA-1, can verify it. FastCodeSign signs with its default digest, SHA-256, alone.
-    /// </summary>
-    DualCodeDirectories = 2048,
-
-    /// <summary>
     /// codesign writes a version 0x20100 CodeDirectory, without the team, 64-bit code limit and executable segment fields, for a 32-bit executable that records no
     /// deployment target. FastCodeSign always writes version 0x20400 (or 0x20500 for the hardened runtime). Older systems ignore fields they do not know.
     /// </summary>
