@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using Genbox.FastCodeSign.Extensions;
@@ -186,13 +187,45 @@ public sealed class PeFormatHandler : IFormatHandler
         // "SpcIndirectDataContent" and "SpcPeImageData" (Docs/authenticode_pe.pdf, pp. 9-10)
         // define the CMS content that carries the PE digest and its algorithm.
         // The flags are ignored when hashing. Windows (SignerSignEx3) sets none, so do the same.
-        SpcIndirectDataContent dataContent = new SpcIndirectDataContent(new SpcPeImageData(SpcPeImageFlags.None, new SpcLink(File: new SpcString(Unicode: ""))).Encode(),
+        // Page hashes go in the SpcLink as a moniker (signtool /ph), otherwise it is an empty file name
+        SpcLink link = formatOptions is PeFormatOptions { PageHashes: true }
+            ? PageHashes.CreateLink((WinPeContext)context, data, signOptions.HashAlgorithm)
+            : new SpcLink(File: new SpcString(Unicode: ""));
+
+        SpcIndirectDataContent dataContent = new SpcIndirectDataContent(new SpcPeImageData(SpcPeImageFlags.None, link).Encode(),
             SpcPeImageData.ObjectIdentifier,
             signer.DigestAlgorithm,
             hash,
             null);
 
         return new Signature(AuthenticodeCms.Sign(dataContent, signer, signOptions.Silent), null);
+    }
+
+    // Page hashes that are present (signtool /ph) must match the image. WinVerifyTrust does not check them by default, but Windows code integrity refuses to
+    // load a page whose hash does not match, so such a signature is broken.
+    void IFormatHandler.CheckSignedContent(IContext context, ReadOnlySpan<byte> data, SignedCms signedCms)
+    {
+        SpcIndirectDataContent content;
+        SpcLink link;
+        try
+        {
+            content = SpcIndirectDataContent.Decode(signedCms.ContentInfo.Content);
+            if (content.DataType.Value != SpcPeImageData.ObjectIdentifier.Value || content.Data == null)
+                return;
+
+            link = SpcPeImageData.DecodeFile(content.Data);
+        }
+        catch (AsnContentException ex)
+        {
+            throw new InvalidDataException("The SpcPeImageData is malformed.", ex);
+        }
+
+
+        if (link.Moniker is not SpcSerializedObject moniker || !PageHashes.TryRead(moniker, OidHelper.OidToHashAlgorithm(content.DigestAlgorithm.Value!), out byte[] table, out HashAlgorithmName hash))
+            return;
+
+        if (!table.AsSpan().SequenceEqual(PageHashes.Compute((WinPeContext)context, data, hash)))
+            throw new CryptographicException("The page hashes do not match the file content.");
     }
 
     bool IFormatHandler.ExtractHashFromSignedCms(SignedCms signedCms, [NotNullWhen(true)]out byte[]? digest, out HashAlgorithmName algo)

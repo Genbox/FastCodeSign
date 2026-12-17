@@ -30,8 +30,9 @@ public static class AuthenticodeSigner
     /// </param>
     /// <param name="description">The description of the signed content, as signtool /d takes it.</param>
     /// <param name="descriptionUrl">A URL with more information about the signed content, as signtool /du takes it.</param>
+    /// <param name="pageHashes">Includes page hashes in a PE signature, as signtool /ph does.</param>
     [SupportedOSPlatform("windows")]
-    public static unsafe void SignFile(string path, X509Certificate2 signingCertificate, AsymmetricAlgorithm signingAlgorithm, HashAlgorithmName fileDigestAlgorithm, TimeStampConfiguration? timeStampConfig, IEnumerable<X509Certificate2>? additionalCertificates, bool appendSignature = false, string? description = null, Uri? descriptionUrl = null)
+    public static unsafe void SignFile(string path, X509Certificate2 signingCertificate, AsymmetricAlgorithm signingAlgorithm, HashAlgorithmName fileDigestAlgorithm, TimeStampConfiguration? timeStampConfig, IEnumerable<X509Certificate2>? additionalCertificates, bool appendSignature = false, string? description = null, Uri? descriptionUrl = null, bool pageHashes = false)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(signingCertificate);
@@ -44,6 +45,8 @@ public static class AuthenticodeSigner
             throw new FileNotFoundException(path);
 
         SPCEx3 flags = appendSignature ? SPCEx3.SIG_APPEND : SPCEx3.SIGN_CALLBACK_UNDOCUMENTED;
+        if (pageHashes)
+            flags |= SPCEx3.SPC_INC_PE_PAGE_HASHES_FLAG;
 
         using X509Certificate2? certificateWithKey = appendSignature && !signingCertificate.HasPrivateKey ? WithPrivateKey(signingCertificate, signingAlgorithm) : null;
         IntPtr certificateHandle = (certificateWithKey ?? signingCertificate).Handle;

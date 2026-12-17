@@ -9,6 +9,9 @@ internal sealed class WinPeContext : IContext
     internal required uint SecurityDirOffset { get; init; }
     internal required uint SecurityVirtualAddress { get; init; }
     internal required uint SecuritySize { get; init; }
+    internal required uint SizeOfHeaders { get; init; }
+    internal required uint SectionTableOffset { get; init; }
+    internal required ushort NumberOfSections { get; init; }
 
     public required bool IsSigned { get; init; }
 
@@ -96,7 +99,10 @@ internal sealed class WinPeContext : IContext
             ChecksumOffset = optionalHeaderOffset + 64,
             SecurityDirOffset = optionalHeaderOffset + (uint)entry,
             SecurityVirtualAddress = certificateOffset,
-            SecuritySize = certificateSize
+            SecuritySize = certificateSize,
+            SizeOfHeaders = ReadUInt32LittleEndian(optionalHeader[60..]),
+            SectionTableOffset = optionalHeaderOffset + sizeOfOptionalHeader,
+            NumberOfSections = numberOfSections
         };
     }
 }

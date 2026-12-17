@@ -27,6 +27,21 @@ internal readonly record struct SpcPeImageData(SpcPeImageFlags Flags, SpcLink Fi
     private const AsnEncodingRules RuleSet = AsnEncodingRules.DER;
     internal static readonly Oid ObjectIdentifier = new Oid("1.3.6.1.4.1.311.2.1.15", "SPC_PE_IMAGE_DATAOBJ");
 
+    /// <summary>Reads the SpcLink of an encoded SpcPeImageData, whose flags are ignored.</summary>
+    internal static SpcLink DecodeFile(ReadOnlySpan<byte> encoded)
+    {
+        AsnReader reader = new AsnReader(encoded.ToArray(), RuleSet).ReadSequence();
+
+        if (reader.HasData && reader.PeekTag().HasSameClassAndValue(Asn1Tag.PrimitiveBitString))
+            reader.ReadEncodedValue();
+
+        AsnReader file = reader.ReadSequence(new Asn1Tag(TagClass.ContextSpecific, 0, true));
+        SpcLink link = SpcLink.Decode(file.ReadEncodedValue().Span);
+        file.ThrowIfNotEmpty();
+        reader.ThrowIfNotEmpty();
+        return link;
+    }
+
     internal byte[] Encode()
     {
         AsnWriter writer = new AsnWriter(RuleSet);

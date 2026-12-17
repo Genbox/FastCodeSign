@@ -32,7 +32,7 @@ internal readonly record struct SpcLink(string? Url = null, SpcSerializedObject?
         if (tag.TagValue == 0)
             url = AsnDecoder.ReadCharacterString(span, RuleSet, UniversalTagNumber.IA5String, out int _, tag);
         else if (tag.TagValue == 1)
-            moniker = SpcSerializedObject.Decode(span.Slice(offset, length), tag);
+            moniker = SpcSerializedObject.Decode(span, tag);
         else if (tag.TagValue == 2)
             file = SpcString.Decode(span.Slice(offset, length));
 

@@ -67,6 +67,17 @@ internal static class PeCases
             yield return new SigningCase($"{prefix}/append/over-timestamped-signature", ext, () => WindowsSigned(KeyKind.Rsa3072, HashAlgorithmName.SHA384, HashAlgorithmName.SHA384), KeyKind.Rsa2048, HashAlgorithmName.SHA256, TimestampHash: HashAlgorithmName.SHA256, Append: true);
             yield return new SigningCase($"{prefix}/append/unsigned", ext, () => Fixture(kind), KeyKind.Rsa2048, HashAlgorithmName.SHA256, Append: true);
 
+            // Page hashes, as signtool /ph writes them
+            foreach ((KeyKind key, HashAlgorithmName hash) in SigningCase.KeyMatrix)
+                yield return new SigningCase($"{prefix}/page-hashes/{key}-{hash.Name}", ext, () => Fixture(kind), key, hash, PageHashes: true);
+
+            foreach (int size in (int[])[1, 4096, 5000])
+                yield return new SigningCase($"{prefix}/page-hashes/overlay-{size}", ext, () => [.. Fixture(kind), .. Enumerable.Repeat((byte)0xCC, size)], KeyKind.Rsa2048, HashAlgorithmName.SHA256, PageHashes: true);
+
+            yield return new SigningCase($"{prefix}/page-hashes/append", ext, () => WindowsSigned(KeyKind.Rsa3072, HashAlgorithmName.SHA384), KeyKind.Rsa2048, HashAlgorithmName.SHA256, Append: true, PageHashes: true);
+            yield return new SigningCase($"{prefix}/page-hashes/resign-over-page-hashes", ext, () => Signers.SignWithWindows(Fixture(kind), ext, SigningKeys.Get(KeyKind.Rsa2048), HashAlgorithmName.SHA1, pageHashes: true), KeyKind.Rsa2048, HashAlgorithmName.SHA256, PageHashes: true);
+            yield return new SigningCase($"{prefix}/page-hashes/timestamped", ext, () => Fixture(kind), KeyKind.Rsa2048, HashAlgorithmName.SHA256, TimestampHash: HashAlgorithmName.SHA256, PageHashes: true);
+
             // A description and URL in SpcSpOpusInfo, as signtool /d and /du write them
             foreach ((string name, string? description, string? url) in ((string, string?, string?)[])[("both", "FastCodeSign test program", "https://example.com/info"), ("description-only", "FastCodeSign test program", null), ("url-only", null, "https://example.com/info"), ("empty", "", ""), ("non-ascii-description", "Grüße ✓ 日本語", "http://example.com/"), ("long", new string('d', 1000), "https://example.com/" + new string('u', 1000))])
                 yield return new SigningCase($"{prefix}/description/{name}", ext, () => Fixture(kind), KeyKind.Rsa2048, HashAlgorithmName.SHA256, Description: description, DescriptionUrl: url == null ? null : new Uri(url, UriKind.RelativeOrAbsolute));
@@ -123,6 +134,10 @@ internal static class PeCases
         // 3) Other kinds of PE file: 32-bit executables, a .NET assembly, UEFI applications, other machine types, and optional headers with few data directories
         foreach (string path in Sample(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "SysWOW64"), "*.exe", 40))
             yield return Rsa($"kinds/pe32-exe/{Path.GetFileName(path)}", ".exe", () => File.ReadAllBytes(path));
+
+        // Page hashes over many section layouts
+        foreach (string path in Sample(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "SysWOW64"), "*.exe", 40).Concat(CorpusFiles().Where(x => x.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)).Take(10)))
+            yield return new SigningCase($"kinds/page-hashes/{Path.GetFileName(path)}", Path.GetExtension(path).ToLowerInvariant(), () => File.ReadAllBytes(path), KeyKind.Rsa2048, HashAlgorithmName.SHA256, PageHashes: true);
 
         string assembly = Path.Combine(AppContext.BaseDirectory, "Genbox.FastCodeSign.dll");
         if (File.Exists(assembly))

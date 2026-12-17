@@ -87,6 +87,11 @@ public interface IFormatHandler
         signedCms.CheckSignature(true);
     }
 
+    // Checks what the signed content says about the file beyond its digest, such as PE page hashes. Called once the digest matches.
+    internal void CheckSignedContent(IContext context, ReadOnlySpan<byte> data, SignedCms signedCms)
+    {
+    }
+
     // The provider already knows the source slice when decoding an embedded signature.
     internal void CheckEmbeddedSignature(IContext context, ReadOnlySpan<byte> data, SignedCms signedCms, int index)
         => CheckSignature(context, data, signedCms);

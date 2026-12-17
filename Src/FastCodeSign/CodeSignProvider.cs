@@ -133,7 +133,11 @@ public class CodeSignProvider
                 return false;
 
             byte[] actualDigest = _handler.ComputeHash(context, span, hashAlgorithm, signatureIndex);
-            return expectedDigest.SequenceEqual(actualDigest);
+            if (!expectedDigest.SequenceEqual(actualDigest))
+                return false;
+
+            _handler.CheckSignedContent(context, span, signedCms);
+            return true;
         }
         catch (Exception ex) when (ex is CryptographicException or InvalidDataException or ArgumentException)
         {
@@ -169,6 +173,8 @@ public class CodeSignProvider
                 signatures[i] = signedCms;
                 if (!_handler.ExtractHashFromSignedCms(signedCms, out byte[]? expectedDigest, out HashAlgorithmName hashAlgorithm) || !expectedDigest.SequenceEqual(_handler.ComputeHash(context, data, hashAlgorithm, i)))
                     return new CodeSignVerificationResult(SignatureIntegrityStatus.Invalid, CertificateTrustStatus.NotChecked, [], "The signed digest does not match the file content.");
+
+                _handler.CheckSignedContent(context, data, signedCms);
             }
 
             for (int i = 0; i < signatures.Length; i++)

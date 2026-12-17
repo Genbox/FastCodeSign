@@ -30,7 +30,7 @@ internal static class DifferentialRunner
         {
             windows = tc.TimestampIndex is int windowsIndex
                 ? Signers.TimestampWithWindows(input, tc.Extension, tc.TimestampHash!.Value, windowsIndex)
-                : Signers.SignWithWindows(input, tc.Extension, certificate, tc.Hash, tc.TimestampHash, SigningKeys.GetAdditionalCertificates(tc.Key), append: tc.Append, description: tc.Description, descriptionUrl: tc.DescriptionUrl);
+                : Signers.SignWithWindows(input, tc.Extension, certificate, tc.Hash, tc.TimestampHash, SigningKeys.GetAdditionalCertificates(tc.Key), append: tc.Append, description: tc.Description, descriptionUrl: tc.DescriptionUrl, pageHashes: tc.PageHashes);
         }
         catch (InvalidOperationException ex)
         {
@@ -41,7 +41,7 @@ internal static class DifferentialRunner
         {
             ours = tc.TimestampIndex is int oursIndex
                 ? Signers.TimestampWithFastCodeSign(input, tc.Extension, tc.TimestampHash!.Value, oursIndex)
-                : Signers.SignWithFastCodeSign(input, tc.Extension, certificate, tc.Hash, tc.TimestampHash, SigningKeys.GetAdditionalCertificates(tc.Key), tc.Append, tc.Description, tc.DescriptionUrl);
+                : Signers.SignWithFastCodeSign(input, tc.Extension, certificate, tc.Hash, tc.TimestampHash, SigningKeys.GetAdditionalCertificates(tc.Key), tc.Append, tc.Description, tc.DescriptionUrl, tc.PageHashes);
         }
         catch (Exception ex) when (ex is InvalidDataException or InvalidFileException or CryptographicException or ArgumentException or NotSupportedException or InvalidOperationException)
         {
