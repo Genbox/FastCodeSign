@@ -182,6 +182,12 @@ public class CodeSignProvider
         CertificateTrustStatus trustStatus = signers.Count != 0 && signers.TrueForAll(static signer => signer.TrustStatus == CertificateTrustStatus.Trusted)
             ? CertificateTrustStatus.Trusted
             : CertificateTrustStatus.Untrusted;
+        // A timestamp that is present but does not verify makes the signature invalid, as WinVerifyTrust does: it is evidence of tampering.
+        // A missing timestamp does not, and an untrusted timestamp authority is a trust problem, not an integrity one.
+        TimestampVerificationResult? brokenTimestamp = signers.SelectMany(static signer => signer.Timestamps).FirstOrDefault(static timestamp => timestamp.Status == TimestampVerificationStatus.Invalid);
+        if (brokenTimestamp != null)
+            return new CodeSignVerificationResult(SignatureIntegrityStatus.Invalid, trustStatus, signers, $"A timestamp does not verify: {brokenTimestamp.Diagnostic}");
+
         return new CodeSignVerificationResult(SignatureIntegrityStatus.Valid, trustStatus, signers, null);
     }
 

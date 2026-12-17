@@ -76,7 +76,9 @@ public class TimestampTransportTests
         SignedCms nested = new SignedCms();
         nested.Decode(signature.SignedCms.Encode());
         signer.AddUnsignedAttribute(new AsnEncodedData(NestedSignatureOid, nested.Encode()));
-        signer.ComputeCounterSignature(new CmsSigner(certificate));
+        CmsSigner counterSigner = new CmsSigner(certificate);
+        counterSigner.SignedAttributes.Add(new Pkcs9SigningTime()); // Without a signing time the timestamp is broken, which makes the signature invalid
+        signer.ComputeCounterSignature(counterSigner);
         provider.WriteSignature(signature);
 
         CodeSignVerificationResult result = provider.VerifySignature(new CodeSignVerificationOptions
@@ -166,6 +168,36 @@ public class TimestampTransportTests
 
         Assert.Equal(SignatureIntegrityStatus.Valid, result.IntegrityStatus);
         Assert.Equal(TimestampVerificationStatus.Trusted, Assert.Single(result.Signers[0].Timestamps).Status);
+    }
+
+    [Fact]
+    public async Task BrokenTimestampMakesSignatureInvalid()
+    {
+        // A valid token for another signature: its message imprint does not match this signature value. WinVerifyTrust rejects the file (NTE_BAD_UID).
+        using X509Certificate2 certificate = CreateCertificate();
+        using X509Certificate2 tsaCertificate = CreateTimestampCertificate();
+        using HttpClient client = new HttpClient(new TimestampAuthorityHandler(tsaCertificate));
+
+        CodeSignProvider other = CodeSignProvider.FromData(Encoding.UTF8.GetBytes("Write-Output 'another script'\r\n"), new PowerShellScriptFormatHandler(Encoding.UTF8));
+        await other.SignAsync(CreateOptions(certificate, client), cancellationToken: TestContext.Current.CancellationToken);
+        AsnEncodedData token = other.GetSignature()!.SignerInfos[0].UnsignedAttributes[0].Values[0];
+
+        CodeSignProvider provider = CreateProvider();
+        Signature signature = provider.CreateSignature(new SignOptions { Certificate = certificate });
+        signature.SignedCms.SignerInfos[0].AddUnsignedAttribute(token);
+        provider.WriteSignature(signature);
+
+        CodeSignVerificationResult result = provider.VerifySignature(new CodeSignVerificationOptions
+        {
+            TrustMode = X509ChainTrustMode.CustomRootTrust,
+            CustomTrustRoots = [certificate, tsaCertificate],
+            RevocationMode = X509RevocationMode.NoCheck,
+            ApplicationPolicyOids = []
+        });
+
+        Assert.Equal(SignatureIntegrityStatus.Invalid, result.IntegrityStatus);
+        Assert.False(result.Success);
+        Assert.Equal(TimestampVerificationStatus.Invalid, Assert.Single(result.Signers[0].Timestamps).Status);
     }
 
     private static CodeSignProvider CreateProvider() => CodeSignProvider.FromData(Encoding.UTF8.GetBytes("Write-Output 'timestamp transport test'\r\n"), new PowerShellScriptFormatHandler(Encoding.UTF8));

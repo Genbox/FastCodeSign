@@ -66,7 +66,9 @@ public class TimestampTamperTests
         {
             CodeSignVerificationResult result = Signers.VerifyWithFastCodeSign(tampered, signed.Extension, SigningKeys.Get(KeyKind.Rsa2048));
             ours = $"integrity {result.IntegrityStatus}, trust {result.TrustStatus}, timestamp {string.Join(", ", result.Signers.Select(x => x.TimestampStatus))}";
-            ok = result.IntegrityStatus == SignatureIntegrityStatus.Valid && result.TrustStatus == CertificateTrustStatus.Trusted && result.Signers is [{ } only] && only.TimestampStatus == change.Timestamp;
+            // A broken timestamp makes the signature invalid, as on Windows; a removed one does not
+            SignatureIntegrityStatus integrity = change.Timestamp == TimestampVerificationStatus.Invalid ? SignatureIntegrityStatus.Invalid : SignatureIntegrityStatus.Valid;
+            ok = result.IntegrityStatus == integrity && result.TrustStatus == CertificateTrustStatus.Trusted && result.Signers is [{ } only] && only.TimestampStatus == change.Timestamp;
         }
         catch (Exception ex) when (ex is InvalidDataException or InvalidFileException or CryptographicException or ArgumentException or NotSupportedException or InvalidOperationException)
         {
