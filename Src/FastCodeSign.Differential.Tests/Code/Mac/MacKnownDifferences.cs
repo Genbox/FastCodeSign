@@ -7,7 +7,9 @@ internal static class MacKnownDifferences
                                                   | MacKnownDifference.CertificateExpiry
                                                   | MacKnownDifference.NonAppleRequirementAnchor
                                                   | MacKnownDifference.SignsWithNonCodeSigningCertificate
-                                                  | MacKnownDifference.NonAppleIntermediateChain;
+                                                  | MacKnownDifference.NonAppleIntermediateChain
+                                                  | MacKnownDifference.DualCodeDirectories
+                                                  | MacKnownDifference.AlternateCodeDirectoryNotVerified;
 
     internal static bool IsTolerated(MacKnownDifference difference) => (Tolerated & difference) == difference;
 }

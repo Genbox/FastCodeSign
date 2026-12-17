@@ -46,5 +46,18 @@ internal enum MacKnownDifference
     /// FastCodeSign builds the Mach-O signer's chain from the certificate itself and Apple's CAs only, so it refuses to sign ("Unable to build certificate chain") with
     /// a certificate issued by any other intermediate CA, even when the CmsSigner callback adds the intermediate. codesign finds the intermediate in the keychain.
     /// </summary>
-    NonAppleIntermediateChain = 1024
+    NonAppleIntermediateChain = 1024,
+
+    /// <summary>
+    /// Without --digest-algorithm, codesign signs a file whose deployment target is older than macOS 10.11.4 with a SHA-1 CodeDirectory and an alternate SHA-256
+    /// CodeDirectory, so that older systems, which know only SHA-1, can verify it. FastCodeSign signs with its default digest, SHA-256, alone.
+    /// </summary>
+    DualCodeDirectories = 2048,
+
+    /// <summary>
+    /// FastCodeSign verifies the CodeDirectory in slot 0 and ignores alternate CodeDirectories, so it accepts a file whose alternate SHA-256 CodeDirectory was changed
+    /// or removed from the index, although the CMS signs its hash. codesign rejects such a file, and macOS enforces code pages with the strongest CodeDirectory.
+    /// A FastCodeSign defect.
+    /// </summary>
+    AlternateCodeDirectoryNotVerified = 4096
 }

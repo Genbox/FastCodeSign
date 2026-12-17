@@ -1,4 +1,5 @@
 using System.Runtime.Versioning;
+using Genbox.FastCodeSign.Differential.Tests.Code;
 using Genbox.FastCodeSign.Differential.Tests.Code.Mac;
 
 namespace Genbox.FastCodeSign.Differential.Tests;
@@ -15,8 +16,14 @@ public class MacKnownDifferenceTests
         MacKnownDifference observed = MacDifferentialRunner.Run(MachCases.Get("options/x86_64/runtime-and-entitlements"))
                                       | MacDifferentialRunner.Run(MachCases.Get("options/x86_64/certificates/RsaNonAsciiSubject"))
                                       | MacDifferentialRunner.Run(MachCases.Get("options/x86_64/certificates/RsaNoEku"))
-                                      | MacDifferentialRunner.Run(MachCases.Get("options/x86_64/certificates/RsaChain"));
+                                      | MacDifferentialRunner.Run(MachCases.Get("options/x86_64/certificates/RsaChain"))
+                                      | MacDifferentialRunner.Run(MachCases.Get("digest/x86_64/default-macos10.9"));
         Assert.Null(MacVerifyTests.VerifyAppleSigned("/usr/bin/diff", ref observed));
+
+        // FastCodeSign accepts a changed alternate CodeDirectory
+        byte[] tampered = MacTampering.Mutations.Single(x => x.Name == "alternate CodeDirectory first code slot flipped").Apply(MacTampering.DualInput().Signed);
+        if (MacSigners.VerifyWithFastCodeSign(tampered, SigningKeys.Get(KeyKind.Rsa2048)).Success)
+            observed |= MacKnownDifference.AlternateCodeDirectoryNotVerified;
 
         MacKnownDifference gone = MacKnownDifferences.Tolerated & ~observed;
         Assert.True(gone == MacKnownDifference.None, $"These differences no longer occur. Remove them from MacKnownDifferences.Tolerated so they are checked strictly: {gone}");

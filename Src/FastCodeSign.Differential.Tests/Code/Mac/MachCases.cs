@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
+using Genbox.FastCodeSign.MachObjects;
+using Genbox.FastCodeSign.MachObjects.Enums;
 
 namespace Genbox.FastCodeSign.Differential.Tests.Code.Mac;
 
@@ -91,6 +93,84 @@ internal static class MachCases
         yield return Rsa("options/bundle/runtime-and-entitlements", () => Compile(SmallSource, "bundle", "x86_64", "11.0")) with { Runtime = true, Entitlements = ["com.apple.security.cs.allow-jit"] };
         yield return Rsa("options/fat-dylib/entitlements", () => Lipo(Compile(SmallSource, "dylib", "x86_64", "11.0"), Compile(SmallSource, "dylib", "arm64", "11.0"))) with { Entitlements = ["com.apple.security.get-task-allow"] };
 
+        // Entitlements of every value type FastCodeSign takes: codesign embeds the XML as given and derives the DER from it
+        Func<byte[]> exe = () => Compile(SmallSource, "exe", "x86_64", "11.0");
+        yield return Rsa("entitlements/string", exe) with { Runtime = true, Entitlements = [new Entitlement("com.apple.application-identifier", "ABCDE12345.com.fastcodesign.differential")] };
+        yield return Rsa("entitlements/string-non-ascii", exe) with { Entitlements = [new Entitlement("com.fastcodesign.text", "Ünïcödé 署名 & <xml>")] };
+        yield return Rsa("entitlements/string-empty", exe) with { Entitlements = [new Entitlement("com.fastcodesign.empty", "")] };
+        yield return Rsa("entitlements/array", exe) with { Runtime = true, Entitlements = [new Entitlement("keychain-access-groups", (string[])["ABCDE12345.com.fastcodesign.shared", "ABCDE12345.*"])] };
+        yield return Rsa("entitlements/array-empty", exe) with { Entitlements = [new Entitlement("com.apple.security.application-groups", (string[])[])] };
+        yield return Rsa("entitlements/integer", exe) with { Entitlements = [new Entitlement("com.fastcodesign.integer", 42)] };
+        yield return Rsa("entitlements/integer-negative", exe) with { Entitlements = [new Entitlement("com.fastcodesign.integer", -1)] };
+        yield return Rsa("entitlements/integer-large", exe) with { Entitlements = [new Entitlement("com.fastcodesign.integer", int.MaxValue)] };
+        yield return Rsa("entitlements/false", exe) with { Runtime = true, Entitlements = [new Entitlement("com.apple.security.cs.allow-jit", false)] };
+        yield return Rsa("entitlements/mixed-unsorted", exe) with
+        {
+            Runtime = true,
+            Entitlements =
+            [
+                "com.apple.security.get-task-allow",
+                new Entitlement("com.apple.application-identifier", "ABCDE12345.com.fastcodesign.differential"),
+                new Entitlement("com.apple.developer.team-identifier", "ABCDE12345"),
+                new Entitlement("keychain-access-groups", (string[])["ABCDE12345.com.fastcodesign.differential"]),
+                new Entitlement("com.apple.security.app-sandbox", false),
+                new Entitlement("com.fastcodesign.integer", 7)
+            ]
+        };
+
+        // Custom requirements, which codesign compiles from its requirement language. Each one holds for the test certificate, so codesign --verify --strict still passes.
+        // "anchor trusted" compiles to opTrustedCerts, and a wildcard after a quoted string to a prefix match (in the quotes, * is a literal character).
+        string id = MachCase.DefaultIdentifier;
+        yield return Rsa("requirements/identifier-or", exe) with
+        {
+            Requirement = new CustomRequirement($"designated => identifier \"{id}\" or identifier \"com.fastcodesign.other\"", () => Designated(Expr.Or(Expr.Ident(id), Expr.Ident("com.fastcodesign.other"))))
+        };
+        yield return Rsa("requirements/leaf-subject-cn", exe) with
+        {
+            Requirement = new CustomRequirement($"designated => identifier \"{id}\" and certificate leaf[subject.CN] = \"FastCodeSign Differential Rsa2048\"",
+                () => Designated(Expr.And(Expr.Ident(id), Expr.CertField(0, "subject.CN", MatchOperation.Equal, "FastCodeSign Differential Rsa2048"))))
+        };
+        yield return Rsa("requirements/leaf-subject-cn-prefix", exe) with
+        {
+            Requirement = new CustomRequirement("designated => certificate leaf[subject.CN] = \"FastCodeSign Differential\"*", () => Designated(Expr.CertField(0, "subject.CN", MatchOperation.BeginsWith, "FastCodeSign Differential")))
+        };
+        yield return Rsa("requirements/anchor-trusted", exe) with
+        {
+            Requirement = new CustomRequirement($"designated => identifier \"{id}\" and anchor trusted", () => Designated(Expr.And(Expr.Ident(id), Expr.TrustedCerts)))
+        };
+        yield return Rsa("requirements/leaf-extension-exists", exe) with
+        {
+            Requirement = new CustomRequirement("designated => certificate leaf[field.2.5.29.37] exists", () => Designated(Expr.CertGeneric(0, "2.5.29.37", MatchOperation.Exists)))
+        };
+        yield return Rsa("requirements/not", exe) with
+        {
+            Requirement = new CustomRequirement($"designated => identifier \"{id}\" and ! identifier \"com.fastcodesign.other\"", () => Designated(Expr.And(Expr.Ident(id), Expr.Not(Expr.Ident("com.fastcodesign.other")))))
+        };
+        yield return Rsa("requirements/designated-and-library", exe) with
+        {
+            Requirement = new CustomRequirement($"designated => identifier \"{id}\" library => anchor apple", () =>
+            {
+                Requirements requirements = Designated(Expr.Ident(id));
+                requirements.Add(RequirementType.Library, Expr.AppleAnchor);
+                return requirements;
+            })
+        };
+
+        // Inputs that the linker does not produce
+        // Too little header padding for LC_CODE_SIGNATURE: codesign writes the command over the first bytes of __text anyway, and still verifies the broken file
+        yield return new MachCase("refuse/x86_64/no-header-space", () => MachEdits.FillHeaderPadding(Compile(SmallSource, "exe", "x86_64", "11.0")), KeyKind.Rsa2048, HashAlgorithmName.SHA256, FastCodeSignRefuses: typeof(InvalidDataException));
+
+        // An existing LC_CODE_SIGNATURE before another load command: codesign re-signs the file, FastCodeSign refuses to remove a signature from the middle of the commands
+        yield return new MachCase("refuse/arm64/code-signature-not-last", () => MachEdits.MoveCodeSignatureCommand(Compile(SmallSource, "exe", "arm64", "11.0")), KeyKind.Rsa2048, HashAlgorithmName.SHA256, FastCodeSignRefuses: typeof(InvalidDataException));
+
+        // The hardened runtime on a binary that records no SDK version, which leaves nothing for a version 0x20500 CodeDirectory to hold
+        yield return Rsa("options/x86_64/runtime-without-sdk", () => Compile(SmallSource, "exe", "x86_64", "11.0", "-Wl,-platform_version,macos,11.0,0.0")) with { Runtime = true };
+
+        // Without --digest-algorithm, codesign picks the CodeDirectories from the deployment target: SHA-1 and SHA-256 before macOS 10.11.4, SHA-256 alone after
+        yield return Rsa("digest/x86_64/default-macos10.9", () => Compile(SmallSource, "exe", "x86_64", "10.9")) with { DefaultDigest = true };
+        yield return Rsa("digest/x86_64/default-macos11", exe) with { DefaultDigest = true };
+        yield return Rsa("digest/fat/default-macos10.9-and-11", () => Lipo(Compile(SmallSource, "exe", "x86_64", "10.9"), Compile(SmallSource, "exe", "arm64", "11.0"))) with { DefaultDigest = true };
+
         // 4) Re-signing over a codesign signature
         yield return Rsa("resign/x86_64/over-codesign", () => MacSigners.SignWithCodesign(Compile(SmallSource, "exe", "x86_64", "11.0"), new MachCase("", null!, KeyKind.Rsa3072, HashAlgorithmName.SHA1, "com.fastcodesign.previous")));
         yield return Rsa("resign/fat/over-codesign-with-runtime", () => MacSigners.SignWithCodesign(Lipo(Compile(SmallSource, "exe", "x86_64", "11.0"), Compile(SmallSource, "exe", "arm64", "11.0")), new MachCase("", null!, KeyKind.Rsa3072, HashAlgorithmName.SHA384, "com.fastcodesign.previous", Runtime: true)));
@@ -98,6 +178,13 @@ internal static class MachCases
         // 5) The system's own binaries, which carry Apple's signature that both signers replace
         foreach (string path in SystemFiles())
             yield return Rsa($"system/{Path.GetFileName(path)}", () => File.ReadAllBytes(path));
+    }
+
+    private static Requirements Designated(Expr expr)
+    {
+        Requirements requirements = Requirements.CreateEmpty();
+        requirements.Add(RequirementType.Designated, expr);
+        return requirements;
     }
 
     private static MachCase Rsa(string id, Func<byte[]> input) => new MachCase(id, input, KeyKind.Rsa2048, HashAlgorithmName.SHA256);

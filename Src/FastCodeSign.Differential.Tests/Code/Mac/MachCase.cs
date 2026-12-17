@@ -8,10 +8,12 @@ namespace Genbox.FastCodeSign.Differential.Tests.Code.Mac;
 /// <param name="Hash">The CodeDirectory digest: codesign's --digest-algorithm and FastCodeSign's <see cref="SignOptions.HashAlgorithm" />.</param>
 /// <param name="Identifier">The signing identifier, given to both signers.</param>
 /// <param name="Runtime">Enables the hardened runtime: codesign's --options runtime.</param>
-/// <param name="Entitlements">Entitlement keys, each set to true, or null for none.</param>
+/// <param name="Entitlements">The entitlements, or null for none. A bare key is an entitlement set to true.</param>
 /// <param name="FastCodeSignRefuses">The exception FastCodeSign must throw, for inputs it rejects on purpose.</param>
 /// <param name="BothRefuse">Both signers must refuse the input.</param>
-internal sealed record MachCase(string Id, Func<byte[]> Input, KeyKind Key, HashAlgorithmName Hash, string Identifier = MachCase.DefaultIdentifier, bool Runtime = false, string[]? Entitlements = null, Type? FastCodeSignRefuses = null, bool BothRefuse = false)
+/// <param name="Requirement">Requirements to sign with instead of the default designated requirement: codesign's -r.</param>
+/// <param name="DefaultDigest">codesign gets no --digest-algorithm, so it picks the CodeDirectories from the deployment target; FastCodeSign uses its default.</param>
+internal sealed record MachCase(string Id, Func<byte[]> Input, KeyKind Key, HashAlgorithmName Hash, string Identifier = MachCase.DefaultIdentifier, bool Runtime = false, Entitlement[]? Entitlements = null, Type? FastCodeSignRefuses = null, bool BothRefuse = false, CustomRequirement? Requirement = null, bool DefaultDigest = false)
 {
     internal const string DefaultIdentifier = "com.fastcodesign.differential";
 

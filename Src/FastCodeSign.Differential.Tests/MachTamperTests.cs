@@ -33,7 +33,7 @@ public class MachTamperTests
 
             foreach (MachTamperInput input in Inputs.Value.Values)
             {
-                foreach (MachMutation mutation in MacTampering.Mutations.Where(x => !x.NeedsEntitlements || input.HasEntitlements))
+                foreach (MachMutation mutation in MacTampering.Mutations.Where(x => (!x.NeedsEntitlements || input.HasEntitlements) && (!x.NeedsAlternate || input.HasAlternate)))
                     data.Add(input.Name, mutation.Name);
             }
 
@@ -70,6 +70,12 @@ public class MachTamperTests
             Expectation.FastCodeSignRejects => !ours,
             _ => false
         };
+
+        if (!ok && !codesign && ours && change.Known != MacKnownDifference.None && MacKnownDifferences.IsTolerated(change.Known))
+        {
+            TestContext.Current.TestOutputHelper?.WriteLine($"Tolerated known difference: {change.Known}");
+            return;
+        }
 
         if (!ok)
         {

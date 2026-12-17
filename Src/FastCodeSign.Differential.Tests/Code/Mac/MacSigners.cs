@@ -21,7 +21,13 @@ internal static class MacSigners
 
         try
         {
-            List<string> args = ["--sign", MacKeychain.GetIdentity(tc.Key), "--keychain", MacKeychain.KeychainPath, "--timestamp=none", "--force", "--identifier", tc.Identifier, $"--digest-algorithm={DigestName(tc.Hash)}"];
+            List<string> args = ["--sign", MacKeychain.GetIdentity(tc.Key), "--keychain", MacKeychain.KeychainPath, "--timestamp=none", "--force", "--identifier", tc.Identifier];
+
+            if (!tc.DefaultDigest)
+                args.Add($"--digest-algorithm={DigestName(tc.Hash)}");
+
+            if (tc.Requirement != null)
+                args.Add("-r=" + tc.Requirement.Text);
 
             if (tc.Runtime)
                 args.Add("--options=runtime");
@@ -50,7 +56,7 @@ internal static class MacSigners
         SignOptions options = new SignOptions
         {
             Certificate = certificate,
-            HashAlgorithm = tc.Hash,
+            HashAlgorithm = tc.DefaultDigest ? new SignOptions { Certificate = certificate }.HashAlgorithm : tc.Hash,
             ExistingSignatureBehavior = ExistingSignatureBehavior.Replace
         };
 
@@ -58,15 +64,16 @@ internal static class MacSigners
         if (tc.Entitlements != null)
         {
             entitlements = new Entitlements();
-            foreach (string key in tc.Entitlements)
-                entitlements.Add(key, true);
+            foreach (Entitlement entitlement in tc.Entitlements)
+                entitlements.Add(entitlement.Key, entitlement.Value);
         }
 
         MachObjectFormatOptions format = new MachObjectFormatOptions
         {
             Identifier = tc.Identifier,
             SigningFlags = tc.Runtime ? MachObjectSigningFlags.HardenedRuntime : MachObjectSigningFlags.None,
-            Entitlements = entitlements
+            Entitlements = entitlements,
+            Requirements = tc.Requirement?.Build()
         };
 
         X509Certificate2[] intermediates = SigningKeys.GetIntermediates(tc.Key);
@@ -119,14 +126,14 @@ internal static class MacSigners
         _ => throw new NotSupportedException(hash.Name)
     };
 
-    /// <summary>The entitlements as codesign writes them from Xcode's template: a plist dictionary of keys set to true.</summary>
-    internal static string EntitlementsPlist(IEnumerable<string> keys)
+    /// <summary>The entitlements in the plist layout of Xcode's template, which codesign embeds as it is.</summary>
+    internal static string EntitlementsPlist(IEnumerable<Entitlement> entitlements)
     {
         StringBuilder sb = new StringBuilder();
         sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n");
 
-        foreach (string key in keys)
-            sb.Append("\t<key>").Append(key).Append("</key>\n\t<true/>\n");
+        foreach (Entitlement entitlement in entitlements)
+            sb.Append("\t<key>").Append(System.Security.SecurityElement.Escape(entitlement.Key)).Append("</key>\n\t").Append(entitlement.ToPlistValue()).Append('\n');
 
         sb.Append("</dict>\n</plist>\n");
         return sb.ToString();

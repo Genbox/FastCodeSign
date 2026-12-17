@@ -67,7 +67,14 @@ internal static class MacTampering
             s[slice.Offset + slice.Signature!.DataOffset + slice.Signature.SuperBlobLength + 3] = 0x5A;
             return s;
         }, Expectation.Agree),
-        new MachMutation("byte appended to the file", s => [.. s, 0x00], Expectation.BothReject)
+        new MachMutation("byte appended to the file", s => [.. s, 0x00], Expectation.BothReject),
+
+        // A SHA-1 CodeDirectory with an alternate SHA-256 one: the CMS signs the hashes of both, so each must still match
+        new MachMutation("alternate CodeDirectory first code slot flipped", s => FlipInBlob(s, AlternateSlot, d => (int)ReadUInt32BigEndian(d.AsSpan(16))), Expectation.BothReject, NeedsAlternate: true, Known: MacKnownDifference.AlternateCodeDirectoryNotVerified),
+        new MachMutation("alternate CodeDirectory identifier byte flipped", s => FlipInBlob(s, AlternateSlot, d => (int)ReadUInt32BigEndian(d.AsSpan(20))), Expectation.BothReject, NeedsAlternate: true, Known: MacKnownDifference.AlternateCodeDirectoryNotVerified),
+        new MachMutation("alternate CodeDirectory removed from the index", s => RemoveIndexEntry(s, AlternateSlot, null), Expectation.Agree, NeedsAlternate: true, Known: MacKnownDifference.AlternateCodeDirectoryNotVerified),
+        new MachMutation("SHA-1 CodeDirectory replaced by the alternate", s => RemoveIndexEntry(s, AlternateSlot, 0), Expectation.Agree, NeedsAlternate: true, Known: MacKnownDifference.AlternateCodeDirectoryNotVerified)
+
     ];
 
     /// <summary>Thin and universal executables, one with entitlements and the hardened runtime, each signed by codesign and by FastCodeSign.</summary>
@@ -80,6 +87,45 @@ internal static class MacTampering
             yield return new MachTamperInput($"{id}, codesign", MacSigners.SignWithCodesign(input, tc), tc.Entitlements != null);
             yield return new MachTamperInput($"{id}, FastCodeSign", MacSigners.SignWithFastCodeSign(input, tc), tc.Entitlements != null);
         }
+
+        // codesign alone writes a SHA-1 CodeDirectory with an alternate SHA-256 one
+        yield return DualInput();
+    }
+
+    /// <summary>An executable for macOS 10.9 that codesign signed with a SHA-1 CodeDirectory and an alternate SHA-256 one.</summary>
+    internal static MachTamperInput DualInput()
+    {
+        MachCase dual = MachCases.Get("digest/x86_64/default-macos10.9");
+        return new MachTamperInput("digest/x86_64/default-macos10.9, codesign", MacSigners.SignWithCodesign(dual.Input(), dual), false, true);
+    }
+
+    private const uint AlternateSlot = 0x1000;
+
+    /// <summary>
+    /// Removes the first slice's index entry for <paramref name="slot" />. With <paramref name="replacing" />, the entry of that slot points at the removed entry's blob instead.
+    /// The blobs stay where they are, and the freed entry is zeroed.
+    /// </summary>
+    private static byte[] RemoveIndexEntry(byte[] s, uint slot, uint? replacing)
+    {
+        MachLayout.Slice slice = First(s);
+        int start = slice.Offset + slice.Signature!.DataOffset;
+        Span<byte> superBlob = s.AsSpan(start);
+        int count = (int)ReadUInt32BigEndian(superBlob[8..]);
+        int index = IndexOf(slot);
+        uint blobOffset = ReadUInt32BigEndian(superBlob[(16 + (index * 8))..]);
+
+        if (replacing is uint target)
+        {
+            int replaced = IndexOf(target);
+            WriteUInt32BigEndian(superBlob[(16 + (replaced * 8))..], blobOffset);
+        }
+
+        superBlob[(12 + ((index + 1) * 8))..(12 + (count * 8))].CopyTo(superBlob[(12 + (index * 8))..]);
+        superBlob.Slice(12 + ((count - 1) * 8), 8).Clear();
+        WriteUInt32BigEndian(superBlob[8..], (uint)(count - 1));
+        return s;
+
+        int IndexOf(uint wanted) => Enumerable.Range(0, count).Single(i => ReadUInt32BigEndian(s.AsSpan(start + 12 + (i * 8))) == wanted);
     }
 
     private static MachLayout.Slice First(byte[] s) => MachLayout.Read(s)[0];

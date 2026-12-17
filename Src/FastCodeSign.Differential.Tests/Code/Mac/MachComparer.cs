@@ -130,7 +130,20 @@ internal static class MachComparer
             return;
         }
 
-        CheckSpace(diffs, name, cs, os);
+        // Without --digest-algorithm, codesign signs a file for an old deployment target with a SHA-1 CodeDirectory and an alternate SHA-256 one. FastCodeSign writes
+        // the SHA-256 one alone, so it is compared with codesign's alternate. The CMS then differs in the CodeDirectory hashes it signs, and is not compared.
+        bool dual = false;
+        if (tc.DefaultDigest && cs.Blobs.FirstOrDefault(x => x.Slot is >= 0x1000 and < 0x1005) is { } alternate && !os.Blobs.Any(x => x.Slot is >= 0x1000 and < 0x1005)
+            && cs.Blobs.First(x => x.Slot == 0) is { } sha1 && CodeDirectory.Read(sha1.Data).HashType == 1 && CodeDirectory.Read(alternate.Data).HashType == 2
+            && Tolerate(MacKnownDifference.DualCodeDirectories, ref observed))
+        {
+            dual = true;
+            cs = cs with { Blobs = [.. cs.Blobs.Where(x => x.Slot != 0 && x != alternate && x.Slot != MachLayout.CmsSlot).Prepend(alternate with { Slot = 0 })] };
+            os = os with { Blobs = [.. os.Blobs.Where(x => x.Slot != MachLayout.CmsSlot)] };
+        }
+
+        if (!dual)
+            CheckSpace(diffs, name, cs, os);
         CheckLinkEdit(diffs, $"{name} codesign", c, cData.Length);
         CheckLinkEdit(diffs, $"{name} FastCodeSign", o, oData.Length);
 
@@ -192,6 +205,9 @@ internal static class MachComparer
 
         MachLayout.Blob? cCms = cs.Blobs.FirstOrDefault(x => x.Slot == MachLayout.CmsSlot);
         MachLayout.Blob? oCms = os.Blobs.FirstOrDefault(x => x.Slot == MachLayout.CmsSlot);
+
+        if (dual)
+            return;
 
         if (cCms == null || oCms == null)
             diffs.Add($"{name} CMS: codesign {(cCms == null ? "none" : "present")}, FastCodeSign {(oCms == null ? "none" : "present")}");
@@ -356,14 +372,28 @@ internal static class MachComparer
         {
             XElement dict = XDocument.Parse(System.Text.Encoding.UTF8.GetString(ours, 8, ours.Length - 8)).Root?.Element("dict") ?? throw new InvalidDataException("No dict.");
             XElement[] items = [.. dict.Elements()];
+            if (items.Length % 2 != 0)
+                return false;
+
             string[] keys = [.. items.Where((_, i) => i % 2 == 0).Select(x => x.Name.LocalName == "key" ? x.Value : "")];
-            bool allTrue = items.Where((_, i) => i % 2 == 1).All(x => x.Name.LocalName == "true" && !x.HasElements);
-            return allTrue && keys.SequenceEqual(tc.Entitlements);
+            string?[] values = [.. items.Where((_, i) => i % 2 == 1).Select(Canonical)];
+            return keys.SequenceEqual(tc.Entitlements.Select(x => x.Key)) && values.SequenceEqual(tc.Entitlements.Select(x => x.Canonical()));
         }
         catch (System.Xml.XmlException)
         {
             return false;
         }
+
+        // The same canonical form as Entitlement.Canonical, or null for anything else
+        static string? Canonical(XElement e) => e.Name.LocalName switch
+        {
+            "true" when !e.HasElements => "true",
+            "false" when !e.HasElements => "false",
+            "string" => "string:" + e.Value,
+            "integer" => "integer:" + e.Value,
+            "array" when e.Elements().All(x => x.Name.LocalName == "string") => "array:[" + string.Join('|', e.Elements().Select(x => x.Value)) + "]",
+            _ => null
+        };
     }
 
     private sealed record CodeDirectoryContext(HashSet<int> PatchedOffsets, bool EntitlementsFormat, bool RequirementsAnchor);
