@@ -20,13 +20,12 @@ public static class AuthenticodeSigner
 
     [SupportedOSPlatform("windows")]
     public static void SignFile(string path, X509Certificate2 signingCertificate, AsymmetricAlgorithm signingAlgorithm, HashAlgorithmName fileDigestAlgorithm, TimeStampConfiguration? timeStampConfig)
-        => SignFile(path, signingCertificate, signingAlgorithm, fileDigestAlgorithm, timeStampConfig, null, false);
+        => SignFile(path, signingCertificate, signingAlgorithm, fileDigestAlgorithm, timeStampConfig, null);
 
     /// <summary>Signs a file with SignerSignEx3.</summary>
     /// <param name="additionalCertificates">Certificates to add to the signature, such as intermediate CAs, as signtool /ac adds them.</param>
-    /// <param name="appendSignature">Adds the signature as a nested signature of the existing one, as signtool /as does, instead of replacing it.</param>
     [SupportedOSPlatform("windows")]
-    public static unsafe void SignFile(string path, X509Certificate2 signingCertificate, AsymmetricAlgorithm signingAlgorithm, HashAlgorithmName fileDigestAlgorithm, TimeStampConfiguration? timeStampConfig, IEnumerable<X509Certificate2>? additionalCertificates, bool appendSignature)
+    public static unsafe void SignFile(string path, X509Certificate2 signingCertificate, AsymmetricAlgorithm signingAlgorithm, HashAlgorithmName fileDigestAlgorithm, TimeStampConfiguration? timeStampConfig, IEnumerable<X509Certificate2>? additionalCertificates)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(signingCertificate);
@@ -39,9 +38,6 @@ public static class AuthenticodeSigner
             throw new FileNotFoundException(path);
 
         SPCEx3 flags = SPCEx3.SIGN_CALLBACK_UNDOCUMENTED;
-
-        if (appendSignature)
-            flags |= SPCEx3.SIG_APPEND;
 
         SIGNER_TIMESTAMP timeStampFlags = default;
         ReadOnlySpan<byte> timestampAlgorithmOid = null;
