@@ -212,6 +212,14 @@ internal static class MachCases
         yield return Rsa("pagesize/x86_64/adhoc-none", exe) with { AdHoc = true, PageSize = 0 };
         yield return Rsa("pagesize/x86_64/not-power-of-two", exe) with { PageSize = 3000, BothRefuse = true };
 
+        // --force-library-entitlements embeds the entitlements in libraries and bundles too, with the exec segment flags they give but without the main binary flag
+        Entitlement[] jit = ["get-task-allow", "dynamic-codesigning", "com.apple.security.cs.allow-jit"];
+        yield return Rsa("force-library-entitlements/x86_64/dylib", () => Compile(SmallSource, "dylib", "x86_64", "11.0")) with { Entitlements = jit, ForceLibraryEntitlements = true };
+        yield return Rsa("force-library-entitlements/x86_64/bundle", () => Compile(SmallSource, "bundle", "x86_64", "11.0")) with { Entitlements = ["com.apple.security.cs.allow-jit"], ForceLibraryEntitlements = true, Runtime = true };
+        yield return Rsa("force-library-entitlements/x86_64/dylib-without", () => Compile(SmallSource, "dylib", "x86_64", "11.0")) with { Entitlements = jit };
+        yield return Rsa("force-library-entitlements/x86_64/exe", exe) with { Entitlements = jit, ForceLibraryEntitlements = true, Runtime = true };
+        yield return Rsa("force-library-entitlements/fat/dylib-adhoc", () => Lipo(Compile(SmallSource, "dylib", "x86_64", "11.0"), Compile(SmallSource, "dylib", "arm64", "11.0"))) with { Entitlements = jit, ForceLibraryEntitlements = true, AdHoc = true };
+
         // Implicit identifiers: from the embedded Info.plist, or the file name without its extension; --prefix for one without a dot; ad hoc code gets a unique suffix
         Func<byte[]> dylib = () => Compile(SmallSource, "dylib", "x86_64", "11.0");
         Func<byte[]> fat = () => Lipo(Compile(SmallSource, "exe", "x86_64", "11.0"), Compile(SmallSource, "exe", "arm64", "11.0"));

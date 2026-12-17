@@ -48,6 +48,9 @@ internal static class MacSigners
             if (tc.Constraints != null)
                 args.AddRange(Constraint.CodesignArguments(tc.Constraints, Path.GetDirectoryName(path)!));
 
+            if (tc.ForceLibraryEntitlements)
+                args.Add("--force-library-entitlements");
+
             if (tc.PageSize != null)
                 args.Add("--pagesize=" + tc.PageSize.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
@@ -103,6 +106,7 @@ internal static class MacSigners
             LaunchConstraintResponsible = Constraint.Get(tc.Constraints, ConstraintKind.Responsible),
             LibraryConstraint = Constraint.Get(tc.Constraints, ConstraintKind.Library),
             PageSize = tc.PageSize ?? 4096,
+            ForceLibraryEntitlements = tc.ForceLibraryEntitlements,
             Entitlements = entitlements,
             Requirements = tc.Requirement?.Build()
         };

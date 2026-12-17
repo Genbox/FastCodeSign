@@ -70,4 +70,6 @@ public class AppBundleOptions : IBundleOptions
     /// use 4096 by default.
     /// </summary>
     public int PageSize { get; set; } = 4096;
+    /// <summary>Embeds the entitlements in libraries and other code that is not an executable, as codesign --force-library-entitlements does.</summary>
+    public bool ForceLibraryEntitlements { get; set; }
 }

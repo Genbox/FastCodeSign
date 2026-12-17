@@ -118,6 +118,27 @@ public class MachSigningOptionsTests
     public void InvalidPageSizeIsRefused(int pageSize)
         => Assert.Throws<ArgumentOutOfRangeException>(() => CodeDirectory(new MachObjectFormatOptions { Identifier = "macho_unsigned", PageSize = pageSize }));
 
+    [Theory]
+    [InlineData(false, 0U)]
+    [InlineData(true, 0x50U)] // Allow unsigned and JIT, without the main binary flag
+    public void LibraryEntitlementsAreEmbeddedWhenForced(bool force, uint execSegFlags)
+    {
+        // The file type is all that tells a library from an executable here
+        byte[] library = Unsigned();
+        BinaryPrimitives.WriteUInt32LittleEndian(library.AsSpan(12), 6); // MH_DYLIB
+
+        Entitlements entitlements = new Entitlements();
+        entitlements.Add("get-task-allow", true);
+        entitlements.Add("dynamic-codesigning", true);
+
+        byte[] signed = CodeSign.SignData(library, new SignOptions { Certificate = null }, new MachObjectFormatOptions { Identifier = "macho_unsigned", Entitlements = entitlements, ForceLibraryEntitlements = force }, "macho_unsigned", true).ToArray();
+
+        int cd = signed.AsSpan().IndexOf((ReadOnlySpan<byte>)[0xfa, 0xde, 0x0c, 0x02]);
+        Assert.Equal(force ? 7U : 2U, BinaryPrimitives.ReadUInt32BigEndian(signed.AsSpan(cd + 24)));
+        Assert.Equal(execSegFlags, (uint)BinaryPrimitives.ReadUInt64BigEndian(signed.AsSpan(cd + 80)));
+        Assert.Equal(force, signed.AsSpan().IndexOf("dynamic-codesigning"u8) >= 0);
+    }
+
     private static string Identifier(byte[] codeDirectory)
     {
         int offset = (int)BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(20));

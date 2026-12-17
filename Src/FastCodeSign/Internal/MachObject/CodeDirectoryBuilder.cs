@@ -53,13 +53,14 @@ internal static class CodeDirectoryBuilder
         if (!inputs.RequirementBytes.IsEmpty)
             blobs.Add(CsSlot.Requirements, inputs.RequirementBytes);
 
-        // Entitlements belong to the main executable of a process, so codesign leaves them out of libraries, bundles and other file types
+        // Entitlements belong to the main executable of a process, so codesign leaves them out of libraries, bundles and other file types, unless it is told to keep them
         bool isExecutable = context.MachHeader.FileType == MachFileType.Execute;
+        bool hasEntitlements = isExecutable || inputs.ForceLibraryEntitlements;
 
-        if (isExecutable && !inputs.EntitlementsDer.IsEmpty)
+        if (hasEntitlements && !inputs.EntitlementsDer.IsEmpty)
             blobs.Add(CsSlot.EntitlementsDer, inputs.EntitlementsDer);
 
-        if (isExecutable && !inputs.EntitlementsXml.IsEmpty)
+        if (hasEntitlements && !inputs.EntitlementsXml.IsEmpty)
             blobs.Add(CsSlot.Entitlements, inputs.EntitlementsXml);
 
         // Unlike entitlements, codesign embeds constraints in every file type
@@ -91,9 +92,9 @@ internal static class CodeDirectoryBuilder
 
         ulong linkEditEnd = context.LinkEdit.FileOffset + context.LinkEdit.FileSize;
 
-        // Apple's codesign only sets the main binary flag and the entitlement-derived exec segment flags for MH_EXECUTE (see signer.cpp in Security)
+        // Apple's codesign sets the main binary flag only for MH_EXECUTE, and the entitlement-derived exec segment flags where it embeds entitlements (see signer.cpp in Security)
         if (!isExecutable)
-            segFlags = ExecSegFlags.None;
+            segFlags = hasEntitlements ? segFlags & ~ExecSegFlags.MainBinary : ExecSegFlags.None;
 
         // codesign gives the executable segment (__TEXT) only to code that names its platform (MachORep::needsExecSeg in Security)
         (ulong Base, ulong Limit) execSegment = context.Deployment.Platform != 0 ? (context.Text.FileOffset, context.Text.FileSize) : (0, 0);

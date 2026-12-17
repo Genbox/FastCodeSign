@@ -39,6 +39,9 @@ internal sealed record MachSigningInputs
         init => field = value is 0 || (value is >= 2 and <= 1 << 30 && int.IsPow2(value)) ? value : throw new ArgumentOutOfRangeException(nameof(value), value, "The page size must be 0 or a power of two from 2 to 2^30.");
     } = CodeDirectoryBuilder.PageSize;
 
+    /// <summary>Embeds the entitlements in code that is not an executable (--force-library-entitlements).</summary>
+    internal bool ForceLibraryEntitlements { get; init; }
+
     internal LaunchConstraint? LaunchConstraintSelf { get; init; }
     internal LaunchConstraint? LaunchConstraintParent { get; init; }
     internal LaunchConstraint? LaunchConstraintResponsible { get; init; }

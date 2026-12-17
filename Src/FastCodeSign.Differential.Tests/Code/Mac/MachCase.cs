@@ -21,7 +21,8 @@ namespace Genbox.FastCodeSign.Differential.Tests.Code.Mac;
 /// <param name="FileName">The name of the file both signers sign, which an implicit identifier comes from. A null <paramref name="Identifier" /> leaves the identifier implicit.</param>
 /// <param name="Constraints">Launch and library constraints.</param>
 /// <param name="PageSize">The code page size: codesign's --pagesize.</param>
-internal sealed record MachCase(string Id, Func<byte[]> Input, KeyKind Key, HashAlgorithmName Hash, string? Identifier = MachCase.DefaultIdentifier, bool Runtime = false, Entitlement[]? Entitlements = null, Type? FastCodeSignRefuses = null, bool BothRefuse = false, CustomRequirement? Requirement = null, bool DefaultDigest = false, bool Timestamp = false, MachObjects.MachObjectSigningFlags Flags = MachObjects.MachObjectSigningFlags.None, string? RuntimeVersion = null, bool AdHoc = false, string? Prefix = null, string FileName = "file", Constraint[]? Constraints = null, int? PageSize = null)
+/// <param name="ForceLibraryEntitlements">Embeds the entitlements in code that is not an executable: codesign's --force-library-entitlements.</param>
+internal sealed record MachCase(string Id, Func<byte[]> Input, KeyKind Key, HashAlgorithmName Hash, string? Identifier = MachCase.DefaultIdentifier, bool Runtime = false, Entitlement[]? Entitlements = null, Type? FastCodeSignRefuses = null, bool BothRefuse = false, CustomRequirement? Requirement = null, bool DefaultDigest = false, bool Timestamp = false, MachObjects.MachObjectSigningFlags Flags = MachObjects.MachObjectSigningFlags.None, string? RuntimeVersion = null, bool AdHoc = false, string? Prefix = null, string FileName = "file", Constraint[]? Constraints = null, int? PageSize = null, bool ForceLibraryEntitlements = false)
 {
     internal const string DefaultIdentifier = "com.fastcodesign.differential";
 

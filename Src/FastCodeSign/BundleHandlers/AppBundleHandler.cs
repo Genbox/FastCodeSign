@@ -361,7 +361,8 @@ public sealed class AppBundleHandler : IBundleHandler
         LaunchConstraintParent = options.LaunchConstraintParent,
         LaunchConstraintResponsible = options.LaunchConstraintResponsible,
         LibraryConstraint = options.LibraryConstraint,
-        PageSize = options.PageSize
+        PageSize = options.PageSize,
+        ForceLibraryEntitlements = options.ForceLibraryEntitlements
     };
 
     private static HashAlgorithmName[] GetHashAlgorithms(string path, SignOptions options)

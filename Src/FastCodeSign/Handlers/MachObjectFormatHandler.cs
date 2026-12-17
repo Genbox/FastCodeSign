@@ -412,7 +412,8 @@ public sealed class MachObjectFormatHandler : IFormatHandler
             LaunchConstraintParent = opt.LaunchConstraintParent,
             LaunchConstraintResponsible = opt.LaunchConstraintResponsible,
             LibraryConstraint = opt.LibraryConstraint,
-            PageSize = opt.PageSize
+            PageSize = opt.PageSize,
+            ForceLibraryEntitlements = opt.ForceLibraryEntitlements
         };
         return CreateSignature(obj, data, signOptions, inputs, configureSigner, hashAlgorithms);
     }
