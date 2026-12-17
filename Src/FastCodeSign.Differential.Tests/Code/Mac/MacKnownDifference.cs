@@ -55,13 +55,6 @@ internal enum MacKnownDifference
     DualCodeDirectories = 2048,
 
     /// <summary>
-    /// FastCodeSign verifies the CodeDirectory in slot 0 and ignores alternate CodeDirectories, so it accepts a file whose alternate SHA-256 CodeDirectory was changed
-    /// or removed from the index, although the CMS signs its hash. codesign rejects such a file, and macOS enforces code pages with the strongest CodeDirectory.
-    /// A FastCodeSign defect.
-    /// </summary>
-    AlternateCodeDirectoryNotVerified = 4096,
-
-    /// <summary>
     /// codesign writes a version 0x20100 CodeDirectory, without the team, 64-bit code limit and executable segment fields, for a 32-bit executable that records no
     /// deployment target. FastCodeSign always writes version 0x20400 (or 0x20500 for the hardened runtime). Older systems ignore fields they do not know.
     /// </summary>

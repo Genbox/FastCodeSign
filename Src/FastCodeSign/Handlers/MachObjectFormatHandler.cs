@@ -115,6 +115,21 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         if (cdSpan.Length < CodeDirectoryHeader.StructSize)
             throw new InvalidDataException("The CodeDirectory is truncated.");
 
+        if (CodeDirectoryBuilder.GetHashType(hashAlgorithm) != cdSpan[37])
+            throw new InvalidDataException("The CodeDirectory hash type does not match the hash algorithm.");
+
+        return ComputeCodeDirectoryHash(obj, data, cdSpan);
+    }
+
+    /// <summary>
+    /// The hash of a CodeDirectory, with its own hash type, computed from the file: the special-slot hashes of the blobs that are present and the hashes of the
+    /// code pages replace the stored ones, so the hash matches the signed one only when they all match.
+    /// </summary>
+    private static byte[] ComputeCodeDirectoryHash(MachOContext obj, ReadOnlySpan<byte> data, ReadOnlySpan<byte> cdSpan)
+    {
+        if (cdSpan.Length < CodeDirectoryHeader.StructSize)
+            throw new InvalidDataException("The CodeDirectory is truncated.");
+
         //Read the CodeDirectory header
         uint hashOff = ReadUInt32BigEndian(cdSpan.Slice(16, 4));
         uint nSpecial = ReadUInt32BigEndian(cdSpan.Slice(24, 4));
@@ -123,9 +138,6 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         byte hashSize = cdSpan[36];
         byte hashType = cdSpan[37];
         byte pageSizeLg2 = cdSpan[39];
-
-        if (CodeDirectoryBuilder.GetHashType(hashAlgorithm) != hashType)
-            throw new InvalidDataException("The CodeDirectory hash type does not match the hash algorithm.");
 
         //The CodeDirectory hash is of the entire blob. It consists of:
         //- The CodeDirectory header (static length)
@@ -416,6 +428,120 @@ public sealed class MachObjectFormatHandler : IFormatHandler
 
         // FCS-001: Mach-O CMS signatures are detached and must verify over this exact embedded CodeDirectory blob.
         detachedCms.CheckSignature(true);
+
+        VerifyCodeDirectoryHashes((MachOContext)context, data, detachedCms.SignerInfos[0]);
+    }
+
+    /// <summary>
+    /// The CMS signs the first CodeDirectory only. Alternate CodeDirectories (codesign writes a SHA-256 one beside a SHA-1 one) are bound by the signed attributes:
+    /// the cdhashes plist (1.2.840.113635.100.9.1) lists the hash of every CodeDirectory, truncated to 20 bytes, in slot order, and the hash agility attribute
+    /// (1.2.840.113635.100.9.2) holds full hashes by algorithm. Like SecStaticCode::validateDirectory, each CodeDirectory must hash to what they say, computed
+    /// from the file, so a changed alternate, or one added or taken away, fails.
+    /// </summary>
+    private static void VerifyCodeDirectoryHashes(MachOContext context, ReadOnlySpan<byte> data, SignerInfo signer)
+    {
+        List<(HashAlgorithmName Algorithm, byte[] Hash)> directories = [];
+
+        for (CsSlot slot = CsSlot.CodeDirectory; slot <= CsSlot.AlternateCodeDirectories + 4; slot = slot == CsSlot.CodeDirectory ? CsSlot.AlternateCodeDirectories : slot + 1)
+        {
+            if (!TryExtractSpecialSlot(context, data, slot, out ReadOnlySpan<byte> directory))
+                continue;
+
+            if (directory.Length < CodeDirectoryHeader.StructSize || (CsMagic)ReadUInt32BigEndian(directory) != CsMagic.CodeDirectory)
+                throw new CryptographicException($"The CodeDirectory in slot {slot} is invalid.");
+
+            // The CDHash is the hash of the stored blob. An alternate's stored special-slot and page hashes must also be the ones the file gives; the integrity
+            // check compares those of the first CodeDirectory.
+            HashAlgorithmName algorithm = GetHashAlgorithmName(directory[37]);
+            byte[] hash = CryptographicOperations.HashData(algorithm, directory);
+            if (slot != CsSlot.CodeDirectory && !ComputeCodeDirectoryHash(context, data, directory).AsSpan().SequenceEqual(hash))
+                throw new CryptographicException($"The CodeDirectory in slot {slot} does not match the file.");
+
+            directories.Add((algorithm, hash));
+        }
+
+        // A lone CodeDirectory is bound by the CMS, which signs it, and by the hash attribute that the integrity check compares. More than one needs the signed
+        // list, and a list must name exactly the CodeDirectories there are, so one taken away fails too.
+        List<byte[]>? listed = ReadCdHashesPList(signer);
+        if (listed == null)
+        {
+            if (directories.Count > 1)
+                throw new CryptographicException("The signature has alternate CodeDirectories, but no signed list of their hashes.");
+
+            return;
+        }
+
+        if (listed.Count != directories.Count)
+            throw new CryptographicException($"The signature lists {listed.Count} CodeDirectory hashes, but the file has {directories.Count} CodeDirectories.");
+
+        for (int i = 0; i < listed.Count; i++)
+        {
+            byte[] hash = directories[i].Hash;
+            if (!listed[i].AsSpan().SequenceEqual(hash.AsSpan(0, Math.Min(20, hash.Length))))
+                throw new CryptographicException($"CodeDirectory {i} does not match its signed hash.");
+        }
+
+        if (directories.Count < 2)
+            return;
+
+        foreach ((HashAlgorithmName algorithm, byte[] hash) in ReadHashAgility(signer))
+        {
+            if (!directories.Exists(x => x.Algorithm == algorithm && x.Hash.AsSpan().SequenceEqual(hash)))
+                throw new CryptographicException($"No CodeDirectory matches the signed {algorithm.Name} hash.");
+        }
+    }
+
+    private static List<byte[]>? ReadCdHashesPList(SignerInfo signer)
+    {
+        CryptographicAttributeObject? attribute = signer.SignedAttributes.Cast<CryptographicAttributeObject>().FirstOrDefault(a => a.Oid.Value == OidConstants.ApplePListAttrOid);
+        if (attribute == null)
+            return null;
+
+        if (attribute.Values.Count != 1)
+            throw new CryptographicException("The cdhashes attribute must have one value.");
+
+        try
+        {
+            byte[] xml = AsnDecoder.ReadOctetString(attribute.Values[0].RawData, AsnEncodingRules.DER, out int consumed);
+            if (consumed != attribute.Values[0].RawData.Length)
+                throw new CryptographicException("The cdhashes attribute has trailing data.");
+
+            if (!PListSerializer.Deserialize(xml).TryGetValue("cdhashes", out object? value) || value is not IEnumerable<object> items)
+                throw new CryptographicException("The cdhashes attribute has no cdhashes array.");
+
+            return [.. items.Select(x => x as byte[] ?? throw new CryptographicException("The cdhashes array holds something other than data."))];
+        }
+        catch (Exception ex) when (ex is AsnContentException or InvalidDataException or System.Xml.XmlException or FormatException)
+        {
+            throw new CryptographicException("The cdhashes attribute is invalid.", ex);
+        }
+    }
+
+    private static List<(HashAlgorithmName Algorithm, byte[] Hash)> ReadHashAgility(SignerInfo signer)
+    {
+        List<(HashAlgorithmName, byte[])> hashes = [];
+
+        foreach (CryptographicAttributeObject attribute in signer.SignedAttributes.Cast<CryptographicAttributeObject>().Where(a => a.Oid.Value == OidConstants.AppleHashAttrOid))
+        {
+            foreach (AsnEncodedData value in attribute.Values)
+            {
+                try
+                {
+                    AsnReader reader = new AsnReader(value.RawData, AsnEncodingRules.DER);
+                    AsnReader sequence = reader.ReadSequence();
+                    reader.ThrowIfNotEmpty();
+                    HashAlgorithmName algorithm = OidHelper.OidToHashAlgorithm(sequence.ReadObjectIdentifier());
+                    hashes.Add((algorithm, sequence.ReadOctetString()));
+                    sequence.ThrowIfNotEmpty();
+                }
+                catch (Exception ex) when (ex is AsnContentException or NotSupportedException)
+                {
+                    throw new CryptographicException("The CodeDirectory hash attribute is invalid.", ex);
+                }
+            }
+        }
+
+        return hashes;
     }
 
     internal static bool TryExtractSpecialSlot(MachOContext context, ReadOnlySpan<byte> data, CsSlot slot, out ReadOnlySpan<byte> blob)

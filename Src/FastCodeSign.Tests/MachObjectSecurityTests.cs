@@ -468,4 +468,56 @@ public class MachObjectSecurityTests
         BinaryPrimitives.WriteUInt64LittleEndian(data[(offset + 40)..], fileOffset);
         BinaryPrimitives.WriteUInt64LittleEndian(data[(offset + 48)..], fileSize);
     }
+
+    /// <summary>codesign signed this x86_64 file, whose deployment target is macOS 10.9, with a SHA-1 CodeDirectory and an alternate SHA-256 one.</summary>
+    private static byte[] DualSigned() => File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Signed/MachO/macho_dual_signed.dat"));
+
+    [Fact]
+    public void DualCodeDirectoriesAreValid()
+        => Assert.Equal(SignatureIntegrityStatus.Valid, CodeSignProvider.FromData(DualSigned(), new MachObjectFormatHandler()).VerifySignature().IntegrityStatus);
+
+    /// <summary>The CMS signs the first CodeDirectory only, so a change to the alternate must be caught through the signed list of CodeDirectory hashes.</summary>
+    [Theory]
+    [InlineData("first code slot hash")]
+    [InlineData("identifier")]
+    [InlineData("removed")]
+    public void TamperedAlternateCodeDirectoryIsInvalid(string change)
+    {
+        byte[] data = DualSigned();
+        (int indexEntry, int directory) = FindBlob(data, 0x1000);
+
+        switch (change)
+        {
+            case "first code slot hash":
+                data[directory + (int)BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(directory + 16))] ^= 0x01;
+                break;
+            case "identifier":
+                data[directory + (int)BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(directory + 20))] ^= 0x01;
+                break;
+            default:
+                // Slot 0x1005 is past the five alternate slots, so the blob is no longer a CodeDirectory of the signature
+                BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(indexEntry), 0x1005);
+                break;
+        }
+
+        CodeSignProvider provider = CodeSignProvider.FromData(data, new MachObjectFormatHandler());
+        Assert.Equal(SignatureIntegrityStatus.Invalid, provider.VerifySignature().IntegrityStatus);
+    }
+
+    /// <summary>Returns the offsets of a blob's index entry and of the blob, in the embedded signature SuperBlob.</summary>
+    private static (int IndexEntry, int Blob) FindBlob(byte[] data, uint slot)
+    {
+        int superBlob = data.AsSpan().IndexOf((ReadOnlySpan<byte>)[0xFA, 0xDE, 0x0C, 0xC0]);
+        Assert.True(superBlob > 0);
+
+        uint count = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(superBlob + 8));
+        for (int i = 0; i < count; i++)
+        {
+            int entry = superBlob + 12 + (i * 8);
+            if (BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(entry)) == slot)
+                return (entry, superBlob + (int)BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(entry + 4)));
+        }
+
+        throw new InvalidOperationException($"The signature has no blob in slot {slot}.");
+    }
 }

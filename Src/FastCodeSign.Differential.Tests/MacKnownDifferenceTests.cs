@@ -23,11 +23,6 @@ public class MacKnownDifferenceTests
                                       | MacBundleTests.Tamper("file added beside Contents");
         Assert.Null(MacVerifyTests.VerifyAppleSigned("/usr/bin/diff", ref observed));
 
-        // FastCodeSign accepts a changed alternate CodeDirectory
-        byte[] tampered = MacTampering.Mutations.Single(x => x.Name == "alternate CodeDirectory first code slot flipped").Apply(MacTampering.DualInput().Signed);
-        if (MacSigners.VerifyWithFastCodeSign(tampered, SigningKeys.Get(KeyKind.Rsa2048)).Success)
-            observed |= MacKnownDifference.AlternateCodeDirectoryNotVerified;
-
         MacKnownDifference gone = MacKnownDifferences.Tolerated & ~observed;
         Assert.True(gone == MacKnownDifference.None, $"These differences no longer occur. Remove them from MacKnownDifferences.Tolerated so they are checked strictly: {gone}");
     }

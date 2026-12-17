@@ -89,10 +89,10 @@ internal static class MacTampering
 
 
         // A SHA-1 CodeDirectory with an alternate SHA-256 one: the CMS signs the hashes of both, so each must still match
-        new MachMutation("alternate CodeDirectory first code slot flipped", s => FlipInBlob(s, AlternateSlot, d => (int)ReadUInt32BigEndian(d.AsSpan(16))), Expectation.BothReject, NeedsAlternate: true, Known: MacKnownDifference.AlternateCodeDirectoryNotVerified),
-        new MachMutation("alternate CodeDirectory identifier byte flipped", s => FlipInBlob(s, AlternateSlot, d => (int)ReadUInt32BigEndian(d.AsSpan(20))), Expectation.BothReject, NeedsAlternate: true, Known: MacKnownDifference.AlternateCodeDirectoryNotVerified),
-        new MachMutation("alternate CodeDirectory removed from the index", s => RemoveIndexEntry(s, AlternateSlot, null), Expectation.Agree, NeedsAlternate: true, Known: MacKnownDifference.AlternateCodeDirectoryNotVerified),
-        new MachMutation("SHA-1 CodeDirectory replaced by the alternate", s => RemoveIndexEntry(s, AlternateSlot, 0), Expectation.Agree, NeedsAlternate: true, Known: MacKnownDifference.AlternateCodeDirectoryNotVerified)
+        new MachMutation("alternate CodeDirectory first code slot flipped", s => FlipInBlob(s, AlternateSlot, d => (int)ReadUInt32BigEndian(d.AsSpan(16))), Expectation.BothReject, NeedsAlternate: true),
+        new MachMutation("alternate CodeDirectory identifier byte flipped", s => FlipInBlob(s, AlternateSlot, d => (int)ReadUInt32BigEndian(d.AsSpan(20))), Expectation.BothReject, NeedsAlternate: true),
+        new MachMutation("alternate CodeDirectory removed from the index", s => RemoveIndexEntry(s, AlternateSlot, null), Expectation.Agree, NeedsAlternate: true),
+        new MachMutation("SHA-1 CodeDirectory replaced by the alternate", s => RemoveIndexEntry(s, AlternateSlot, 0), Expectation.Agree, NeedsAlternate: true)
 
     ];
 

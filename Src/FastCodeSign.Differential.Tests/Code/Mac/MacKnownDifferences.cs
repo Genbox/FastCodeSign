@@ -9,7 +9,6 @@ internal static class MacKnownDifferences
                                                   | MacKnownDifference.SignsWithNonCodeSigningCertificate
                                                   | MacKnownDifference.NonAppleIntermediateChain
                                                   | MacKnownDifference.DualCodeDirectories
-                                                  | MacKnownDifference.AlternateCodeDirectoryNotVerified
                                                   | MacKnownDifference.LegacyCodeDirectoryVersion
                                                   | MacKnownDifference.SealFormatting
                                                   | MacKnownDifference.NestedCodeIdentifierExtension
