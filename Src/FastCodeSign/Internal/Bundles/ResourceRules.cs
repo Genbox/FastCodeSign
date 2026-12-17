@@ -56,23 +56,24 @@ internal sealed class ResourceRules
         return best?.Decision ?? default;
     }
 
-    // Apple's BundleDiskRep::defaultResourceRules. A shallow bundle has no separate Resources directory and no nested code locations.
+    // Apple's BundleDiskRep::defaultResourceRules. The keys are Apple's exact strings, unescaped dots included: codesign --verify --strict rejects
+    // any other rule that omits files as "resource envelope is obsolete (custom omit rules)". A shallow bundle has no separate Resources directory and no nested code locations.
     internal static Dictionary<string, object> BuildRules(bool shallow) => shallow
         ? new Dictionary<string, object>(StringComparer.Ordinal)
         {
-            { @"^version\.plist$", true },
+            { @"^version.plist$", true },
             { @"^.*", true },
             { @"^.*\.lproj/", new Dictionary<string, object>(StringComparer.Ordinal) { { "optional", true }, { "weight", 1000.0 } } },
             { @"^Base\.lproj/", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 1010.0 } } },
-            { @"^.*\.lproj/locversion\.plist$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 1100.0 } } }
+            { @"^.*\.lproj/locversion.plist$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 1100.0 } } }
         }
         : new Dictionary<string, object>(StringComparer.Ordinal)
         {
             { @"^Resources/", true },
             { @"^Resources/.*\.lproj/", new Dictionary<string, object>(StringComparer.Ordinal) { { "optional", true }, { "weight", 1000.0 } } },
-            { @"^Resources/.*\.lproj/locversion\.plist$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 1100.0 } } },
+            { @"^Resources/.*\.lproj/locversion.plist$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 1100.0 } } },
             { @"^Resources/Base\.lproj/", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 1010.0 } } },
-            { @"^version\.plist$", true }
+            { @"^version.plist$", true }
         };
 
     internal static Dictionary<string, object> BuildRules2(bool shallow) => shallow
@@ -87,7 +88,7 @@ internal sealed class ResourceRules
             { @"^PkgInfo$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 20.0 } } },
             { @"^.*\.lproj/", new Dictionary<string, object>(StringComparer.Ordinal) { { "optional", true }, { "weight", 1000.0 } } },
             { @"^Base\.lproj/", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 1010.0 } } },
-            { @"^.*\.lproj/locversion\.plist$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 1100.0 } } }
+            { @"^.*\.lproj/locversion.plist$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 1100.0 } } }
         }
         : new Dictionary<string, object>(StringComparer.Ordinal)
         {
@@ -101,7 +102,7 @@ internal sealed class ResourceRules
             { @"^PkgInfo$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 20.0 } } },
             { @"^Resources/", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 20.0 } } },
             { @"^Resources/.*\.lproj/", new Dictionary<string, object>(StringComparer.Ordinal) { { "optional", true }, { "weight", 1000.0 } } },
-            { @"^Resources/.*\.lproj/locversion\.plist$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 1100.0 } } },
+            { @"^Resources/.*\.lproj/locversion.plist$", new Dictionary<string, object>(StringComparer.Ordinal) { { "omit", true }, { "weight", 1100.0 } } },
             { @"^Resources/Base\.lproj/", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 1010.0 } } },
             { @"^version\.plist$", new Dictionary<string, object>(StringComparer.Ordinal) { { "weight", 20.0 } } }
         };
