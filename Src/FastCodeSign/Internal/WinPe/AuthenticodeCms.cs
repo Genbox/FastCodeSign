@@ -12,6 +12,9 @@ namespace Genbox.FastCodeSign.Internal.WinPe;
 internal static class AuthenticodeCms
 {
     private const AsnEncodingRules RuleSet = AsnEncodingRules.DER;
+    private const string EcPublicKeyOid = "1.2.840.10045.2.1";
+    private const string EcdsaWithSha1Oid = "1.2.840.10045.4.1";
+    private const string EcdsaWithShaPrefix = "1.2.840.10045.4.3."; // ecdsa-with-SHA256, SHA384 and SHA512 are .2, .3 and .4
 
     internal static SignedCms Sign(SpcIndirectDataContent content, CmsSigner signer, bool silent)
     {
@@ -124,6 +127,16 @@ internal static class AuthenticodeCms
                 using (writer.PushSequence())
                 {
                     writer.WriteObjectIdentifier(oid);
+                    writer.WriteNull();
+                }
+            }
+            else if (oid == EcdsaWithSha1Oid || oid.StartsWith(EcdsaWithShaPrefix, StringComparison.Ordinal))
+            {
+                // Windows names an ECDSA signature by the key type, id-ecPublicKey with NULL parameters, where RFC 5753 names the ecdsa-with-SHA* algorithm with
+                // absent parameters. Verifiers take the hash from the digest algorithm either way. Mach-O signatures keep the RFC form, which codesign writes.
+                using (writer.PushSequence())
+                {
+                    writer.WriteObjectIdentifier(EcPublicKeyOid);
                     writer.WriteNull();
                 }
             }

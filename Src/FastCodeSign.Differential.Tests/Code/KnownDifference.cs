@@ -10,12 +10,6 @@ internal enum KnownDifference
     None = 0,
 
     /// <summary>
-    /// Windows uses id-ecPublicKey as the ECDSA signatureAlgorithm. FastCodeSign uses the ecdsa-with-SHA* OID that names the signer's digest algorithm, with absent parameters,
-    /// as RFC 5753 section 2.1.1 and RFC 5758 section 3.2 specify. Not a FastCodeSign defect.
-    /// </summary>
-    EcdsaSignatureAlgorithmOid = 8,
-
-    /// <summary>
     /// Windows (SignerSignEx3) sends its RFC 3161 timestamp request without a nonce, FastCodeSign sends one, so the tokens differ in it.
     /// RFC 3161 section 2.4.1 makes the nonce optional and recommends it against replayed responses, so this is not a FastCodeSign defect.
     /// </summary>

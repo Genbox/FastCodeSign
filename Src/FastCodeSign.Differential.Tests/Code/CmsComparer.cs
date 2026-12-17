@@ -15,7 +15,6 @@ internal static class CmsComparer
     private const string SignedDataOid = "1.2.840.113549.1.7.2";
     private const string MessageDigestOid = "1.2.840.113549.1.9.4";
     private const string SpcPeImageDataOid = "1.3.6.1.4.1.311.2.1.15";
-    private const string EcPublicKeyOid = "1.2.840.10045.2.1";
     private const string SpcStatementTypeOid = "1.3.6.1.4.1.311.2.1.11";
     private const string CodeSigningEkuOid = "1.3.6.1.5.5.7.3.3";
 
@@ -25,15 +24,6 @@ internal static class CmsComparer
         ["2.16.840.1.101.3.4.2.1"] = HashAlgorithmName.SHA256,
         ["2.16.840.1.101.3.4.2.2"] = HashAlgorithmName.SHA384,
         ["2.16.840.1.101.3.4.2.3"] = HashAlgorithmName.SHA512
-    };
-
-    // RFC 5753 section 2.1.1 / RFC 5758 section 3.2: the signature algorithm names the digest algorithm
-    private static readonly Dictionary<string, string> EcdsaOids = new Dictionary<string, string>(StringComparer.Ordinal)
-    {
-        ["1.3.14.3.2.26"] = "1.2.840.10045.4.1",
-        ["2.16.840.1.101.3.4.2.1"] = "1.2.840.10045.4.3.2",
-        ["2.16.840.1.101.3.4.2.2"] = "1.2.840.10045.4.3.3",
-        ["2.16.840.1.101.3.4.2.3"] = "1.2.840.10045.4.3.4"
     };
 
     internal static List<string> Compare(byte[] windows, byte[] ours, X509Certificate2 certificate, bool deterministic, HashAlgorithmName? timestampHash, ref KnownDifference observed)
@@ -210,16 +200,7 @@ internal static class CmsComparer
             }
         }
 
-        if (w.SignatureAlgorithm.Oid == EcPublicKeyOid && w.SignatureAlgorithm.Oid != o.SignatureAlgorithm.Oid)
-        {
-            // Windows names the key type, RFC 5753 the signature algorithm, which must match the digest algorithm and has absent parameters
-            bool expected = EcdsaOids.TryGetValue(o.DigestAlgorithm.Oid, out string? ecdsaOid) && o.SignatureAlgorithm.Oid == ecdsaOid && o.SignatureAlgorithm.Parameters == null;
-
-            if (!(expected && Tolerate(KnownDifference.EcdsaSignatureAlgorithmOid, ref observed)))
-                diffs.Add($"{name} signature algorithm: Windows {w.SignatureAlgorithm.Oid}, FastCodeSign {o.SignatureAlgorithm.Oid} parameters {Hex(o.SignatureAlgorithm.Parameters)}; expected {ecdsaOid ?? "(unknown)"} with absent parameters");
-        }
-        else
-            CompareAlgorithm(diffs, $"{name} signature algorithm", w.SignatureAlgorithm, o.SignatureAlgorithm);
+        CompareAlgorithm(diffs, $"{name} signature algorithm", w.SignatureAlgorithm, o.SignatureAlgorithm);
 
         // RSA PKCS #1 v1.5 is deterministic: the same signed attributes must give the same signature
         if (deterministic && w.SignedAttributesEncoded.AsSpan().SequenceEqual(o.SignedAttributesEncoded) && !w.Signature.AsSpan().SequenceEqual(o.Signature))
