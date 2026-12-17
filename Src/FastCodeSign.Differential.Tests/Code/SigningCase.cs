@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Genbox.FastCodeSign.Enums;
 
 namespace Genbox.FastCodeSign.Differential.Tests.Code;
 
@@ -15,12 +16,16 @@ namespace Genbox.FastCodeSign.Differential.Tests.Code;
 /// <param name="Description">The description both signers write, as signtool /d does.</param>
 /// <param name="DescriptionUrl">The URL both signers write, as signtool /du does.</param>
 /// <param name="PageHashes">Both signers include page hashes, as signtool /ph does.</param>
+/// <param name="RemoveParts">When set, the input is already signed and both sides only remove these parts of its signature, as signtool remove /u and /c do.</param>
 /// <param name="TimestampIndex">
 /// When set, the input is already signed and both sides only timestamp the signature at this index with <paramref name="TimestampHash" />, as signtool timestamp /tp does
 /// (SignerTimeStampEx3). With <paramref name="BothRefuse" />, <paramref name="FastCodeSignRefuses" /> is the exception FastCodeSign must refuse it with.
 /// </param>
-internal sealed record SigningCase(string Id, string Extension, Func<byte[]> Input, KeyKind Key, HashAlgorithmName Hash, Type? FastCodeSignRefuses = null, bool BothRefuse = false, HashAlgorithmName? TimestampHash = null, bool Append = false, int? TimestampIndex = null, string? Description = null, Uri? DescriptionUrl = null, bool PageHashes = false)
+internal sealed record SigningCase(string Id, string Extension, Func<byte[]> Input, KeyKind Key, HashAlgorithmName Hash, Type? FastCodeSignRefuses = null, bool BothRefuse = false, HashAlgorithmName? TimestampHash = null, bool Append = false, int? TimestampIndex = null, string? Description = null, Uri? DescriptionUrl = null, bool PageHashes = false, SignatureParts? RemoveParts = null)
 {
+    /// <summary>True when the case edits an existing signature instead of signing.</summary>
+    internal bool IsEdit => TimestampIndex != null || RemoveParts != null;
+
     /// <summary>File digest and timestamp digest pairs: equal, weaker and stronger timestamp digests, with RSA and ECDSA signers.</summary>
     internal static readonly (KeyKind Key, HashAlgorithmName Hash, HashAlgorithmName TimestampHash)[] TimestampMatrix =
     [

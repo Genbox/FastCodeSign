@@ -5,6 +5,7 @@ using System.Security.Cryptography.X509Certificates;
 using Genbox.FastCodeSign.Abstracts;
 using Genbox.FastCodeSign.Allocations;
 using Genbox.FastCodeSign.BundleHandlers;
+using Genbox.FastCodeSign.Enums;
 using Genbox.FastCodeSign.Models;
 
 namespace Genbox.FastCodeSign;
@@ -55,6 +56,25 @@ public static class CodeSign
     {
         ArgumentNullException.ThrowIfNull(timestampOptions);
         await ModifyFileAsync(filePath, skipExtCheck, provider => provider.TimestampStagedAsync(timestampOptions, signatureIndex, cancellationToken), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Removes parts of the signature of a signed file, as signtool remove /u and /c do. The file is replaced as
+    /// <see cref="SignFileAsync(string, SignOptions, IFormatOptions?, bool, CancellationToken)" /> replaces it. See <see cref="CodeSignProvider.RemoveSignatureParts" />.
+    /// </summary>
+    public static void RemoveSignatureParts(string filePath, SignatureParts parts, bool skipExtCheck = false)
+        => WaitForCompletion(ModifyFileAsync(filePath, skipExtCheck, provider =>
+        {
+            provider.RemoveSignaturePartsStaged(parts);
+            return Task.CompletedTask;
+        }, CancellationToken.None));
+
+    /// <summary>Removes parts of the signature of signed data, as signtool remove /u and /c do. See <see cref="CodeSignProvider.RemoveSignatureParts" />.</summary>
+    public static Span<byte> RemoveSignatureParts(byte[] data, SignatureParts parts, string? fileName = null, bool skipExtCheck = false)
+    {
+        MemoryAllocation allocation = new MemoryAllocation(data);
+        CodeSignProvider.FromAllocation(allocation, null, fileName, skipExtCheck).RemoveSignatureParts(parts);
+        return allocation.Data.Span;
     }
 
     private static async Task ModifyFileAsync(string filePath, bool skipExtCheck, Func<CodeSignProvider, Task> modify, CancellationToken cancellationToken)

@@ -1,5 +1,6 @@
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
+using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
 using Genbox.FastCodeSign.Allocations;
 using Genbox.FastCodeSign.Enums;
@@ -59,6 +60,28 @@ internal static class Signers
         return pageHashes
             ? CodeSign.SignData(input.ToArray(), options, new PeFormatOptions { PageHashes = true }, "file" + extension).ToArray()
             : CodeSign.SignData(input.ToArray(), options, "file" + extension).ToArray();
+    }
+
+    /// <summary>
+    /// Removes parts of the primary signature through the file's SIP and CryptMsgControl, as signtool remove /u and /c do. /c keeps the signer certificate. An
+    /// unsigned file is refused, as signtool refuses it.
+    /// </summary>
+    internal static byte[] RemovePartsWithWindows(byte[] input, string extension, SignatureParts parts)
+    {
+        SignedCms cms = CodeSignProvider.FromData(input.ToArray(), null, "file" + extension).GetSignature() ?? throw new InvalidOperationException("The file is not signed.");
+        string path = Workspace.NewFile(extension);
+        File.WriteAllBytes(path, input);
+
+        try
+        {
+            byte[][]? keep = (parts & SignatureParts.Certificates) != SignatureParts.None ? [.. cms.SignerInfos.Cast<SignerInfo>().Select(x => x.Certificate!.RawData)] : null;
+            AuthenticodeEditor.RemoveSignatureParts(path, (parts & SignatureParts.UnsignedAttributes) != SignatureParts.None, keep);
+            return File.ReadAllBytes(path);
+        }
+        finally
+        {
+            Workspace.Delete(path);
+        }
     }
 
     /// <summary>Timestamps the signature at <paramref name="index" /> of a signed file with SignerTimeStampEx3, as signtool timestamp /tr /td /tp does.</summary>

@@ -1,6 +1,7 @@
 using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
+using System.Security.Cryptography.X509Certificates;
 using Genbox.FastCodeSign.Abstracts;
 using Genbox.FastCodeSign.Allocations;
 using Genbox.FastCodeSign.Enums;
@@ -275,10 +276,64 @@ public class CodeSignProvider
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        MemoryAllocation stagedAllocation = new MemoryAllocation(Allocation.GetSpan().ToArray());
-        CodeSignProvider stagedProvider = new CodeSignProvider(_handler, stagedAllocation, _fileName);
-
+        CodeSignProvider stagedProvider = CreateStaged();
         await modify(stagedProvider).ConfigureAwait(false);
+        CommitStaged(stagedProvider);
+    }
+
+    /// <summary>
+    /// Removes parts of the signature of a signed file, as signtool remove /u and /c do: the unsigned attributes of the signer, which hold its timestamp and nested
+    /// signatures, and the certificates other than the signer's. The change is staged in memory, as <see cref="SignAsync" /> stages it. Only Authenticode signatures
+    /// (PE files and scripts) can be edited.
+    /// </summary>
+    public void RemoveSignatureParts(SignatureParts parts)
+    {
+        CodeSignProvider stagedProvider = CreateStaged();
+        stagedProvider.RemoveSignaturePartsStaged(parts);
+        CommitStaged(stagedProvider);
+    }
+
+    internal void RemoveSignaturePartsStaged(SignatureParts parts)
+    {
+        SignedCms signedCms = GetSignature() ?? throw new InvalidOperationException("The file is not signed.");
+
+        if (signedCms.ContentInfo.ContentType.Value != OidConstants.SpcIndirectData)
+            throw new NotSupportedException("Only Authenticode signatures can be edited.");
+
+        if ((parts & SignatureParts.UnsignedAttributes) != SignatureParts.None)
+        {
+            for (int i = 0; i < signedCms.SignerInfos.Count; i++)
+            {
+                foreach (CryptographicAttributeObject attribute in signedCms.SignerInfos[i].UnsignedAttributes.Cast<CryptographicAttributeObject>().ToArray())
+                {
+                    foreach (AsnEncodedData value in attribute.Values)
+                        signedCms.SignerInfos[i].RemoveUnsignedAttribute(value);
+                }
+            }
+
+            signedCms = AuthenticodeCms.RemoveEmptyUnsignedAttributes(signedCms);
+        }
+
+        if ((parts & SignatureParts.Certificates) != SignatureParts.None)
+        {
+            byte[][] signers = signedCms.SignerInfos.Cast<SignerInfo>().Select(static x => x.Certificate?.RawData).OfType<byte[]>().ToArray();
+
+            foreach (X509Certificate2 certificate in signedCms.Certificates.Cast<X509Certificate2>().ToArray())
+            {
+                if (!signers.Any(x => x.AsSpan().SequenceEqual(certificate.RawData)))
+                    signedCms.RemoveCertificate(certificate);
+            }
+        }
+
+        TryRemoveSignature(true);
+        WriteSignature(new Signature(signedCms, null));
+    }
+
+    private CodeSignProvider CreateStaged() => new CodeSignProvider(_handler, new MemoryAllocation(Allocation.GetSpan().ToArray()), _fileName);
+
+    private void CommitStaged(CodeSignProvider stagedProvider)
+    {
+        MemoryAllocation stagedAllocation = (MemoryAllocation)stagedProvider.Allocation;
 
         if (Allocation is MemoryAllocation memory)
         {

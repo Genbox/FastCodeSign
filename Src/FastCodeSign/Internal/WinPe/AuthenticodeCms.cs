@@ -96,6 +96,68 @@ internal static class AuthenticodeCms
         return writer.Encode();
     }
 
+    /// <summary>
+    /// Leaves out unsignedAttrs sets left empty after their last attribute was removed. SignedCms writes them as an empty [1], which DER allows,
+    /// but Windows omits the field, as signtool remove /u leaves it.
+    /// </summary>
+    internal static SignedCms RemoveEmptyUnsignedAttributes(SignedCms signedCms)
+    {
+        AsnReader root = new AsnReader(signedCms.Encode(), RuleSet);
+        AsnReader contentInfo = root.ReadSequence();
+        root.ThrowIfNotEmpty();
+
+        AsnWriter writer = new AsnWriter(RuleSet);
+
+        using (writer.PushSequence())
+        {
+            writer.WriteObjectIdentifier(contentInfo.ReadObjectIdentifier());
+
+            AsnReader signedData = contentInfo.ReadSequence(new Asn1Tag(TagClass.ContextSpecific, 0, true)).ReadSequence();
+
+            using (writer.PushSequence(new Asn1Tag(TagClass.ContextSpecific, 0, true)))
+            using (writer.PushSequence())
+            {
+                // version, digestAlgorithms, encapContentInfo, and the optional certificates [0] and crls [1]
+                writer.WriteEncodedValue(signedData.ReadEncodedValue().Span);
+                writer.WriteEncodedValue(signedData.ReadEncodedValue().Span);
+                writer.WriteEncodedValue(signedData.ReadEncodedValue().Span);
+
+                while (!signedData.PeekTag().HasSameClassAndValue(Asn1Tag.SetOf))
+                    writer.WriteEncodedValue(signedData.ReadEncodedValue().Span);
+
+                AsnReader signerInfos = signedData.ReadSetOf();
+
+                using (writer.PushSetOf())
+                {
+                    while (signerInfos.HasData)
+                    {
+                        AsnReader signerInfo = signerInfos.ReadSequence();
+
+                        using (writer.PushSequence())
+                        {
+                            while (signerInfo.HasData)
+                            {
+                                ReadOnlyMemory<byte> field = signerInfo.ReadEncodedValue();
+
+                                // The empty [1] is the two bytes A1 00
+                                if (!signerInfo.HasData && field.Length == 2 && field.Span[0] == 0xA1)
+                                    continue;
+
+                                writer.WriteEncodedValue(field.Span);
+                            }
+                        }
+                    }
+                }
+
+                signedData.ThrowIfNotEmpty();
+            }
+        }
+
+        SignedCms result = new SignedCms();
+        result.Decode(writer.Encode());
+        return result;
+    }
+
     /// <summary>Writes a digest AlgorithmIdentifier with NULL parameters, as Windows does.</summary>
     private static void WriteDigestAlgorithm(AsnWriter writer, ReadOnlyMemory<byte> algorithm)
     {

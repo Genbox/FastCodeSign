@@ -1,6 +1,7 @@
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
+using Genbox.FastCodeSign.Enums;
 using Genbox.FastCodeSign.Misc;
 using Genbox.FastCodeSign.Native.Authenticode.Internal.Enums;
 using static System.Buffers.Binary.BinaryPrimitives;
@@ -116,6 +117,24 @@ internal static class PeCases
             yield return Timestamp("nested/second-of-three", () => Signers.SignWithWindows(Nested(2), ext, SigningKeys.Get(KeyKind.Rsa4096), HashAlgorithmName.SHA256, append: true), 2);
             yield return Timestamp("nested/index-out-of-range", () => Nested(1), 2, refuses: typeof(ArgumentOutOfRangeException));
             yield return Timestamp("unsigned", () => Fixture(kind), refuses: typeof(InvalidOperationException));
+
+            // Removing unsigned attributes and certificates, as signtool remove /u and /c do
+            SigningCase Remove(string name, Func<byte[]> input, SignatureParts parts, KeyKind key = KeyKind.Rsa2048, Type? refuses = null)
+                => new SigningCase($"{prefix}/remove/{name}", ext, input, key, HashAlgorithmName.SHA256, refuses, refuses != null, RemoveParts: parts);
+
+            byte[] ChainSigned(HashAlgorithmName? timestampHash) => Signers.SignWithWindows(Fixture(kind), ext, SigningKeys.Get(KeyKind.RsaChain), HashAlgorithmName.SHA256, timestampHash, SigningKeys.GetAdditionalCertificates(KeyKind.RsaChain));
+
+            yield return Remove("u/timestamp", () => WindowsSigned(KeyKind.Rsa2048, HashAlgorithmName.SHA256, HashAlgorithmName.SHA256), SignatureParts.UnsignedAttributes);
+            yield return Remove("u/authenticode-timestamp", () => Signers.SignWithWindows(Fixture(kind), ext, SigningKeys.Get(KeyKind.Rsa2048), HashAlgorithmName.SHA256, HashAlgorithmName.SHA256, timestampType: TimeStampType.Authenticode), SignatureParts.UnsignedAttributes);
+            yield return Remove("u/nested", () => Signers.SignWithWindows(Nested(2), ext, SigningKeys.Get(KeyKind.Rsa4096), HashAlgorithmName.SHA256, HashAlgorithmName.SHA256, append: true), SignatureParts.UnsignedAttributes);
+            yield return Remove("u/nothing-to-remove", () => WindowsSigned(KeyKind.Rsa2048, HashAlgorithmName.SHA256), SignatureParts.UnsignedAttributes);
+            yield return Remove("u/fastcodesign-signature", () => Signers.SignWithFastCodeSign(Fixture(kind), ext, SigningKeys.Get(KeyKind.Rsa2048), HashAlgorithmName.SHA256, HashAlgorithmName.SHA256), SignatureParts.UnsignedAttributes);
+            yield return Remove("c/chain", () => ChainSigned(null), SignatureParts.Certificates, KeyKind.RsaChain);
+            yield return Remove("c/nothing-to-remove", () => WindowsSigned(KeyKind.Rsa2048, HashAlgorithmName.SHA256, HashAlgorithmName.SHA256), SignatureParts.Certificates);
+            yield return Remove("c/nested", () => Signers.SignWithWindows(ChainSigned(null), ext, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384, append: true), SignatureParts.Certificates, KeyKind.RsaChain);
+            yield return Remove("uc/chain-timestamped", () => ChainSigned(HashAlgorithmName.SHA256), SignatureParts.UnsignedAttributes | SignatureParts.Certificates, KeyKind.RsaChain);
+            yield return Remove("uc/ecdsa", () => Signers.SignWithWindows(WindowsSigned(KeyKind.EcdsaP256, HashAlgorithmName.SHA256, HashAlgorithmName.SHA256), ext, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384, append: true), SignatureParts.UnsignedAttributes | SignatureParts.Certificates, KeyKind.EcdsaP256);
+            yield return Remove("unsigned", () => Fixture(kind), SignatureParts.UnsignedAttributes, refuses: typeof(InvalidOperationException));
 
             // RFC 3161 timestamps from the local authority, and re-signing over a timestamped signature
             foreach ((KeyKind key, HashAlgorithmName hash, HashAlgorithmName timestampHash) in SigningCase.TimestampMatrix)

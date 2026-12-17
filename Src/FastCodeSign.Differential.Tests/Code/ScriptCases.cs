@@ -1,6 +1,7 @@
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
+using Genbox.FastCodeSign.Enums;
 
 namespace Genbox.FastCodeSign.Differential.Tests.Code;
 
@@ -129,6 +130,13 @@ internal static class ScriptCases
         yield return new SigningCase("ps1xml/timestamp-signed/utf8-bom", ".ps1xml", () => WindowsSignedScript(".ps1xml", [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(xmlText)]), KeyKind.Rsa2048, HashAlgorithmName.SHA256, TimestampHash: HashAlgorithmName.SHA256, TimestampIndex: 0);
         yield return new SigningCase("ps1/timestamp-signed/index-out-of-range", ".ps1", () => WindowsSignedScript(".ps1", KeyScript()), KeyKind.Rsa2048, HashAlgorithmName.SHA256, typeof(ArgumentOutOfRangeException), true, HashAlgorithmName.SHA256, TimestampIndex: 1);
         yield return new SigningCase("ps1/timestamp-signed/unsigned", ".ps1", KeyScript, KeyKind.Rsa2048, HashAlgorithmName.SHA256, typeof(InvalidOperationException), true, HashAlgorithmName.SHA256, TimestampIndex: 0);
+
+        // Removing unsigned attributes and certificates, as signtool remove /u and /c do
+        yield return new SigningCase("ps1/remove/u/timestamp", ".ps1", () => WindowsSignedScript(".ps1", KeyScript(), HashAlgorithmName.SHA256), KeyKind.Rsa2048, HashAlgorithmName.SHA256, RemoveParts: SignatureParts.UnsignedAttributes);
+        yield return new SigningCase("ps1/remove/u/utf16le-bom", ".ps1", () => WindowsSignedScript(".ps1", [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes(keyText)], HashAlgorithmName.SHA256), KeyKind.Rsa2048, HashAlgorithmName.SHA256, RemoveParts: SignatureParts.UnsignedAttributes);
+        yield return new SigningCase("ps1xml/remove/u/timestamp", ".ps1xml", () => WindowsSignedScript(".ps1xml", [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(xmlText)], HashAlgorithmName.SHA256), KeyKind.Rsa2048, HashAlgorithmName.SHA256, RemoveParts: SignatureParts.UnsignedAttributes);
+        yield return new SigningCase("ps1/remove/uc/chain", ".ps1", () => Signers.SignWithWindows(KeyScript(), ".ps1", SigningKeys.Get(KeyKind.RsaChain), HashAlgorithmName.SHA256, HashAlgorithmName.SHA256, SigningKeys.GetAdditionalCertificates(KeyKind.RsaChain)), KeyKind.RsaChain, HashAlgorithmName.SHA256, RemoveParts: SignatureParts.UnsignedAttributes | SignatureParts.Certificates);
+        yield return new SigningCase("ps1/remove/unsigned", ".ps1", KeyScript, KeyKind.Rsa2048, HashAlgorithmName.SHA256, typeof(InvalidOperationException), true, RemoveParts: SignatureParts.UnsignedAttributes);
 
         yield return new SigningCase("ps1/timestamp/resign-over-timestamped-windows-signature", ".ps1", () => Signers.SignWithWindows([.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(keyText)], ".ps1", SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384, HashAlgorithmName.SHA384), KeyKind.Rsa2048, HashAlgorithmName.SHA256, TimestampHash: HashAlgorithmName.SHA256);
     }

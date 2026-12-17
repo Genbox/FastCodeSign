@@ -4,6 +4,7 @@ using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using Genbox.FastCodeSign.Enums;
 using Genbox.FastCodeSign.Misc;
 using Genbox.FastCodeSign.Models;
 using Genbox.FastCodeSign.Native.Authenticode;
@@ -28,7 +29,10 @@ internal static class DifferentialRunner
 
         try
         {
-            windows = tc.TimestampIndex is int windowsIndex
+            if (tc.RemoveParts is SignatureParts windowsParts)
+                windows = Signers.RemovePartsWithWindows(input, tc.Extension, windowsParts);
+            else
+                windows = tc.TimestampIndex is int windowsIndex
                 ? Signers.TimestampWithWindows(input, tc.Extension, tc.TimestampHash!.Value, windowsIndex)
                 : Signers.SignWithWindows(input, tc.Extension, certificate, tc.Hash, tc.TimestampHash, SigningKeys.GetAdditionalCertificates(tc.Key), append: tc.Append, description: tc.Description, descriptionUrl: tc.DescriptionUrl, pageHashes: tc.PageHashes);
         }
@@ -39,7 +43,10 @@ internal static class DifferentialRunner
 
         try
         {
-            ours = tc.TimestampIndex is int oursIndex
+            if (tc.RemoveParts is SignatureParts oursParts)
+                ours = CodeSign.RemoveSignatureParts(input.ToArray(), oursParts, "file" + tc.Extension).ToArray();
+            else
+                ours = tc.TimestampIndex is int oursIndex
                 ? Signers.TimestampWithFastCodeSign(input, tc.Extension, tc.TimestampHash!.Value, oursIndex)
                 : Signers.SignWithFastCodeSign(input, tc.Extension, certificate, tc.Hash, tc.TimestampHash, SigningKeys.GetAdditionalCertificates(tc.Key), tc.Append, tc.Description, tc.DescriptionUrl, tc.PageHashes);
         }
@@ -108,14 +115,14 @@ internal static class DifferentialRunner
         if (deterministic && windows.AsSpan().SequenceEqual(ours))
             return;
 
-        // Timestamping signs nothing, and the timestamp authority answers equal requests with equal tokens, so the files must be identical
-        if (tc.TimestampIndex != null)
+        // Editing a signature signs nothing, and the timestamp authority answers equal requests with equal tokens, so the files must be identical
+        if (tc.IsEdit)
         {
             if (windows.AsSpan().SequenceEqual(ours))
                 return;
 
             int offset = windows.AsSpan().CommonPrefixLength(ours);
-            failures.Add($"The timestamped files differ at 0x{offset:X} (lengths: Windows {windows.Length}, FastCodeSign {ours.Length}){(format == FileFormat.Pe ? ", in " + PeLayout.Read(windows).Describe(offset) : "")}.");
+            failures.Add($"The edited files differ at 0x{offset:X} (lengths: Windows {windows.Length}, FastCodeSign {ours.Length}){(format == FileFormat.Pe ? ", in " + PeLayout.Read(windows).Describe(offset) : "")}.");
             return;
         }
 
@@ -246,13 +253,19 @@ internal static class DifferentialRunner
         if (SigningKeys.IsExpired(tc.Key))
             expectedWindows = WinVerifyTrustResult.CERT_E_EXPIRED;
 
-        CertificateTrustStatus expectedTrust = expectedWindows == null && !SigningKeys.IsWrongUsage(tc.Key) ? CertificateTrustStatus.Trusted : CertificateTrustStatus.Untrusted;
+        // Removing the certificates other than the signer's takes away the intermediates, so the chain cannot be built, though with a
+        // nested signature WinVerifyTrust still reports the untrusted test root
+        bool chainRemoved = tc.RemoveParts is SignatureParts parts && (parts & SignatureParts.Certificates) != SignatureParts.None && SigningKeys.GetIntermediates(tc.Key).Length > 0;
+        if (chainRemoved && !tc.Id.Contains("/nested", StringComparison.Ordinal))
+            expectedWindows = WinVerifyTrustResult.CERT_E_CHAINING;
+
+        CertificateTrustStatus expectedTrust = expectedWindows == null && !chainRemoved && !SigningKeys.IsWrongUsage(tc.Key) ? CertificateTrustStatus.Trusted : CertificateTrustStatus.Untrusted;
 
         CheckWindows(ours, "the FastCodeSign signature");
         CheckWindows(windows, "its own signature");
 
         // An appended signature is nested in an existing one by another key, whose root must be trusted too, and only the appended signature is timestamped
-        X509Certificate2[] otherRoots = tc.Append || tc.TimestampIndex != null ? [.. SigningCase.KeyMatrix.Select(x => SigningKeys.GetRoot(x.Key)).Distinct()] : [];
+        X509Certificate2[] otherRoots = tc.Append || tc.IsEdit ? [.. SigningCase.KeyMatrix.Select(x => SigningKeys.GetRoot(x.Key)).Distinct()] : [];
 
         try
         {
