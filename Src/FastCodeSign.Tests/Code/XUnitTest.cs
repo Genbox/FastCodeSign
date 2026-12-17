@@ -2,7 +2,7 @@ using Xunit.Sdk;
 
 namespace Genbox.FastCodeSign.Tests.Code;
 
-public abstract class XUnitTest : IXunitSerializable
+internal abstract class XUnitTest : IXunitSerializable
 {
     private const string IdKey = "id";
     private string _id;

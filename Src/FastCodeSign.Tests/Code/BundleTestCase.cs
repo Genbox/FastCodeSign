@@ -3,7 +3,7 @@ using Genbox.FastCodeSign.Enums;
 
 namespace Genbox.FastCodeSign.Tests.Code;
 
-public sealed class BundleTestCase : XUnitTest, IDisposable
+internal sealed class BundleTestCase : XUnitTest, IDisposable
 {
     private readonly string _bundlePath;
     private readonly string _bundlePathZip;

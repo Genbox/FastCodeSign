@@ -15,7 +15,7 @@ namespace Genbox.FastCodeSign.Tests;
 public class CodeSignBundleProviderTests
 {
     [Theory][TestNameData]
-    public void Sign(BundleTestCase tc)
+    internal void Sign(BundleTestCase tc)
     {
         using (tc)
         {
@@ -35,7 +35,7 @@ public class CodeSignBundleProviderTests
     }
 
     [Theory][TestNameData]
-    public void WriteSignature(BundleTestCase tc)
+    internal void WriteSignature(BundleTestCase tc)
     {
         using (tc)
         {
@@ -56,7 +56,7 @@ public class CodeSignBundleProviderTests
     }
 
     [Theory][TestNameData]
-    public void RemoveSignatures(BundleTestCase tc)
+    internal void RemoveSignatures(BundleTestCase tc)
     {
         using (tc)
         {
@@ -69,7 +69,7 @@ public class CodeSignBundleProviderTests
     }
 
     [Theory][TestNameData]
-    public void HasValidSignature(BundleTestCase tc)
+    internal void HasValidSignature(BundleTestCase tc)
     {
         using (tc)
         {

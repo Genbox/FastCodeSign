@@ -2,7 +2,7 @@ using Genbox.FastCodeSign.Abstracts;
 
 namespace Genbox.FastCodeSign.Tests.Code;
 
-public sealed class TestCase : XUnitTest
+internal sealed class TestCase : XUnitTest
 {
     public TestCase()
     {
