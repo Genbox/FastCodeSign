@@ -10,12 +10,6 @@ internal enum MacKnownDifference
     None = 0,
 
     /// <summary>
-    /// FastCodeSign omits the parameters of digest AlgorithmIdentifiers in the CMS, codesign writes NULL. RFC 3370 section 2.1 and RFC 5754 section 2 prefer absent parameters
-    /// and require verifiers to accept both, so this is not a FastCodeSign defect.
-    /// </summary>
-    AbsentDigestParameters = 2,
-
-    /// <summary>
     /// codesign does not consider certificate expiry unless asked to (kSecCSConsiderExpiration), so a signature stays valid after its certificates expire.
     /// FastCodeSign checks the chain at the current time when there is no trusted timestamp, as Windows does. Apple's Software Signing certificate,
     /// which signs the system's binaries, and its intermediate expired on 24 October 2026, so FastCodeSign reports them as untrusted.

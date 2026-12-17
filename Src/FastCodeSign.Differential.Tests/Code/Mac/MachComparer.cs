@@ -21,7 +21,6 @@ internal static class MachComparer
     private const string CdHashesOid = "1.2.840.113635.100.9.2";
     private const int CmsSizeEstimate = 18000;
 
-    private static readonly byte[] DerNull = [0x05, 0x00];
 
     internal static List<string> Compare(byte[] codesign, byte[] ours, MachCase tc, ref MacKnownDifference observed)
     {
@@ -254,7 +253,7 @@ internal static class MachComparer
         if (cCms == null || oCms == null)
             diffs.Add($"{name} CMS: codesign {(cCms == null ? "none" : "present")}, FastCodeSign {(oCms == null ? "none" : "present")}");
         else
-            CompareCms(diffs, $"{name} CMS", Unwrap(cCms.Data), Unwrap(oCms.Data), cs.Blobs, os.Blobs, directoriesEqual, tc.Timestamp, ref observed);
+            CompareCms(diffs, $"{name} CMS", Unwrap(cCms.Data), Unwrap(oCms.Data), cs.Blobs, os.Blobs, directoriesEqual, tc.Timestamp);
     }
 
     /// <summary>Checks the space each signer reserved for the SuperBlob against codesign's rule.</summary>
@@ -400,7 +399,7 @@ internal static class MachComparer
             diffs.Add($"{name}: {string.Join("; ", fields)}");
     }
 
-    private static void CompareCms(List<string> diffs, string name, byte[] c, byte[] o, MachLayout.Blob[] cBlobs, MachLayout.Blob[] oBlobs, bool directoriesEqual, bool timestamp, ref MacKnownDifference observed)
+    private static void CompareCms(List<string> diffs, string name, byte[] c, byte[] o, MachLayout.Blob[] cBlobs, MachLayout.Blob[] oBlobs, bool directoriesEqual, bool timestamp)
     {
         CmsComparer.SignedData cd;
         CmsComparer.SignedData od;
@@ -424,7 +423,7 @@ internal static class MachComparer
         else
         {
             for (int i = 0; i < cd.DigestAlgorithms.Length; i++)
-                CompareDigest(diffs, $"{name} digestAlgorithms[{i}]", cd.DigestAlgorithms[i], od.DigestAlgorithms[i], ref observed);
+                CompareDigest(diffs, $"{name} digestAlgorithms[{i}]", cd.DigestAlgorithms[i], od.DigestAlgorithms[i]);
         }
 
         if (cd.ContentType != od.ContentType || cd.Content.Length != 0 || od.Content.Length != 0)
@@ -446,7 +445,7 @@ internal static class MachComparer
             diffs.Add($"{name} signer version: codesign {cs.Version}, FastCodeSign {os.Version}");
 
         CheckBytes(diffs, $"{name} signer identifier", cs.SignerIdentifier, os.SignerIdentifier);
-        CompareDigest(diffs, $"{name} signer digest algorithm", cs.DigestAlgorithm, os.DigestAlgorithm, ref observed);
+        CompareDigest(diffs, $"{name} signer digest algorithm", cs.DigestAlgorithm, os.DigestAlgorithm);
         if (Describe(cs.SignatureAlgorithm) != Describe(os.SignatureAlgorithm))
             diffs.Add($"{name} signature algorithm: codesign {Describe(cs.SignatureAlgorithm)}, FastCodeSign {Describe(os.SignatureAlgorithm)}");
 
@@ -479,12 +478,11 @@ internal static class MachComparer
         CheckSelf(diffs, $"{name} FastCodeSign", o, oBlobs);
     }
 
-    /// <summary>Both use SHA-256. codesign writes NULL parameters, and FastCodeSign omits them.</summary>
-    private static void CompareDigest(List<string> diffs, string name, CmsComparer.AlgorithmId c, CmsComparer.AlgorithmId o, ref MacKnownDifference observed)
+    /// <summary>Both use SHA-256, with NULL parameters.</summary>
+    private static void CompareDigest(List<string> diffs, string name, CmsComparer.AlgorithmId c, CmsComparer.AlgorithmId o)
     {
-        bool parametersKnown = c.Parameters != null && c.Parameters.AsSpan().SequenceEqual(DerNull) && o.Parameters == null && Tolerate(MacKnownDifference.AbsentDigestParameters, ref observed);
         bool parametersEqual = c.Parameters.AsSpan().SequenceEqual(o.Parameters) && (c.Parameters == null) == (o.Parameters == null);
-        if ((!parametersEqual && !parametersKnown) || c.Oid != o.Oid)
+        if (!parametersEqual || c.Oid != o.Oid)
             diffs.Add($"{name}: codesign {Describe(c)}, FastCodeSign {Describe(o)}");
     }
 

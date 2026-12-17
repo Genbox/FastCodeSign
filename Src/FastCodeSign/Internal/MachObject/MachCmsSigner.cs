@@ -62,14 +62,17 @@ internal static class MachCmsSigner
         SignedCms signed = new SignedCms(contentInfo, true);
         signed.ComputeSignature(signer, signOptions.Silent);
 
-        // Note: the encoded CMS is patched after signing, to match codesign. codesign names an RSA signature sha256WithRSAEncryption (with NULL parameters),
-        // but SignedCms always writes rsaEncryption without parameters. Setting CmsSigner.SignaturePadding to Pkcs1 does not change that (tried on .NET 10).
-        // The patch is safe: a SignerInfo's signatureAlgorithm is not covered by its signature, and a PKCS #1 v1.5 signature has the same bytes under either
-        // name, so only the label changes. codesign and SignedCms verify both forms. ECDSA signatures are left as they are: SignedCms already writes
-        // ecdsa-with-SHA256 like codesign. Drop the patch if SignedCms ever writes the hash-specific RSA identifier itself.
-        // SignedCms keeps the decoded encoding when it encodes again, so the patched bytes are what gets embedded.
+        // Note: the encoded CMS is patched after signing only to match codesign 100%, byte for byte. Neither patch is needed for a valid signature.
+        // 1. codesign writes the digest AlgorithmIdentifiers, in digestAlgorithms and in the SignerInfo, with NULL parameters, and SignedCms omits them.
+        //    RFC 3370 section 2.1 and RFC 5754 section 2 allow both and require verifiers to accept both, so absent parameters are not wrong, only not codesign's.
+        // 2. codesign names an RSA signature sha256WithRSAEncryption (with NULL parameters), but SignedCms always writes rsaEncryption without parameters.
+        //    Setting CmsSigner.SignaturePadding to Pkcs1 does not change that (tried on .NET 10). A PKCS #1 v1.5 signature has the same bytes under either name.
+        //    ECDSA signatures are left as they are: SignedCms already writes ecdsa-with-SHA256 like codesign.
+        // The patches are safe: the signature covers neither the digest algorithms nor the signatureAlgorithm, so only labels change, and codesign and SignedCms
+        // verify both forms. Drop a patch if SignedCms ever writes that form itself. SignedCms keeps the decoded encoding when it encodes again, so the patched
+        // bytes are what gets embedded.
         SignedCms encoded = new SignedCms(contentInfo, true);
-        encoded.Decode(ReencodeRsaSignatureAlgorithms(signed.Encode()));
+        encoded.Decode(ReencodeAlgorithmIdentifiers(signed.Encode()));
         return encoded;
 
         static CryptographicAttributeObject MakeAttribute(string oid, byte[] derValue) => new CryptographicAttributeObject(new Oid(oid), new AsnEncodedDataCollection { new AsnEncodedData(oid, derValue) });
@@ -126,10 +129,10 @@ internal static class MachCmsSigner
     private static readonly Lazy<X509Certificate2Collection> AppleCertificates = new Lazy<X509Certificate2Collection>(() => [.. GetCerts()]);
 
     /// <summary>
-    /// Copies ContentInfo { signedData, [0] SignedData } with each rsaEncryption signature algorithm written as the PKCS #1 v1.5 algorithm of the signer's digest,
+    /// Copies ContentInfo { signedData, [0] SignedData } with each digest algorithm written with NULL parameters, and each rsaEncryption signature algorithm written as the PKCS #1 v1.5 algorithm of the signer's digest,
     /// with NULL parameters (RFC 4055 section 5), as codesign writes. SignedCms writes rsaEncryption without parameters, even when the padding is given.
     /// </summary>
-    private static byte[] ReencodeRsaSignatureAlgorithms(byte[] cms)
+    private static byte[] ReencodeAlgorithmIdentifiers(byte[] cms)
     {
         AsnReader root = new AsnReader(cms, AsnEncodingRules.DER);
         AsnReader contentInfo = root.ReadSequence();
@@ -147,7 +150,16 @@ internal static class MachCmsSigner
             using (writer.PushSequence(new Asn1Tag(TagClass.ContextSpecific, 0, true)))
             using (writer.PushSequence())
             {
-                // version, digestAlgorithms, encapContentInfo and the optional certificates [0] and crls [1]
+                writer.WriteEncodedValue(signedData.ReadEncodedValue().Span); // version
+
+                AsnReader digestAlgorithms = signedData.ReadSetOf();
+                using (writer.PushSetOf())
+                {
+                    while (digestAlgorithms.HasData)
+                        WriteDigestAlgorithm(writer, digestAlgorithms.ReadEncodedValue());
+                }
+
+                // encapContentInfo and the optional certificates [0] and crls [1]
                 while (!signedData.PeekTag().HasSameClassAndValue(Asn1Tag.SetOf) || !IsLastElement(signedData))
                     writer.WriteEncodedValue(signedData.ReadEncodedValue().Span);
 
@@ -174,6 +186,20 @@ internal static class MachCmsSigner
         }
     }
 
+    /// <summary>Writes a digest AlgorithmIdentifier with NULL parameters, as codesign does, and returns its OID.</summary>
+    private static string WriteDigestAlgorithm(AsnWriter writer, ReadOnlyMemory<byte> algorithm)
+    {
+        string oid = new AsnReader(algorithm, AsnEncodingRules.DER).ReadSequence().ReadObjectIdentifier();
+
+        using (writer.PushSequence())
+        {
+            writer.WriteObjectIdentifier(oid);
+            writer.WriteNull();
+        }
+
+        return oid;
+    }
+
     // SignerInfo ::= SEQUENCE { version, sid, digestAlgorithm, signedAttrs [0] IMPLICIT OPTIONAL, signatureAlgorithm, signature, unsignedAttrs [1] IMPLICIT OPTIONAL }
     private static void WriteSignerInfo(AsnWriter writer, AsnReader signerInfo)
     {
@@ -182,9 +208,7 @@ internal static class MachCmsSigner
             writer.WriteEncodedValue(signerInfo.ReadEncodedValue().Span); // version
             writer.WriteEncodedValue(signerInfo.ReadEncodedValue().Span); // sid
 
-            ReadOnlyMemory<byte> digestAlgorithm = signerInfo.ReadEncodedValue();
-            writer.WriteEncodedValue(digestAlgorithm.Span);
-            string digestOid = new AsnReader(digestAlgorithm, AsnEncodingRules.DER).ReadSequence().ReadObjectIdentifier();
+            string digestOid = WriteDigestAlgorithm(writer, signerInfo.ReadEncodedValue());
 
             if (signerInfo.PeekTag().HasSameClassAndValue(new Asn1Tag(TagClass.ContextSpecific, 0)))
                 writer.WriteEncodedValue(signerInfo.ReadEncodedValue().Span);
