@@ -30,6 +30,9 @@ internal class MachOContext : IContext
     /// <summary>The file range of the __TEXT,__info_plist section, which command line tools embed their Info.plist in, if there is one.</summary>
     internal (ulong Offset, ulong Size)? InfoPlist { get; init; }
 
+    /// <summary>The offset and size of the first LC_UUID command, if there is one.</summary>
+    internal (int Offset, uint Size)? UuidCommand { get; init; }
+
     public required bool IsSigned { get; init; }
 
     public static MachOContext Create(ReadOnlySpan<byte> data)
@@ -66,6 +69,7 @@ internal class MachOContext : IContext
         Segment? text = null;
         (ulong Offset, ulong Size)? infoPlist = null;
         CodeSignatureHeader? codeSignature = null;
+        (int Offset, uint Size)? uuid = null;
         uint sdkVersion = 0;
         (uint Platform, uint MinVersion)? buildVersion = null;
         (uint Platform, uint MinVersion)? minVersion = null;
@@ -121,6 +125,9 @@ internal class MachOContext : IContext
                         infoPlist = FindInfoPlist(data, tempOffset + 64, ReadU32(data[(tempOffset + 56)..], le), nextOffset, true, le);
                     }
 
+                    break;
+                case LoadCommandType.UUID:
+                    uuid ??= (offset, lcHeader.Size);
                     break;
                 case LoadCommandType.CODE_SIGNATURE:
                     if (lcHeader.Size < LoadCommandHeader.StructSize + CodeSignatureHeader.StructSize)
@@ -181,7 +188,8 @@ internal class MachOContext : IContext
             Text = text,
             SdkVersion = sdkVersion,
             Deployment = buildVersion ?? minVersion ?? (0, 0),
-            InfoPlist = infoPlist
+            InfoPlist = infoPlist,
+            UuidCommand = uuid
         };
     }
 

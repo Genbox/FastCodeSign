@@ -1,0 +1,116 @@
+using System.Buffers.Binary;
+using Genbox.FastCodeSign.Handlers;
+using Genbox.FastCodeSign.Internal.MachObject;
+using Genbox.FastCodeSign.Models;
+using Genbox.FastCodeSign.Tests.Code;
+
+namespace Genbox.FastCodeSign.Tests;
+
+/// <summary>Ad hoc signing, as codesign -s - does it: no certificate, no CMS, and the code identified by its CDHash.</summary>
+public class AdHocSigningTests
+{
+    private static readonly SignOptions AdHoc = new SignOptions { Certificate = null };
+
+    private static byte[] SignedAdHoc() => CodeSign.SignData(File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat")), AdHoc, new MachObjectFormatOptions { Identifier = "macho_unsigned" }, "macho_unsigned", true).ToArray();
+
+    [Fact]
+    public void SignatureHasNoCms()
+    {
+        CodeSignProvider provider = CodeSignProvider.FromData(File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat")), new MachObjectFormatHandler());
+        Signature signature = provider.CreateSignature(AdHoc, new MachObjectFormatOptions { Identifier = "macho_unsigned" });
+
+        Assert.Null(signature.SignedCms);
+        Assert.Empty(signature.SignedCmsSignatures);
+    }
+
+    [Fact]
+    public void BlobsAreWrittenAsCodesignWritesThem()
+    {
+        byte[] data = SignedAdHoc();
+
+        // codesign writes an empty requirement set, and an empty blob wrapper in the signature slot
+        Assert.Equal(1, Count(data, [0xfa, 0xde, 0x0c, 0x01, 0, 0, 0, 12, 0, 0, 0, 0]));
+        Assert.Equal(1, Count(data, [0xfa, 0xde, 0x0b, 0x01, 0, 0, 0, 8]));
+
+        int codeDirectory = IndexOf(data, [0xfa, 0xde, 0x0c, 0x02]);
+        Assert.Equal(0x2U, BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(codeDirectory + 12)) & 0x2U); // adhoc
+        Assert.Equal(0U, BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(codeDirectory + 48))); // no team
+    }
+
+    [Fact]
+    public void VerifiesWithoutCertificate()
+    {
+        CodeSignProvider provider = CodeSignProvider.FromData(SignedAdHoc(), null, "macho_unsigned", true);
+
+        Assert.True(provider.HasSignature());
+        Assert.Empty(provider.GetSignatures());
+
+        CodeSignVerificationResult result = provider.VerifySignature();
+        Assert.Equal(SignatureIntegrityStatus.Valid, result.IntegrityStatus);
+        Assert.Equal(CertificateTrustStatus.NoCertificate, result.TrustStatus);
+        Assert.False(result.Success);
+    }
+
+    [Fact]
+    public void ChangedCodeIsInvalid()
+    {
+        byte[] data = SignedAdHoc();
+        data[0x1000] ^= 0xFF; // A code page that the CodeDirectory hashes
+
+        CodeSignVerificationResult result = CodeSignProvider.FromData(data, null, "macho_unsigned", true).VerifySignature();
+        Assert.Equal(SignatureIntegrityStatus.Invalid, result.IntegrityStatus);
+    }
+
+    [Fact]
+    public void ChangedCodeDirectoryIsInvalid()
+    {
+        byte[] data = SignedAdHoc();
+        int codeDirectory = IndexOf(data, [0xfa, 0xde, 0x0c, 0x02]);
+        int hashOffset = (int)BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(codeDirectory + 16));
+        data[codeDirectory + hashOffset] ^= 0xFF; // The hash of the first page
+
+        CodeSignVerificationResult result = CodeSignProvider.FromData(data, null, "macho_unsigned", true).VerifySignature();
+        Assert.Equal(SignatureIntegrityStatus.Invalid, result.IntegrityStatus);
+    }
+
+    [Fact]
+    public void ResignsAnAdHocSignature()
+    {
+        using System.Security.Cryptography.X509Certificates.X509Certificate2 certificate = Constants.GetCert();
+        byte[] data = CodeSign.SignData(SignedAdHoc(), new SignOptions { Certificate = certificate, ExistingSignatureBehavior = Enums.ExistingSignatureBehavior.Replace }, new MachObjectFormatOptions { Identifier = "macho_unsigned" }, "macho_unsigned", true).ToArray();
+
+        Assert.Single(CodeSignProvider.FromData(data, null, "macho_unsigned", true).GetSignatures());
+    }
+
+    [Theory]
+    [InlineData("Unsigned/WinPe/dll_unsigned.dat", "file.dll")]
+    [InlineData("Unsigned/PowerShell/ps1_unsigned.dat", "file.ps1")]
+    public void OtherFormatsNeedACertificate(string file, string fileName)
+        => Assert.Throws<NotSupportedException>(() => CodeSign.SignData(File.ReadAllBytes(Path.Combine(Constants.FilesDir, file)), AdHoc, fileName, true));
+
+    /// <summary>codesign gives ad hoc code an implicit identifier without a dot a unique suffix: "UUID" and the LC_UUID of the code, in hex.</summary>
+    [Fact]
+    public void ImplicitAdHocIdentifierIsMadeUnique()
+    {
+        byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"));
+        MachOContext context = MachOContext.Create(data);
+        Assert.NotNull(context.UuidCommand);
+
+        string expected = "tool-55554944" + Convert.ToHexStringLower(data.AsSpan(context.UuidCommand.Value.Offset + 8, 16));
+        Assert.Equal(expected, CodeIdentifier.Implicit("tool", null, true, data));
+        Assert.Equal("tool", CodeIdentifier.Implicit("tool", null, false, data));
+        Assert.Equal("com.example.tool", CodeIdentifier.Implicit("tool", "com.example.", true, data));
+        Assert.Equal("com.example.tool", CodeIdentifier.Implicit("com.example.tool", null, true, data));
+    }
+
+    private static int IndexOf(byte[] data, byte[] value) => data.AsSpan().IndexOf(value);
+
+    private static int Count(byte[] data, byte[] value)
+    {
+        int count = 0;
+        for (int i = data.AsSpan().IndexOf(value); i >= 0; i = data.AsSpan(i + 1).IndexOf(value) is int next and >= 0 ? i + 1 + next : -1)
+            count++;
+
+        return count;
+    }
+}

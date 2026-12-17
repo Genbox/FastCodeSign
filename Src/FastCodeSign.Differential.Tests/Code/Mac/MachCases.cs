@@ -177,6 +177,16 @@ internal static class MachCases
         yield return Rsa("runtime-version/x86_64/without-runtime", exe) with { RuntimeVersion = "12.3.4" };
         yield return Rsa("runtime-version/x86_64/without-sdk", () => Compile(SmallSource, "exe", "x86_64", "11.0", "-Wl,-platform_version,macos,11.0,0.0")) with { Runtime = true, RuntimeVersion = "10.14" };
 
+        // Ad hoc signatures (codesign -s -): no CMS, an empty requirement set and the adhoc flag. An arm64 binary is already signed ad hoc by the linker.
+        yield return Rsa("adhoc/x86_64/exe", exe) with { AdHoc = true };
+        yield return Rsa("adhoc/arm64/exe-over-linker-signature", () => Compile(SmallSource, "exe", "arm64", "11.0")) with { AdHoc = true };
+        yield return Rsa("adhoc/fat/exe", () => Lipo(Compile(SmallSource, "exe", "x86_64", "11.0"), Compile(SmallSource, "exe", "arm64", "11.0"))) with { AdHoc = true };
+        yield return Rsa("adhoc/x86_64/dylib", () => Compile(SmallSource, "dylib", "x86_64", "11.0")) with { AdHoc = true };
+        yield return Rsa("adhoc/x86_64/runtime-and-entitlements", exe) with { AdHoc = true, Runtime = true, Entitlements = ["com.apple.security.cs.allow-jit"] };
+        yield return Rsa("adhoc/x86_64/default-digest-macos10.9", () => Compile(SmallSource, "exe", "x86_64", "10.9")) with { AdHoc = true, DefaultDigest = true };
+        yield return Rsa("adhoc/x86_64/requirement", exe) with { AdHoc = true, Requirement = new CustomRequirement($"designated => identifier \"{id}\"", () => Designated(Expr.Ident(id))) };
+        yield return Rsa("adhoc/x86_64/large", () => Compile(LargeSource, "exe", "x86_64", "11.0")) with { AdHoc = true };
+
         // Without --digest-algorithm, codesign picks the CodeDirectories from the deployment target: SHA-1 and SHA-256 before macOS 10.11.4, SHA-256 alone after
         yield return Rsa("digest/x86_64/default-macos10.9", () => Compile(SmallSource, "exe", "x86_64", "10.9")) with { DefaultDigest = true };
         yield return Rsa("digest/x86_64/default-macos11", exe) with { DefaultDigest = true };

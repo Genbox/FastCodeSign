@@ -9,10 +9,10 @@ internal sealed record MachSigningInputs
 {
     internal MachSigningInputs(SignOptions signOptions, string identifier, string? teamId, MachObjectSigningFlags flags, Requirements? requirements = null, Entitlements? entitlements = null)
     {
-        X509Certificate2 certificate = signOptions.Certificate;
+        X509Certificate2? certificate = signOptions.Certificate;
         Identifier = identifier;
-        TeamId = teamId ?? (certificate.IsAppleDeveloperCertificate() ? certificate.GetTeamId() : null);
-        DirectoryFlags = GetCodeDirectoryFlags(flags);
+        TeamId = teamId ?? (certificate != null && certificate.IsAppleDeveloperCertificate() ? certificate.GetTeamId() : null);
+        DirectoryFlags = GetCodeDirectoryFlags(flags) | (certificate == null ? CdFlags.Adhoc : CdFlags.None);
         RequirementBytes = (requirements ?? DefaultRequirements(identifier, signOptions)).ToArray();
         SegmentFlags = entitlements == null ? ExecSegFlags.MainBinary : GetExecSegFlags(entitlements);
         EntitlementsXml = entitlements?.EncodeAsXml();
@@ -32,9 +32,13 @@ internal sealed record MachSigningInputs
     /// <summary>The hardened runtime version (--runtime-version), encoded. Zero takes the SDK version of each file.</summary>
     internal uint RuntimeVersion { get; init; }
 
-    internal static Requirements DefaultRequirements(string identifier, SignOptions signOptions) => signOptions.Certificate.IsAppleDeveloperCertificate()
-        ? Requirements.CreateAppleDevDefault(identifier, signOptions.Certificate)
-        : Requirements.CreateDefault(identifier, signOptions.Certificate, signOptions.AdditionalCertificates);
+    /// <summary>The requirements codesign makes when it is given none. Ad hoc code gets an empty set: its designated requirement is implicitly its CDHash.</summary>
+    internal static Requirements DefaultRequirements(string identifier, SignOptions signOptions) => signOptions.Certificate switch
+    {
+        null => Requirements.CreateEmpty(),
+        { } certificate when certificate.IsAppleDeveloperCertificate() => Requirements.CreateAppleDevDefault(identifier, certificate),
+        { } certificate => Requirements.CreateDefault(identifier, certificate, signOptions.AdditionalCertificates)
+    };
 
     private static ExecSegFlags GetExecSegFlags(Entitlements entitlements)
     {

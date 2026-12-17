@@ -1,7 +1,71 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using Genbox.FastCodeSign.Allocations;
+using Genbox.FastCodeSign.Enums;
+using Genbox.FastCodeSign.Helpers;
+
 namespace Genbox.FastCodeSign.Internal.MachObject;
 
 internal static class CodeIdentifier
 {
+    /// <summary>
+    /// The identifier codesign uses when it is not given one (Signer::prepare in Security): the prefix is added to an implicit identifier without a dot, and ad hoc
+    /// code whose identifier still has no dot gets "-" and its unique name, so different programs of the same name do not share an identifier.
+    /// </summary>
+    internal static string Implicit(string identifier, string? prefix, bool adHoc, ReadOnlySpan<byte> file)
+    {
+        if (!identifier.Contains('.', StringComparison.Ordinal) && prefix != null)
+            identifier = prefix + identifier;
+
+        if (!identifier.Contains('.', StringComparison.Ordinal) && adHoc)
+            identifier += "-" + UniqueName(file);
+
+        return identifier;
+    }
+
+    /// <summary>As <see cref="Implicit(string, string?, bool, ReadOnlySpan{byte})" />, for the code in a file, which is only read when its unique name is needed.</summary>
+    internal static string Implicit(string identifier, string? prefix, bool adHoc, string path)
+    {
+        if (!adHoc || (identifier.Contains('.', StringComparison.Ordinal) || prefix?.Contains('.', StringComparison.Ordinal) == true))
+            return Implicit(identifier, prefix, false, []);
+
+        using FileAllocation file = new FileAllocation(path);
+        return Implicit(identifier, prefix, true, file.GetReadOnlySpan());
+    }
+
+    /// <summary>
+    /// Security's MachORep::identificationFor, in hex: "UUID" and the LC_UUID of the code, or else the SHA-1 of its header and load commands. In a universal file,
+    /// codesign reads the slice of the host's architecture, so the slice of the architecture this process runs on is used, or else the first.
+    /// </summary>
+    [SuppressMessage("Security", "CA5350:Do Not Use Weak Cryptographic Algorithms", Justification = "Apple's identification of code without a UUID is a SHA-1 hash.")]
+    [SuppressMessage("Security", "S4790:Using weak hashing algorithms is security-sensitive", Justification = "Apple's identification of code without a UUID is a SHA-1 hash.")]
+    internal static string UniqueName(ReadOnlySpan<byte> file)
+    {
+        Models.MachObject[] slices = MachObjectHelper.GetMachObjects(file);
+        CpuType native = RuntimeInformation.ProcessArchitecture switch
+        {
+            Architecture.Arm64 => CpuType.ARM64,
+            Architecture.X86 => CpuType.X86,
+            _ => CpuType.X86_64
+        };
+
+        int index = Array.FindIndex(slices, x => x.CpuType == native);
+        ReadOnlySpan<byte> data = slices.Length == 0 ? file : slices[Math.Max(index, 0)].GetSpan(file);
+        MachOContext context = MachOContext.Create(data);
+
+        if (context.UuidCommand is (int offset, uint size))
+        {
+            if (size != 24)
+                throw new InvalidDataException("The LC_UUID load command has an invalid size.");
+
+            return "55554944" + Convert.ToHexStringLower(data.Slice(offset + 8, 16)); // "UUID"
+        }
+
+        int headerSize = context.Is64Bit ? 32 : 28;
+        return Convert.ToHexStringLower(SHA1.HashData(data[..checked(headerSize + (int)context.MachHeader.SizeOfCommands)]));
+    }
+
     /// <summary>
     /// The identifier codesign gives code from its file name, as Apple's DiskRep::canonicalIdentifier does: the last extension is removed unless it is numeric, and
     /// of the numeric suffixes only the first is kept ("libz.1.2.3.dylib" becomes "libz.1", "foo2.3" becomes "foo2", "libz.so.1" stays as it is). A name that

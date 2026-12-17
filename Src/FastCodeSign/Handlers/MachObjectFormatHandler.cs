@@ -273,7 +273,8 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         uint sbSize = info.SuperBlockSize;
 
         SortedList<CsSlot, ReadOnlyMemory<byte>> blobs = new SortedList<CsSlot, ReadOnlyMemory<byte>>(info.Blobs); //We copy the collection to avoid duplicating the signature blob on multiple calls to WriteSignature
-        byte[] cmsBytes = signature.SignedCms.Encode();
+        // An ad hoc signature has an empty blob wrapper in the signature slot, as codesign writes it
+        byte[] cmsBytes = signature.SignedCms?.Encode() ?? [];
         blobs.Add(CsSlot.Signature, cmsBytes);
 
         uint requiredSize = checked((uint)(SuperBlobHeader.StructSize + BlobWrapper.StructSize + blobs.Sum(x => x.Value.Length + BlobIndex.StructSize)));
@@ -389,6 +390,60 @@ public sealed class MachObjectFormatHandler : IFormatHandler
     /// (CodeDirectory::bestHashOf in Security), cut to 20 bytes. It is read from the signed hash attribute, which has a value for each CodeDirectory.
     /// </summary>
     private static readonly HashAlgorithmName[] HashPriorities = [HashAlgorithmName.SHA384, HashAlgorithmName.SHA256, HashAlgorithmName.SHA1];
+
+    internal static byte[] BestCdHash(IEnumerable<(HashAlgorithmName Algorithm, byte[] Hash)> directories)
+    {
+        (HashAlgorithmName _, byte[] hash) = directories.Where(static x => Array.IndexOf(HashPriorities, x.Algorithm) >= 0).MinBy(static x => Array.IndexOf(HashPriorities, x.Algorithm));
+        return hash?[..Math.Min(20, hash.Length)] ?? throw new InvalidDataException("The signature has no CodeDirectory with a known hash type.");
+    }
+
+    /// <summary>
+    /// True for an ad hoc signature: the CodeDirectory has the adhoc flag and there is no CMS, only an empty blob wrapper or no signature slot at all, as the
+    /// linker writes it.
+    /// </summary>
+    internal static bool IsAdHoc(MachOContext context, ReadOnlySpan<byte> data)
+    {
+        if (!context.IsSigned || !TryExtractSpecialSlot(context, data, CsSlot.CodeDirectory, out ReadOnlySpan<byte> codeDirectory) || codeDirectory.Length < CodeDirectoryHeader.StructSize)
+            return false;
+
+        if (!((CdFlags)ReadUInt32BigEndian(codeDirectory[12..])).HasFlag(CdFlags.Adhoc))
+            return false;
+
+        return !TryExtractSpecialSlot(context, data, CsSlot.Signature, out ReadOnlySpan<byte> wrapper) || wrapper.Length == BlobWrapper.StructSize;
+    }
+
+    /// <summary>
+    /// Checks an ad hoc signature, which nothing signs: each CodeDirectory must match the file (its special-slot and page hashes), as codesign checks it. The code
+    /// is identified by its CDHash, which is returned.
+    /// </summary>
+    internal static byte[] VerifyAdHoc(MachOContext context, ReadOnlySpan<byte> data)
+    {
+        if (!IsAdHoc(context, data))
+            throw new CryptographicException("The Mach Object is not signed ad hoc.");
+
+        if ((ulong)context.CodeSignature!.DataOffset + context.CodeSignature.DataSize != (ulong)data.Length)
+            throw new InvalidDataException("The Mach Object has data after the code signature.");
+
+        List<(HashAlgorithmName Algorithm, byte[] Hash)> directories = [];
+
+        for (CsSlot slot = CsSlot.CodeDirectory; slot <= CsSlot.AlternateCodeDirectories + 4; slot = slot == CsSlot.CodeDirectory ? CsSlot.AlternateCodeDirectories : slot + 1)
+        {
+            if (!TryExtractSpecialSlot(context, data, slot, out ReadOnlySpan<byte> directory))
+                continue;
+
+            if (directory.Length < CodeDirectoryHeader.StructSize || (CsMagic)ReadUInt32BigEndian(directory) != CsMagic.CodeDirectory)
+                throw new CryptographicException($"The CodeDirectory in slot {slot} is invalid.");
+
+            HashAlgorithmName algorithm = GetHashAlgorithmName(directory[37]);
+            byte[] hash = CryptographicOperations.HashData(algorithm, directory);
+            if (!ComputeCodeDirectoryHash(context, data, directory).AsSpan().SequenceEqual(hash))
+                throw new CryptographicException($"The CodeDirectory in slot {slot} does not match the file.");
+
+            directories.Add((algorithm, hash));
+        }
+
+        return BestCdHash(directories);
+    }
 
     internal static bool TryGetCdHash(SignedCms signedCms, [NotNullWhen(true)] out byte[]? cdHash)
     {
@@ -594,6 +649,10 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         return hashes;
     }
 
+    bool IFormatHandler.IsAdHocSigned(IContext context, ReadOnlySpan<byte> data) => IsAdHoc((MachOContext)context, data);
+
+    void IFormatHandler.CheckAdHocSignature(IContext context, ReadOnlySpan<byte> data) => VerifyAdHoc((MachOContext)context, data);
+
     bool IFormatHandler.ForcesExpirationCheck(IContext context, ReadOnlySpan<byte> data, int signatureIndex) => ForcesExpirationCheck((MachOContext)context, data);
 
     internal static bool ForcesExpirationCheck(MachOContext context, ReadOnlySpan<byte> data)
@@ -698,7 +757,7 @@ public sealed class MachObjectFormatHandler : IFormatHandler
     internal static Signature CreateSignature(MachOContext context, ReadOnlySpan<byte> data, SignOptions signOptions, MachSigningInputs inputs, Action<CmsSigner>? configureSigner, IReadOnlyList<HashAlgorithmName> hashAlgorithms)
     {
         CodeDirectoryBuilder.MachObjectInfo info = CodeDirectoryBuilder.Build(context, data, hashAlgorithms, inputs, out (HashAlgorithmName Algorithm, byte[] Blob, byte[] Hash)[] directories);
-        SignedCms signed = MachCmsSigner.Sign(signOptions, directories, configureSigner);
+        SignedCms? signed = signOptions.Certificate == null ? null : MachCmsSigner.Sign(signOptions, directories, configureSigner);
         return new Signature(signed, info);
     }
 

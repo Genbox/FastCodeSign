@@ -16,7 +16,8 @@ namespace Genbox.FastCodeSign.Differential.Tests.Code.Mac;
 /// <param name="Timestamp">Both signers timestamp the signature with the harness's timestamp authority, SHA-256.</param>
 /// <param name="Flags">Option flags besides the runtime: codesign's -o.</param>
 /// <param name="RuntimeVersion">The hardened runtime version: codesign's --runtime-version.</param>
-internal sealed record MachCase(string Id, Func<byte[]> Input, KeyKind Key, HashAlgorithmName Hash, string Identifier = MachCase.DefaultIdentifier, bool Runtime = false, Entitlement[]? Entitlements = null, Type? FastCodeSignRefuses = null, bool BothRefuse = false, CustomRequirement? Requirement = null, bool DefaultDigest = false, bool Timestamp = false, MachObjects.MachObjectSigningFlags Flags = MachObjects.MachObjectSigningFlags.None, string? RuntimeVersion = null)
+/// <param name="AdHoc">Signs ad hoc, without a certificate: codesign's -s -.</param>
+internal sealed record MachCase(string Id, Func<byte[]> Input, KeyKind Key, HashAlgorithmName Hash, string Identifier = MachCase.DefaultIdentifier, bool Runtime = false, Entitlement[]? Entitlements = null, Type? FastCodeSignRefuses = null, bool BothRefuse = false, CustomRequirement? Requirement = null, bool DefaultDigest = false, bool Timestamp = false, MachObjects.MachObjectSigningFlags Flags = MachObjects.MachObjectSigningFlags.None, string? RuntimeVersion = null, bool AdHoc = false)
 {
     internal const string DefaultIdentifier = "com.fastcodesign.differential";
 

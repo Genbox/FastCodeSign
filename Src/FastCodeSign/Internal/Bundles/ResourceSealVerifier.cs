@@ -189,6 +189,23 @@ internal static class ResourceSealVerifier
         if (!machContext.IsSigned)
             return false;
 
+        if (MachObjectFormatHandler.IsAdHoc((MachOContext)machContext, objSpan))
+        {
+            // Ad hoc code is identified by its CDHash alone, which the seal names as its requirement
+            byte[] adHocCdHash;
+            try
+            {
+                adHocCdHash = MachObjectFormatHandler.VerifyAdHoc((MachOContext)machContext, objSpan);
+            }
+            catch (Exception ex) when (ex is CryptographicException or InvalidDataException or NotSupportedException)
+            {
+                return false;
+            }
+
+            matchesCdHash = adHocCdHash.SequenceEqual(expectedCdHash);
+            return !matchesCdHash || string.Equals(Expr.CdHash(adHocCdHash).ToString(), expectedRequirementText, StringComparison.Ordinal);
+        }
+
         ReadOnlySpan<byte> signatureBytes = handler.ExtractSignature(machContext, objSpan);
         SignedCms signedCms = new SignedCms();
         signedCms.Decode(signatureBytes);

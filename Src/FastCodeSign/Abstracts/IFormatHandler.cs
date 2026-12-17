@@ -92,6 +92,12 @@ public interface IFormatHandler
     {
     }
 
+    // True for a signature without a CMS, such as a Mach-O ad hoc signature, which only its CodeDirectory binds
+    internal bool IsAdHocSigned(IContext context, ReadOnlySpan<byte> data) => false;
+
+    // Checks an ad hoc signature against the file, and throws when it does not match
+    internal void CheckAdHocSignature(IContext context, ReadOnlySpan<byte> data) => throw new NotSupportedException("The format has no ad hoc signatures.");
+
     // True when the signature at the index makes every verification check certificate expiry, as a Mach-O CodeDirectory with the expires flag (CS_EXPIRES) does
     internal bool ForcesExpirationCheck(IContext context, ReadOnlySpan<byte> data, int signatureIndex) => false;
 

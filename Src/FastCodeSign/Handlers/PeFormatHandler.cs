@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
+using System.Security.Cryptography.X509Certificates;
 using Genbox.FastCodeSign.Extensions;
 using Genbox.FastCodeSign.Abstracts;
 using Genbox.FastCodeSign.Internal;
@@ -116,7 +117,7 @@ public sealed class PeFormatHandler : IFormatHandler
     void IFormatHandler.WriteSignature(IContext context, IAllocation allocation, Signature signature)
     {
         Span<byte> data = allocation.GetSpan();
-        byte[] encodedCms = signature.SignedCms.Encode();
+        byte[] encodedCms = (signature.SignedCms ?? throw new InvalidOperationException("The signature has no CMS.")).Encode();
 
         // Docs/pe-format.md, "The Attribute Certificate Table (Image Only)". Align both the table
         // and its entries to eight bytes. Only the entry padding counts toward dwLength.
@@ -158,9 +159,10 @@ public sealed class PeFormatHandler : IFormatHandler
 
     Signature IFormatHandler.CreateSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, IFormatOptions? formatOptions, Action<CmsSigner>? configureSigner)
     {
-        SigningCertificate.ThrowIfNotValidNow(signOptions.Certificate);
+        X509Certificate2 certificate = signOptions.Certificate ?? throw new NotSupportedException("Ad hoc signing, without a certificate, is only for Mach-O files and bundles.");
+        SigningCertificate.ThrowIfNotValidNow(certificate);
 
-        CmsSigner signer = new CmsSigner(SubjectIdentifierType.IssuerAndSerialNumber, signOptions.Certificate, signOptions.PrivateKey)
+        CmsSigner signer = new CmsSigner(SubjectIdentifierType.IssuerAndSerialNumber, certificate, signOptions.PrivateKey)
         {
             DigestAlgorithm = signOptions.HashAlgorithm.ToOid()
         };
@@ -176,7 +178,7 @@ public sealed class PeFormatHandler : IFormatHandler
 
         // Like Windows (SignerSignEx3), write the optional SpcStatementType only for a certificate with the code signing EKU, not for one without an EKU
         // extension or with other EKUs
-        if (signOptions.Certificate.HasExtendedKeyUsage(OidConstants.CodeSigningEku))
+        if (certificate.HasExtendedKeyUsage(OidConstants.CodeSigningEku))
         {
             SpcStatementType st = new SpcStatementType([new Oid(OidConstants.MsKeyPurpose, "SPC_INDIVIDUAL_SP_KEY_PURPOSE_OBJID")]);
             signer.SignedAttributes.Add(new AsnEncodedData(SpcStatementType.ObjectIdentifier, st.Encode()));

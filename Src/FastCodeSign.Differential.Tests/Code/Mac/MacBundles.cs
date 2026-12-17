@@ -92,6 +92,14 @@ internal static class MacBundles
             WriteExecutable(Path.Combine(app, "Contents", "MacOS", "helper"), old("exe"));
             WriteExecutable(Path.Combine(app, "Contents", "Frameworks", "libold.dylib"), old("dylib"));
         }, DefaultDigest: true);
+        // Ad hoc, as codesign -s - --deep signs it: the seal names nested code by its CDHash, which is also its requirement
+        yield return new BundleCase("adhoc/everything", app =>
+        {
+            App(app);
+            Resources(app);
+            Framework(app);
+            WriteExecutable(Path.Combine(app, "Contents", "MacOS", "helper"), MachCases.Compile(MachCases.SmallSource, "exe", "arm64", "11.0"));
+        }, AdHoc: true);
         yield return new BundleCase(TamperCase, app =>
         {
             App(app);
@@ -204,7 +212,7 @@ internal static class MacBundles
 
     internal static void SignWithCodesign(string app, BundleCase tc)
     {
-        List<string> args = ["--sign", MacKeychain.GetIdentity(Key), "--keychain", MacKeychain.KeychainPath, "--timestamp=none", "--force", "--deep"];
+        List<string> args = [.. tc.AdHoc ? (string[])["--sign", "-"] : ["--sign", MacKeychain.GetIdentity(Key), "--keychain", MacKeychain.KeychainPath], "--timestamp=none", "--force", "--deep"];
 
         if (!tc.DefaultDigest)
             args.Add("--digest-algorithm=sha256");
@@ -233,7 +241,7 @@ internal static class MacBundles
                 entitlements.Add(entitlement.Key, entitlement.Value);
         }
 
-        SignOptions options = new SignOptions { Certificate = SigningKeys.Get(Key) };
+        SignOptions options = new SignOptions { Certificate = tc.AdHoc ? null : SigningKeys.Get(Key) };
         if (!tc.DefaultDigest)
             options.HashAlgorithm = HashAlgorithmName.SHA256;
 
@@ -360,7 +368,7 @@ internal static class MacBundles
             if (IsMachO(cData))
             {
                 // Mach-O files compare as single files do; codesign --deep gives nested code the same options as the main executable
-                MachCase fileCase = new MachCase(path, null!, Key, HashAlgorithmName.SHA256, Runtime: tc.Runtime, Entitlements: tc.Entitlements);
+                MachCase fileCase = new MachCase(path, null!, Key, HashAlgorithmName.SHA256, Runtime: tc.Runtime, Entitlements: tc.Entitlements, AdHoc: tc.AdHoc);
                 List<string> diffs = MachComparer.Compare(cData, oData, fileCase);
                 failures.AddRange(diffs.Select(Explain).OfType<string>().Select(x => $"{path}: {x}"));
             }

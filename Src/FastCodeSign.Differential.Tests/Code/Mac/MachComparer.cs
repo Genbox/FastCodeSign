@@ -253,6 +253,12 @@ internal static class MachComparer
 
         if (cCms == null || oCms == null)
             diffs.Add($"{name} CMS: codesign {(cCms == null ? "none" : "present")}, FastCodeSign {(oCms == null ? "none" : "present")}");
+        else if (cCms.Data.Length == 8 || oCms.Data.Length == 8)
+        {
+            // An ad hoc signature has an empty blob wrapper in place of the CMS
+            if (cCms.Data.Length != oCms.Data.Length)
+                diffs.Add($"{name} CMS: codesign {cCms.Data.Length - 8} bytes, FastCodeSign {oCms.Data.Length - 8} bytes");
+        }
         else
             CompareCms(diffs, $"{name} CMS", Unwrap(cCms.Data), Unwrap(oCms.Data), cs.Blobs, os.Blobs, directoriesEqual, tc.Timestamp);
     }

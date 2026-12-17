@@ -16,7 +16,7 @@ public class MachSigningOptionsTests
     private static byte[] CodeDirectory(MachObjectFormatOptions options)
     {
         using X509Certificate2 certificate = Constants.GetCert();
-        return CodeSignProvider.FromData(Unsigned(), new MachObjectFormatHandler()).CreateSignature(new SignOptions { Certificate = certificate }, options).SignedCms.ContentInfo.Content;
+        return CodeSignProvider.FromData(Unsigned(), new MachObjectFormatHandler()).CreateSignature(new SignOptions { Certificate = certificate }, options).SignedCms!.ContentInfo.Content;
     }
 
     [Theory]

@@ -102,6 +102,10 @@ public class CodeSignProvider
         if (!context.IsSigned)
             return [];
 
+        // An ad hoc signature has no CMS
+        if (_handler.IsAdHocSigned(context, data))
+            return [];
+
         IReadOnlyList<byte[]> signatureBytes = _handler.ExtractSignatures(context, data);
         List<SignedCms> signatures = new List<SignedCms>(signatureBytes.Count);
 
@@ -159,6 +163,9 @@ public class CodeSignProvider
         if (!context.IsSigned)
             return new CodeSignVerificationResult(SignatureIntegrityStatus.NotSigned, CertificateTrustStatus.NotChecked, [], "The file is not signed.");
 
+        if (_handler.IsAdHocSigned(context, data))
+            return VerifyAdHoc(context, data, options);
+
         SignatureVerification verification = new SignatureVerification(_handler, context, options);
 
         try
@@ -211,6 +218,24 @@ public class CodeSignProvider
             return new CodeSignVerificationResult(SignatureIntegrityStatus.Invalid, trustStatus, signers, $"A timestamp does not verify: {brokenTimestamp.Diagnostic}");
 
         return new CodeSignVerificationResult(SignatureIntegrityStatus.Valid, trustStatus, signers, null);
+    }
+
+    /// <summary>An ad hoc signature has no certificate to trust and no nested signatures: only its CodeDirectories can be checked against the file.</summary>
+    private CodeSignVerificationResult VerifyAdHoc(IContext context, ReadOnlySpan<byte> data, CodeSignVerificationOptions options)
+    {
+        if (options.SignatureIndex is > 0)
+            return new CodeSignVerificationResult(SignatureIntegrityStatus.NotSigned, CertificateTrustStatus.NotChecked, [], $"The file has no signature at index {options.SignatureIndex}.");
+
+        try
+        {
+            _handler.CheckAdHocSignature(context, data);
+        }
+        catch (Exception ex) when (ex is CryptographicException or InvalidDataException or ArgumentException or NotSupportedException)
+        {
+            return new CodeSignVerificationResult(SignatureIntegrityStatus.Invalid, CertificateTrustStatus.NotChecked, [], ex.Message);
+        }
+
+        return new CodeSignVerificationResult(SignatureIntegrityStatus.Valid, CertificateTrustStatus.NoCertificate, [], "The signature is ad hoc: it has no certificate.");
     }
 
     public byte[] ComputeHash(HashAlgorithmName? hashAlgorithm = null)
@@ -398,7 +423,7 @@ public class CodeSignProvider
         // A second nested signature becomes another value of that attribute.
         if (appendTo != null)
         {
-            appendTo.SignerInfos[0].AddUnsignedAttribute(new AsnEncodedData(OidConstants.MsNestedSignature, signature.SignedCms.Encode()));
+            appendTo.SignerInfos[0].AddUnsignedAttribute(new AsnEncodedData(OidConstants.MsNestedSignature, (signature.SignedCms ?? throw new InvalidOperationException("The signature has no CMS.")).Encode()));
             signature = new Signature(appendTo, null);
         }
 

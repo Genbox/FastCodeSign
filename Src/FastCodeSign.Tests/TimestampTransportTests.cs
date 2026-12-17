@@ -71,7 +71,7 @@ public class TimestampTransportTests
         using X509Certificate2 certificate = CreateCertificate();
         CodeSignProvider provider = CreateProvider();
         Signature signature = provider.CreateSignature(new SignOptions { Certificate = certificate });
-        SignerInfo signer = signature.SignedCms.SignerInfos[0];
+        SignerInfo signer = signature.SignedCms!.SignerInfos[0];
 
         SignedCms nested = new SignedCms();
         nested.Decode(signature.SignedCms.Encode());
@@ -111,7 +111,7 @@ public class TimestampTransportTests
         Signature signature = provider.CreateSignature(new SignOptions { Certificate = current }, null, signer => signer.Certificate = certificate);
         CmsSigner counterSigner = new CmsSigner(SubjectIdentifierType.IssuerAndSerialNumber, tsaCertificate);
         counterSigner.SignedAttributes.Add(new Pkcs9SigningTime(signingTime));
-        signature.SignedCms.SignerInfos[0].ComputeCounterSignature(counterSigner);
+        signature.SignedCms!.SignerInfos[0].ComputeCounterSignature(counterSigner);
         provider.WriteSignature(signature);
 
         CodeSignVerificationResult result = provider.VerifySignature(new CodeSignVerificationOptions
@@ -134,7 +134,7 @@ public class TimestampTransportTests
         using X509Certificate2 certificate = CreateCertificate();
         CodeSignProvider provider = CreateProvider();
         Signature signature = provider.CreateSignature(new SignOptions { Certificate = certificate });
-        signature.SignedCms.SignerInfos[0].AddUnsignedAttribute(new AsnEncodedData(NestedSignatureOid, [0x01, 0x01, 0xff]));
+        signature.SignedCms!.SignerInfos[0].AddUnsignedAttribute(new AsnEncodedData(NestedSignatureOid, [0x01, 0x01, 0xff]));
         provider.WriteSignature(signature);
 
         CodeSignVerificationResult result = provider.VerifySignature();
@@ -209,7 +209,7 @@ public class TimestampTransportTests
 
         CodeSignProvider provider = CreateProvider();
         Signature signature = provider.CreateSignature(new SignOptions { Certificate = certificate });
-        signature.SignedCms.SignerInfos[0].AddUnsignedAttribute(token);
+        signature.SignedCms!.SignerInfos[0].AddUnsignedAttribute(token);
         provider.WriteSignature(signature);
 
         CodeSignVerificationResult result = provider.VerifySignature(new CodeSignVerificationOptions

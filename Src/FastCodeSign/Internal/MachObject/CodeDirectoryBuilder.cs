@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Genbox.FastCodeSign.Handlers;
 using Genbox.FastCodeSign.Internal.Extensions;
 using Genbox.FastCodeSign.Internal.MachObject.Headers;
 using Genbox.FastCodeSign.Internal.MachObject.Headers.Enums;
@@ -160,6 +161,7 @@ internal static class CodeDirectoryBuilder
 
         return new MachObjectInfo
         {
+            CdHash = MachObjectFormatHandler.BestCdHash(directories.Select(static x => (x.Algorithm, x.Hash))),
             SuperBlockSize = sbSize,
             CodeLimit = codeLimit,
             PaddingLength = padLen,
@@ -399,5 +401,8 @@ internal static class CodeDirectoryBuilder
         public required ulong CodeLimit { get; init; }
         public required int PaddingLength { get; init; }
         public required SortedList<CsSlot, ReadOnlyMemory<byte>> Blobs { get; init; }
+
+        /// <summary>The CDHash: the hash of the strongest CodeDirectory, cut to 20 bytes.</summary>
+        public required byte[] CdHash { get; init; }
     }
 }

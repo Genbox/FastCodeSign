@@ -42,7 +42,8 @@ public sealed class AppBundleHandler : IBundleHandler
         if (!obj.HasValidRoot())
             throw new InvalidDataException($"Unsealed contents are present in the root directory of the bundle '{obj.BundlePath}'.");
 
-        MachSigningInputs inputs = new MachSigningInputs(signOptions, obj.Identifier, opt.TeamId, opt.SigningFlags, opt.Requirements, opt.Entitlements) { RuntimeVersion = EncodeRuntimeVersion(opt.RuntimeVersion) };
+        string identifier = CodeIdentifier.Implicit(obj.Identifier, null, signOptions.Certificate == null, obj.BundleExecutablePath);
+        MachSigningInputs inputs = new MachSigningInputs(signOptions, identifier, opt.TeamId, opt.SigningFlags, opt.Requirements, opt.Entitlements) { RuntimeVersion = EncodeRuntimeVersion(opt.RuntimeVersion) };
         Dictionary<string, object> signingRules2 = opt.ResourcesPropertyList?.TryGetValue("rules2", out object? customRules) == true && customRules is Dictionary<string, object> customRules2 ? customRules2 : ResourceRules.BuildRules2(obj.IsShallow);
         SealEntry[] entries = BundleContents.Scan(obj, new ResourceRules(signingRules2)).ToArray();
 
@@ -178,6 +179,19 @@ public sealed class AppBundleHandler : IBundleHandler
                 if (!objContext.IsSigned)
                     return false;
 
+                if (MachObjectFormatHandler.IsAdHoc((MachOContext)objContext, objSpan))
+                {
+                    try
+                    {
+                        MachObjectFormatHandler.VerifyAdHoc((MachOContext)objContext, objSpan);
+                        continue;
+                    }
+                    catch (Exception ex) when (ex is CryptographicException or InvalidDataException or NotSupportedException)
+                    {
+                        return false;
+                    }
+                }
+
                 ReadOnlySpan<byte> signatureBytes = handler.ExtractSignature(objContext, objSpan);
                 Debug.Assert(!signatureBytes.IsEmpty);
 
@@ -236,15 +250,16 @@ public sealed class AppBundleHandler : IBundleHandler
             if (sealEntry.NestedCode != null)
             {
                 NestedCode nested = sealEntry.NestedCode;
-                Requirements nestedRequirement = MachSigningInputs.DefaultRequirements(nested.Identifier, signOptions);
-
-                Dictionary<string, object> nestedValue = new Dictionary<string, object>(StringComparer.Ordinal) { { "cdhash", GetExecutableCdHash(children[relative].Slices[0].SignedCms) } };
+                // Like codesign, name nested code by the hash of its strongest CodeDirectory
+                byte[] cdHash = ((CodeDirectoryBuilder.MachObjectInfo)children[relative].Slices[0].SignatureInfo!).CdHash;
+                Dictionary<string, object> nestedValue = new Dictionary<string, object>(StringComparer.Ordinal) { { "cdhash", cdHash } };
 
                 if (rule.Optional)
                     nestedValue.Add("optional", true);
 
                 // FCS-002/FCS-003: This text corresponds byte-for-byte to the designated requirement retained or generated for nested code.
-                nestedValue.Add("requirement", nestedRequirement.GetDesignatedRequirementText());
+                // Ad hoc code has no designated requirement of its own: it is implicitly its CDHash
+                nestedValue.Add("requirement", signOptions.Certificate == null ? Expr.CdHash(cdHash).ToString() : MachSigningInputs.DefaultRequirements(nested.Identifier, signOptions).GetDesignatedRequirementText());
 
                 files2.Add(relative, nestedValue);
                 continue;
@@ -317,7 +332,7 @@ public sealed class AppBundleHandler : IBundleHandler
             }
             else
             {
-                MachSigningInputs inputs = new MachSigningInputs(signOptions, nested.Identifier, teamId, signingFlags) { RuntimeVersion = EncodeRuntimeVersion(runtimeVersion) };
+                MachSigningInputs inputs = new MachSigningInputs(signOptions, CodeIdentifier.Implicit(nested.Identifier, null, signOptions.Certificate == null, nested.ExecutablePath), teamId, signingFlags) { RuntimeVersion = EncodeRuntimeVersion(runtimeVersion) };
                 children.Add(entry.RelativePath, new SigningPlan(PrepareSlices(nested.ExecutablePath, signOptions, inputs)));
             }
         }
@@ -394,15 +409,6 @@ public sealed class AppBundleHandler : IBundleHandler
         }
 
         return true;
-    }
-
-    private static byte[] GetExecutableCdHash(SignedCms cms)
-    {
-        // Like codesign, name nested code by the hash of its strongest CodeDirectory
-        if (!MachObjectFormatHandler.TryGetCdHash(cms, out byte[]? cdHash))
-            throw new InvalidDataException("The nested bundle CMS does not contain a CodeDirectory hash.");
-
-        return cdHash;
     }
 
     private record SigningPlan(Signature[] Slices);

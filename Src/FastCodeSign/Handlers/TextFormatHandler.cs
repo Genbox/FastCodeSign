@@ -4,6 +4,7 @@ using System.Buffers.Text;
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Genbox.FastCodeSign.Extensions;
 using Genbox.FastCodeSign.Abstracts;
@@ -131,7 +132,7 @@ public abstract class TextFormatHandler : IFormatHandler
         Span<byte> endComment = obj.Encoding.GetBytes(_commentEnd);
         Span<byte> newLine = obj.Encoding.GetBytes(TextContext.NewLine);
 
-        byte[] encoded = signature.SignedCms.Encode();
+        byte[] encoded = (signature.SignedCms ?? throw new InvalidOperationException("The signature has no CMS.")).Encode();
 
         if (obj.Encoding.CodePage is 1200 or 1201)
             WriteUtf16(obj, allocation, startComment, endComment, newLine, encoded);
@@ -170,9 +171,10 @@ public abstract class TextFormatHandler : IFormatHandler
 
     Signature IFormatHandler.CreateSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, IFormatOptions? formatOptions, Action<CmsSigner>? configureSigner)
     {
-        SigningCertificate.ThrowIfNotValidNow(signOptions.Certificate);
+        X509Certificate2 certificate = signOptions.Certificate ?? throw new NotSupportedException("Ad hoc signing, without a certificate, is only for Mach-O files and bundles.");
+        SigningCertificate.ThrowIfNotValidNow(certificate);
 
-        CmsSigner signer = new CmsSigner(SubjectIdentifierType.IssuerAndSerialNumber, signOptions.Certificate, signOptions.PrivateKey)
+        CmsSigner signer = new CmsSigner(SubjectIdentifierType.IssuerAndSerialNumber, certificate, signOptions.PrivateKey)
         {
             DigestAlgorithm = signOptions.HashAlgorithm.ToOid()
         };
@@ -187,7 +189,7 @@ public abstract class TextFormatHandler : IFormatHandler
 
         // Like Windows (SignerSignEx3), write the optional SpcStatementType only for a certificate with the code signing EKU, not for one without an EKU
         // extension or with other EKUs
-        if (signOptions.Certificate.HasExtendedKeyUsage(OidConstants.CodeSigningEku))
+        if (certificate.HasExtendedKeyUsage(OidConstants.CodeSigningEku))
         {
             SpcStatementType st = new SpcStatementType([new Oid(OidConstants.MsKeyPurpose, "SPC_INDIVIDUAL_SP_KEY_PURPOSE_OBJID")]);
             signer.SignedAttributes.Add(new AsnEncodedData(SpcStatementType.ObjectIdentifier, st.Encode()));

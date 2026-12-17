@@ -78,6 +78,8 @@ internal static class MacDifferentialRunner
         KeyKind key = tc.Key;
         // A certificate that is not valid for code signing, or has expired, leaves the signature intact but untrusted to FastCodeSign
         CertificateTrustStatus expectedTrust = SigningKeys.IsWrongUsage(key) || SigningKeys.IsExpired(key) ? CertificateTrustStatus.Untrusted : CertificateTrustStatus.Trusted;
+        if (tc.AdHoc)
+            expectedTrust = CertificateTrustStatus.NoCertificate; // Nothing to trust: only the integrity is checked
 
         if (!MacSigners.CodesignAccepts(ours, out string oursResult))
             failures.Add($"codesign --verify rejects the FastCodeSign signature: {oursResult}");

@@ -329,7 +329,7 @@ public class MachObjectSecurityTests
         entitlements.Add("get-task-allow", true);
 
         Signature signature = provider.CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho_unsigned", Entitlements = entitlements });
-        byte[] codeDirectory = signature.SignedCms.ContentInfo.Content;
+        byte[] codeDirectory = signature.SignedCms!.ContentInfo.Content;
 
         Assert.Equal(expectedFlags, BinaryPrimitives.ReadUInt64BigEndian(codeDirectory.AsSpan(80))); // execSegFlags
 
@@ -343,8 +343,8 @@ public class MachObjectSecurityTests
         byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"));
         using X509Certificate2 certificate = Constants.GetCert();
 
-        byte[] withEmpty = CodeSignProvider.FromData(data, new MachObjectFormatHandler()).CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho_unsigned", TeamId = "" }).SignedCms.ContentInfo.Content;
-        byte[] withNull = CodeSignProvider.FromData(data, new MachObjectFormatHandler()).CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho_unsigned", TeamId = null }).SignedCms.ContentInfo.Content;
+        byte[] withEmpty = CodeSignProvider.FromData(data, new MachObjectFormatHandler()).CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho_unsigned", TeamId = "" }).SignedCms!.ContentInfo.Content;
+        byte[] withNull = CodeSignProvider.FromData(data, new MachObjectFormatHandler()).CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho_unsigned", TeamId = null }).SignedCms!.ContentInfo.Content;
 
         Assert.Equal(0U, BinaryPrimitives.ReadUInt32BigEndian(withEmpty.AsSpan(48))); // teamOffset
         Assert.Equal(withNull, withEmpty);
@@ -360,7 +360,7 @@ public class MachObjectSecurityTests
         Assert.NotEqual(0U, context.SdkVersion);
 
         using X509Certificate2 certificate = Constants.GetCert();
-        byte[] codeDirectory = CodeSignProvider.FromData(data, new MachObjectFormatHandler()).CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho_unsigned", SigningFlags = flags }).SignedCms.ContentInfo.Content;
+        byte[] codeDirectory = CodeSignProvider.FromData(data, new MachObjectFormatHandler()).CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho_unsigned", SigningFlags = flags }).SignedCms!.ContentInfo.Content;
 
         Assert.Equal(expectedVersion, BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(8)));
         Assert.Equal(88U + (expectedVersion == 0x20500 ? 8U : 0U), BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(20))); // identOffset, after the header fields
@@ -395,7 +395,7 @@ public class MachObjectSecurityTests
         WriteSegment(data, 184, "__LINKEDIT", 2048, 2048);
 
         using X509Certificate2 certificate = Constants.GetCert();
-        byte[] codeDirectory = CodeSignProvider.FromData(data, new MachObjectFormatHandler()).CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "plist" }).SignedCms.ContentInfo.Content;
+        byte[] codeDirectory = CodeSignProvider.FromData(data, new MachObjectFormatHandler()).CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "plist" }).SignedCms!.ContentInfo.Content;
 
         // Special slot 1 (Info) is the first hash before the code slots
         int hashOffset = (int)BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(16));

@@ -98,7 +98,7 @@ internal sealed class FatMachObjectFormatHandler : IFormatHandler
         for (int i = 0; i < signatures.Length; i++)
             signatures[i] = MachObjectFormatHandler.CreateSliceSignature(fatContext.SliceContexts[i], fatContext.Slices[i].GetSpan(data), signOptions, options, configureSigner, hashAlgorithms);
 
-        return new Signature(signatures[0].SignedCms, signatures.Select(signature => signature.SignedCms).ToArray(), new FatMachObjectInfo(signatures));
+        return new Signature(signatures[0].SignedCms, signatures.Select(signature => signature.SignedCms).OfType<SignedCms>().ToArray(), new FatMachObjectInfo(signatures));
     }
 
     public void WriteSignature(IContext context, IAllocation allocation, Signature signature)
@@ -113,6 +113,27 @@ internal sealed class FatMachObjectFormatHandler : IFormatHandler
         FatMachObjectContext fat = (FatMachObjectContext)context;
         fat.EnsureUniformSignatureState();
         SliceHandler.CheckSignature(fat.SliceContexts[index], fat.Slices[index].GetSpan(data), signedCms);
+    }
+
+    bool IFormatHandler.IsAdHocSigned(IContext context, ReadOnlySpan<byte> data)
+    {
+        FatMachObjectContext fat = (FatMachObjectContext)context;
+        for (int i = 0; i < fat.Slices.Length; i++)
+        {
+            if (!SliceHandler.IsAdHocSigned(fat.SliceContexts[i], fat.Slices[i].GetSpan(data)))
+                return false;
+        }
+
+        return true;
+    }
+
+    void IFormatHandler.CheckAdHocSignature(IContext context, ReadOnlySpan<byte> data)
+    {
+        FatMachObjectContext fat = (FatMachObjectContext)context;
+        fat.EnsureUniformSignatureState();
+        EnsureNoTrailingData(fat, data);
+        for (int i = 0; i < fat.Slices.Length; i++)
+            SliceHandler.CheckAdHocSignature(fat.SliceContexts[i], fat.Slices[i].GetSpan(data));
     }
 
     bool IFormatHandler.ForcesExpirationCheck(IContext context, ReadOnlySpan<byte> data, int signatureIndex)

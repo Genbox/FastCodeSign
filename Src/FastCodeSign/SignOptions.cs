@@ -6,8 +6,11 @@ namespace Genbox.FastCodeSign;
 
 public sealed class SignOptions
 {
-    /// <summary>The certificate to sign with</summary>
-    public required X509Certificate2 Certificate { get; set; }
+    /// <summary>
+    /// The certificate to sign with. Null signs ad hoc, as codesign -s - does: a Mach-O file or bundle gets a CodeDirectory with the adhoc flag, an empty
+    /// requirement set and no CMS, so it is identified only by its CDHash. Other formats need a certificate.
+    /// </summary>
+    public required X509Certificate2? Certificate { get; set; }
 
     /// <summary>The private key to use. You need to set this if you want to provide a custom private key implementation, such as using a HSM.</summary>
     public AsymmetricAlgorithm? PrivateKey { get; set; }

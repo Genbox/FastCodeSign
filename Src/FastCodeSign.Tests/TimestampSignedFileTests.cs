@@ -75,7 +75,7 @@ public sealed class TimestampSignedFileTests : IDisposable
         Signature signature = provider.CreateSignature(new SignOptions { Certificate = certificate });
         CmsSigner counterSigner = new CmsSigner(SubjectIdentifierType.IssuerAndSerialNumber, _tsa);
         counterSigner.SignedAttributes.Add(new Pkcs9SigningTime());
-        signature.SignedCms.SignerInfos[0].ComputeCounterSignature(counterSigner);
+        signature.SignedCms!.SignerInfos[0].ComputeCounterSignature(counterSigner);
         provider.WriteSignature(signature);
         byte[] data = provider.Allocation.GetSpan().ToArray();
         Assert.Contains(Primary(data, "file.exe").UnsignedAttributes.Cast<CryptographicAttributeObject>(), x => x.Oid.Value == Pkcs9CounterSignatureOid);

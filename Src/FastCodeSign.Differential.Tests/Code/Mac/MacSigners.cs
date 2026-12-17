@@ -21,7 +21,7 @@ internal static class MacSigners
 
         try
         {
-            List<string> args = ["--sign", MacKeychain.GetIdentity(tc.Key), "--keychain", MacKeychain.KeychainPath, tc.Timestamp ? $"--timestamp={TimestampAuthority.Instance.Url}" : "--timestamp=none", "--force", "--identifier", tc.Identifier];
+            List<string> args = [.. tc.AdHoc ? (string[])["--sign", "-"] : ["--sign", MacKeychain.GetIdentity(tc.Key), "--keychain", MacKeychain.KeychainPath], tc.Timestamp ? $"--timestamp={TimestampAuthority.Instance.Url}" : "--timestamp=none", "--force", "--identifier", tc.Identifier];
 
             if (tc.Timestamp)
                 MacKeychain.TrustTimestampAuthority();
@@ -62,7 +62,7 @@ internal static class MacSigners
 
         SignOptions options = new SignOptions
         {
-            Certificate = certificate,
+            Certificate = tc.AdHoc ? null : certificate,
             AdditionalCertificates = SigningKeys.GetIntermediates(tc.Key),
             ExistingSignatureBehavior = ExistingSignatureBehavior.Replace,
             Timestamp = tc.Timestamp ? new TimestampOptions { TimestampAuthorityUri = TimestampAuthority.Instance.Url, HashAlgorithm = HashAlgorithmName.SHA256 } : null

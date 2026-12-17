@@ -17,7 +17,7 @@ internal static class MachCmsSigner
     /// <summary>Signs the first CodeDirectory, and binds every CodeDirectory (the first and its alternates, in slot order) with the signed hash attributes.</summary>
     internal static SignedCms Sign(SignOptions signOptions, IReadOnlyList<(HashAlgorithmName Algorithm, byte[] Blob, byte[] Hash)> directories, Action<CmsSigner>? configureSigner)
     {
-        X509Certificate2 cert = signOptions.Certificate;
+        X509Certificate2 cert = signOptions.Certificate ?? throw new InvalidOperationException("An ad hoc signature has no CMS.");
 
         // codesign finds no valid identity for a certificate outside its validity period, or without the code signing EKU, even one without an EKU extension
         SigningCertificate.ThrowIfNotValidNow(cert);
