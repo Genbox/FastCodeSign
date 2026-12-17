@@ -146,18 +146,20 @@ public static class SignerInfoExtensions
         }
     }
 
-    internal static async Task<AsnEncodedData> GetTimestampAttributeAsync(this SignerInfo signerInfo, Uri timestampAuthorityUri, HashAlgorithmName hashAlgorithm, HttpClient httpClient, CancellationToken cancellationToken) => await signerInfo.GetTimestampAttributeAsync(timestampAuthorityUri, hashAlgorithm, httpClient, TimestampOptions.DefaultMaximumResponseSizeBytes, false, OidConstants.MsCounterSign, cancellationToken).ConfigureAwait(false);
+    internal static async Task<AsnEncodedData> GetTimestampAttributeAsync(this SignerInfo signerInfo, Uri timestampAuthorityUri, HashAlgorithmName hashAlgorithm, HttpClient httpClient, CancellationToken cancellationToken) => await signerInfo.GetTimestampAttributeAsync(timestampAuthorityUri, hashAlgorithm, httpClient, TimestampOptions.DefaultMaximumResponseSizeBytes, false, true, OidConstants.MsCounterSign, cancellationToken).ConfigureAwait(false);
 
-    internal static async Task<AsnEncodedData> GetTimestampAttributeAsync(this SignerInfo signerInfo, Uri timestampAuthorityUri, HashAlgorithmName hashAlgorithm, HttpClient httpClient, int maximumResponseSizeBytes, bool requireResponseContentType, string attributeOid, CancellationToken cancellationToken)
+    internal static async Task<AsnEncodedData> GetTimestampAttributeAsync(this SignerInfo signerInfo, Uri timestampAuthorityUri, HashAlgorithmName hashAlgorithm, HttpClient httpClient, int maximumResponseSizeBytes, bool requireResponseContentType, bool useNonce, string attributeOid, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(signerInfo);
         ArgumentNullException.ThrowIfNull(timestampAuthorityUri);
         ArgumentNullException.ThrowIfNull(httpClient);
         cancellationToken.ThrowIfCancellationRequested();
 
-        using RandomNumberGenerator rng = RandomNumberGenerator.Create();
-        byte[] nonce = new byte[8];
-        rng.GetBytes(nonce);
+        // The response must echo the nonce, which ProcessResponse checks
+        // Not a null byte[]: it converts to an empty ReadOnlyMemory, which is a nonce
+        ReadOnlyMemory<byte>? nonce = null;
+        if (useNonce)
+            nonce = RandomNumberGenerator.GetBytes(8);
 
         Rfc3161TimestampRequest request = Rfc3161TimestampRequest.CreateFromSignerInfo(signerInfo, hashAlgorithm, null, nonce, true);
         using ByteArrayContent content = new ByteArrayContent(request.Encode());

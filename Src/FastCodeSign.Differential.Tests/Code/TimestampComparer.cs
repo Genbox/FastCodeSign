@@ -18,7 +18,7 @@ internal static class TimestampComparer
     // id-aa-timeStampToken (RFC 3161 appendix A): the standard unsigned attribute, which codesign uses
     internal const string TimeStampTokenOid = "1.2.840.113549.1.9.16.2.14";
 
-    internal static void Compare(List<string> diffs, string name, byte[]? windowsAttributes, byte[] windowsSignature, byte[]? ourAttributes, byte[] ourSignature, HashAlgorithmName? timestampHash, ref KnownDifference observed, string reference = "Windows", string attributeOid = Rfc3161CounterSignOid)
+    internal static void Compare(List<string> diffs, string name, byte[]? windowsAttributes, byte[] windowsSignature, byte[]? ourAttributes, byte[] ourSignature, HashAlgorithmName? timestampHash, string reference = "Windows", string attributeOid = Rfc3161CounterSignOid)
     {
         if (timestampHash is not HashAlgorithmName hash)
         {
@@ -41,8 +41,7 @@ internal static class TimestampComparer
         Rfc3161TimestampTokenInfo oi = o.Value.TokenInfo;
 
         // The TSA echoes these from the request
-        bool knownNonce = !wi.GetNonce().HasValue && oi.GetNonce().HasValue && Tolerate(KnownDifference.TimestampNonce, ref observed);
-        if (wi.GetNonce().HasValue != oi.GetNonce().HasValue && !knownNonce)
+        if (wi.GetNonce().HasValue != oi.GetNonce().HasValue)
             diffs.Add($"{name} timestamp nonce: {reference} {(wi.GetNonce().HasValue ? "sends one" : "sends none")}, FastCodeSign {(oi.GetNonce().HasValue ? "sends one" : "sends none")}");
 
         int wCertificates = w.Value.AsSignedCms().Certificates.Count;
@@ -53,12 +52,6 @@ internal static class TimestampComparer
         bool sameImprint = wi.GetMessageHash().Span.SequenceEqual(oi.GetMessageHash().Span);
         if (sameImprint && !wi.GetNonce().HasValue && !oi.GetNonce().HasValue)
             diffs.Add($"{name} timestamp tokens differ although the requests are equal");
-    }
-
-    private static bool Tolerate(KnownDifference difference, ref KnownDifference observed)
-    {
-        observed |= difference;
-        return KnownDifferences.IsTolerated(difference);
     }
 
     private static Token? ReadToken(List<string> diffs, string side, byte[]? attributes, byte[] signature, HashAlgorithmName hash, string attributeOid)

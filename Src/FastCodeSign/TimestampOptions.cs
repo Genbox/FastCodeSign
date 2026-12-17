@@ -24,4 +24,10 @@ public sealed class TimestampOptions
 
     /// <summary>Gets or sets whether timestamp responses must include a Content-Type header.</summary>
     public bool RequireResponseContentType { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether the timestamp request carries a random nonce, which the response must echo, so a replayed response is rejected (RFC 3161 section
+    /// 2.4.1). Defaults to true. Windows (SignerSignEx3) sends no nonce, so set it to false to send the same request as Windows.
+    /// </summary>
+    public bool UseNonce { get; set; } = true;
 }

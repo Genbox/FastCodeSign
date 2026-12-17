@@ -95,7 +95,8 @@ internal static class Signers
             AdditionalCertificates = intermediates,
             HashAlgorithm = hash,
             ExistingSignatureBehavior = ExistingSignatureBehavior.Replace,
-            Timestamp = timestampHash is HashAlgorithmName th ? new TimestampOptions { TimestampAuthorityUri = TimestampAuthority.Instance.Url, HashAlgorithm = th } : null
+            // Windows sends its timestamp request without a nonce, so send the same request
+            Timestamp = timestampHash is HashAlgorithmName th ? new TimestampOptions { TimestampAuthorityUri = TimestampAuthority.Instance.Url, HashAlgorithm = th, UseNonce = false } : null
         };
 
         return CodeSign.SignData(input.ToArray(), options, "file" + extension).ToArray();

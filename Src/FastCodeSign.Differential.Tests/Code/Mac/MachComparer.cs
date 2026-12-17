@@ -470,10 +470,7 @@ internal static class MachComparer
         }
 
         // The timestamp tokens, from the harness's timestamp authority, are compared as on Windows
-        KnownDifference timestampObserved = KnownDifference.None;
-        TimestampComparer.Compare(diffs, name, cs.UnsignedAttributes, cs.Signature, os.UnsignedAttributes, os.Signature, timestamp ? HashAlgorithmName.SHA256 : null, ref timestampObserved, "codesign", TimestampComparer.TimeStampTokenOid);
-        if (timestampObserved != KnownDifference.None)
-            diffs.Add($"{name} timestamp: the tokens differ in {timestampObserved}");
+        TimestampComparer.Compare(diffs, name, cs.UnsignedAttributes, cs.Signature, os.UnsignedAttributes, os.Signature, timestamp ? HashAlgorithmName.SHA256 : null, "codesign", TimestampComparer.TimeStampTokenOid);
 
         CheckSelf(diffs, $"{name} codesign", c, cBlobs);
         CheckSelf(diffs, $"{name} FastCodeSign", o, oBlobs);

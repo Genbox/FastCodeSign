@@ -206,7 +206,7 @@ internal static class CmsComparer
         if (deterministic && w.SignedAttributesEncoded.AsSpan().SequenceEqual(o.SignedAttributesEncoded) && !w.Signature.AsSpan().SequenceEqual(o.Signature))
             diffs.Add($"{name} signature value differs although the signed attributes are identical");
 
-        TimestampComparer.Compare(diffs, name, w.UnsignedAttributes, w.Signature, o.UnsignedAttributes, o.Signature, timestampHash, ref observed);
+        TimestampComparer.Compare(diffs, name, w.UnsignedAttributes, w.Signature, o.UnsignedAttributes, o.Signature, timestampHash);
     }
 
     private static void CompareAlgorithmLists(List<string> diffs, string name, AlgorithmId[] w, AlgorithmId[] o)

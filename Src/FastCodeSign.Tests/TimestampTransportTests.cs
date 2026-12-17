@@ -142,6 +142,28 @@ public class TimestampTransportTests
         Assert.Equal(SignatureIntegrityStatus.Invalid, result.IntegrityStatus);
     }
 
+    /// <summary>A timestamp request carries a nonce by default, which the response must echo. Without one, it is the request Windows (SignerSignEx3) sends.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SignAsync_SendsNonceUnlessTurnedOff(bool useNonce)
+    {
+        using X509Certificate2 certificate = CreateCertificate();
+        using X509Certificate2 tsaCertificate = CreateTimestampCertificate();
+        using HttpClient client = new HttpClient(new TimestampAuthorityHandler(tsaCertificate));
+        byte[] data = await File.ReadAllBytesAsync(Path.Combine(Constants.FilesDir, "Unsigned/WinPe/exe_unsigned.dat"), TestContext.Current.CancellationToken);
+        CodeSignProvider provider = CodeSignProvider.FromData(data, fileName: "exe_unsigned.exe");
+
+        SignOptions options = CreateOptions(certificate, client);
+        options.Timestamp!.UseNonce = useNonce;
+        await provider.SignAsync(options, cancellationToken: TestContext.Current.CancellationToken);
+
+        // The test authority echoes the nonce of the request into the token
+        CryptographicAttributeObject attribute = Assert.Single(provider.GetSignature()!.SignerInfos[0].UnsignedAttributes.Cast<CryptographicAttributeObject>());
+        Assert.True(Rfc3161TimestampToken.TryDecode(attribute.Values[0].RawData, out Rfc3161TimestampToken? token, out _));
+        Assert.Equal(useNonce, token.TokenInfo.GetNonce().HasValue);
+    }
+
     [Theory]
     [InlineData("Unsigned/MachO/macho_unsigned.dat", "macho_unsigned", "1.2.840.113549.1.9.16.2.14")]
     [InlineData("Unsigned/WinPe/exe_unsigned.dat", "exe_unsigned.exe", "1.3.6.1.4.1.311.3.3.1")]

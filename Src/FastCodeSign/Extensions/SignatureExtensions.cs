@@ -64,16 +64,16 @@ public static class SignatureExtensions
     private static Task<AsnEncodedData> GetTimestampAttributeAsync(SignerInfo signerInfo, string attributeOid, TimestampOptions timestampOptions, HttpClient client, CancellationToken cancellationToken)
     {
         if (timestampOptions.Timeout is not TimeSpan timeout)
-            return signerInfo.GetTimestampAttributeAsync(timestampOptions.TimestampAuthorityUri, timestampOptions.HashAlgorithm, client, timestampOptions.MaximumResponseSizeBytes, timestampOptions.RequireResponseContentType, attributeOid, cancellationToken);
+            return signerInfo.GetTimestampAttributeAsync(timestampOptions.TimestampAuthorityUri, timestampOptions.HashAlgorithm, client, timestampOptions.MaximumResponseSizeBytes, timestampOptions.RequireResponseContentType, timestampOptions.UseNonce, attributeOid, cancellationToken);
 
-        return GetTimestampAttributeWithTimeoutAsync(signerInfo, attributeOid, timestampOptions.TimestampAuthorityUri, timestampOptions.HashAlgorithm, client, timestampOptions.MaximumResponseSizeBytes, timestampOptions.RequireResponseContentType, timeout, cancellationToken);
+        return GetTimestampAttributeWithTimeoutAsync(signerInfo, attributeOid, timestampOptions.TimestampAuthorityUri, timestampOptions.HashAlgorithm, client, timestampOptions.MaximumResponseSizeBytes, timestampOptions.RequireResponseContentType, timestampOptions.UseNonce, timeout, cancellationToken);
     }
 
-    private static async Task<AsnEncodedData> GetTimestampAttributeWithTimeoutAsync(SignerInfo signerInfo, string attributeOid, Uri timestampAuthorityUri, HashAlgorithmName hashAlgorithm, HttpClient client, int maximumResponseSizeBytes, bool requireResponseContentType, TimeSpan timeout, CancellationToken cancellationToken)
+    private static async Task<AsnEncodedData> GetTimestampAttributeWithTimeoutAsync(SignerInfo signerInfo, string attributeOid, Uri timestampAuthorityUri, HashAlgorithmName hashAlgorithm, HttpClient client, int maximumResponseSizeBytes, bool requireResponseContentType, bool useNonce, TimeSpan timeout, CancellationToken cancellationToken)
     {
         using CancellationTokenSource timeoutCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCancellation.CancelAfter(timeout);
-        return await signerInfo.GetTimestampAttributeAsync(timestampAuthorityUri, hashAlgorithm, client, maximumResponseSizeBytes, requireResponseContentType, attributeOid, timeoutCancellation.Token).ConfigureAwait(false);
+        return await signerInfo.GetTimestampAttributeAsync(timestampAuthorityUri, hashAlgorithm, client, maximumResponseSizeBytes, requireResponseContentType, useNonce, attributeOid, timeoutCancellation.Token).ConfigureAwait(false);
     }
 
     private static void ValidateTimeout(TimeSpan? timeout)
