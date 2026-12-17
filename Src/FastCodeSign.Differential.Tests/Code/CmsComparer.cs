@@ -13,6 +13,7 @@ internal static class CmsComparer
     private const string SignedDataOid = "1.2.840.113549.1.7.2";
     private const string MessageDigestOid = "1.2.840.113549.1.9.4";
     private const string SpcPeImageDataOid = "1.3.6.1.4.1.311.2.1.15";
+    private const string NestedSignatureOid = "1.3.6.1.4.1.311.2.4.1"; // Ms-SpcNestedSignature
 
     private static readonly Dictionary<string, HashAlgorithmName> DigestOids = new Dictionary<string, HashAlgorithmName>(StringComparer.Ordinal)
     {
@@ -22,15 +23,28 @@ internal static class CmsComparer
         ["2.16.840.1.101.3.4.2.3"] = HashAlgorithmName.SHA512
     };
 
-    internal static List<string> Compare(byte[] windows, byte[] ours, X509Certificate2 certificate, bool deterministic, HashAlgorithmName? timestampHash)
+    /// <summary>
+    /// Compares the two signatures. With <paramref name="appended" />, both are an existing signature with a new one nested in it: the existing signature must be
+    /// equal byte for byte but for its Ms-SpcNestedSignature attribute, in which the new signature is compared as a signature of its own.
+    /// </summary>
+    internal static List<string> Compare(byte[] windows, byte[] ours, X509Certificate2 certificate, bool deterministic, HashAlgorithmName? timestampHash, bool appended = false)
     {
         List<string> diffs = [];
+        Compare(diffs, windows, ours, certificate, deterministic, timestampHash, appended);
+        return diffs;
+    }
 
+    private static void Compare(List<string> diffs, byte[] windows, byte[] ours, X509Certificate2 certificate, bool deterministic, HashAlgorithmName? timestampHash, bool appended)
+    {
         if (!TryRead(windows, "Windows", diffs, out SignedData? w) || !TryRead(ours, "FastCodeSign", diffs, out SignedData? o))
-            return diffs;
+            return;
 
-        CheckSelf(diffs, "Windows", w, certificate);
-        CheckSelf(diffs, "FastCodeSign", o, certificate);
+        // The existing signature was made with another key, and is compared byte for byte instead
+        if (!appended)
+        {
+            CheckSelf(diffs, "Windows", w, certificate);
+            CheckSelf(diffs, "FastCodeSign", o, certificate);
+        }
 
         Check(diffs, "ContentInfo content type", w.OuterContentType, o.OuterContentType);
 
@@ -47,9 +61,7 @@ internal static class CmsComparer
         Check(diffs, "signer count", w.Signers.Length, o.Signers.Length);
 
         for (int i = 0; i < Math.Min(w.Signers.Length, o.Signers.Length); i++)
-            CompareSigner(diffs, $"signer {i}", w.Signers[i], o.Signers[i], deterministic, timestampHash);
-
-        return diffs;
+            CompareSigner(diffs, $"signer {i}", w.Signers[i], o.Signers[i], certificate, deterministic, timestampHash, appended);
     }
 
     private static bool TryRead(byte[] encoded, string side, List<string> diffs, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out SignedData? data)
@@ -166,7 +178,7 @@ internal static class CmsComparer
         CheckBytes(diffs, "SpcIndirectDataContent value", wValue, oValue);
     }
 
-    private static void CompareSigner(List<string> diffs, string name, SignerInfoData w, SignerInfoData o, bool deterministic, HashAlgorithmName? timestampHash)
+    private static void CompareSigner(List<string> diffs, string name, SignerInfoData w, SignerInfoData o, X509Certificate2 certificate, bool deterministic, HashAlgorithmName? timestampHash, bool appended)
     {
         Check(diffs, $"{name} version", w.Version, o.Version);
         CheckBytes(diffs, $"{name} signer identifier", w.SignerIdentifier, o.SignerIdentifier);
@@ -198,7 +210,85 @@ internal static class CmsComparer
         if (deterministic && w.SignedAttributesEncoded.AsSpan().SequenceEqual(o.SignedAttributesEncoded) && !w.Signature.AsSpan().SequenceEqual(o.Signature))
             diffs.Add($"{name} signature value differs although the signed attributes are identical");
 
-        TimestampComparer.Compare(diffs, name, w.UnsignedAttributes, w.Signature, o.UnsignedAttributes, o.Signature, timestampHash);
+        if (appended)
+        {
+            CheckBytes(diffs, $"{name} signature value", w.Signature, o.Signature);
+            CompareNested(diffs, name, w.UnsignedAttributes, o.UnsignedAttributes, certificate, deterministic, timestampHash);
+        }
+        else
+            TimestampComparer.Compare(diffs, name, w.UnsignedAttributes, w.Signature, o.UnsignedAttributes, o.Signature, timestampHash);
+    }
+
+    /// <summary>
+    /// Compares the unsigned attributes of an existing signer that a new signature was nested in. The attributes and their values must be in the same order, and
+    /// equal byte for byte, except a nested signature that differs: the new one, which is compared as a signature with the case's key and timestamp.
+    /// </summary>
+    private static void CompareNested(List<string> diffs, string name, byte[]? windows, byte[]? ours, X509Certificate2 certificate, bool deterministic, HashAlgorithmName? timestampHash)
+    {
+        List<(string Oid, byte[][] Values)> w = ReadUnsignedAttributes(windows);
+        List<(string Oid, byte[][] Values)> o = ReadUnsignedAttributes(ours);
+
+        string[] wOids = w.Select(x => x.Oid).ToArray();
+        string[] oOids = o.Select(x => x.Oid).ToArray();
+        if (!wOids.SequenceEqual(oOids))
+        {
+            diffs.Add($"{name} unsigned attributes: Windows [{string.Join(", ", wOids)}], FastCodeSign [{string.Join(", ", oOids)}]");
+            return;
+        }
+
+        int differing = 0;
+        for (int i = 0; i < w.Count; i++)
+        {
+            Check(diffs, $"{name} unsigned attribute {wOids[i]} value count", w[i].Values.Length, o[i].Values.Length);
+
+            for (int j = 0; j < Math.Min(w[i].Values.Length, o[i].Values.Length); j++)
+            {
+                if (w[i].Values[j].AsSpan().SequenceEqual(o[i].Values[j]))
+                    continue;
+
+                if (wOids[i] != NestedSignatureOid)
+                {
+                    diffs.Add($"{name} unsigned attribute {wOids[i]} value {j} differs");
+                    continue;
+                }
+
+                differing++;
+                List<string> nested = [];
+                Compare(nested, w[i].Values[j], o[i].Values[j], certificate, deterministic, timestampHash, false);
+                diffs.AddRange(nested.Select(x => $"{name} nested signature {j}: {x}"));
+            }
+        }
+
+        if (differing != 1)
+            diffs.Add($"{name} has {differing} nested signatures that differ, where only the appended one may");
+    }
+
+    /// <summary>Reads unsignedAttrs [1] IMPLICIT SET OF Attribute, Attribute ::= SEQUENCE { attrType, attrValues SET OF }.</summary>
+    private static List<(string Oid, byte[][] Values)> ReadUnsignedAttributes(byte[]? encoded)
+    {
+        List<(string Oid, byte[][] Values)> attributes = [];
+        if (encoded == null)
+            return attributes;
+
+        AsnReader root = new AsnReader(encoded, AsnEncodingRules.DER);
+        AsnReader set = root.ReadSetOf(new Asn1Tag(TagClass.ContextSpecific, 1, true));
+        root.ThrowIfNotEmpty();
+
+        while (set.HasData)
+        {
+            AsnReader attribute = set.ReadSequence();
+            string oid = attribute.ReadObjectIdentifier();
+            AsnReader values = attribute.ReadSetOf();
+            attribute.ThrowIfNotEmpty();
+
+            List<byte[]> list = [];
+            while (values.HasData)
+                list.Add(values.ReadEncodedValue().ToArray());
+
+            attributes.Add((oid, [.. list]));
+        }
+
+        return attributes;
     }
 
     private static void CompareAlgorithmLists(List<string> diffs, string name, AlgorithmId[] w, AlgorithmId[] o)

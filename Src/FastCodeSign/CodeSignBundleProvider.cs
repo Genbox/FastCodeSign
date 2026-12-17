@@ -78,6 +78,9 @@ public class CodeSignBundleProvider
         ArgumentNullException.ThrowIfNull(options);
         cancellationToken.ThrowIfCancellationRequested();
 
+        if (options.ExistingSignatureBehavior == ExistingSignatureBehavior.Append)
+            throw new NotSupportedException("A bundle cannot hold more than one signature.");
+
         string fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_path));
         if (PathHelper.IsReparsePoint(fullPath))
             throw new IOException("Signing a bundle through a symbolic link or reparse point is not supported.");

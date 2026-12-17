@@ -110,6 +110,12 @@ internal static class ScriptCases
 
         string xmlText = Text(".ps1xml", false, "\r\n", true);
         yield return new SigningCase("ps1xml/timestamp/utf8-bom", ".ps1xml", () => [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(xmlText)], KeyKind.Rsa2048, HashAlgorithmName.SHA256, TimestampHash: HashAlgorithmName.SHA256);
+        // The PowerShell SIP cannot nest signatures: Windows refuses signtool /as on a script with E_NOINTERFACE, even an unsigned one
+        byte[] KeyScript() => [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(keyText)];
+        yield return new SigningCase("ps1/append/over-windows-signature", ".ps1", () => Signers.SignWithWindows(KeyScript(), ".ps1", SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384), KeyKind.Rsa2048, HashAlgorithmName.SHA256, BothRefuse: true, Append: true);
+        yield return new SigningCase("ps1xml/append/over-windows-signature", ".ps1xml", () => Signers.SignWithWindows([.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(xmlText)], ".ps1xml", SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384), KeyKind.Rsa2048, HashAlgorithmName.SHA256, BothRefuse: true, Append: true);
+        yield return new SigningCase("ps1/append/unsigned", ".ps1", KeyScript, KeyKind.Rsa2048, HashAlgorithmName.SHA256, BothRefuse: true, Append: true);
+
         yield return new SigningCase("ps1/timestamp/resign-over-timestamped-windows-signature", ".ps1", () => Signers.SignWithWindows([.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(keyText)], ".ps1", SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384, HashAlgorithmName.SHA384), KeyKind.Rsa2048, HashAlgorithmName.SHA256, TimestampHash: HashAlgorithmName.SHA256);
     }
 }

@@ -12,6 +12,7 @@ internal static class OidConstants
     internal const string OrganizationalUnit = "2.5.4.11";
 
     internal const string MsNestedSignature = "1.3.6.1.4.1.311.2.4.1"; // Ms-SpcNestedSignature
+    internal const string SequenceNumber = "1.2.840.113549.1.9.25.4"; // pkcs-9-at-sequenceNumber
     internal const string MsCounterSign = "1.3.6.1.4.1.311.3.3.1"; // Timestamping signature (Ms-CounterSign)
     internal const string Rfc3161TimestampToken = "1.2.840.113549.1.9.16.2.14"; // id-aa-timeStampToken (RFC 3161 appendix A)
     internal const string MsKeyPurpose = "1.3.6.1.4.1.311.2.1.21"; // SPC_INDIVIDUAL_SP_KEY_PURPOSE_OBJID

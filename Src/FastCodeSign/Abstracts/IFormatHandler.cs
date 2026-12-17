@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
+using Genbox.FastCodeSign.Enums;
 using Genbox.FastCodeSign.Models;
 
 namespace Genbox.FastCodeSign.Abstracts;
@@ -26,6 +27,9 @@ public interface IFormatHandler
     /// Windows checks it. Apple's codesign does not, unless asked to (kSecCSConsiderExpiration).
     /// </summary>
     bool ConsidersExpirationByDefault => true;
+
+    /// <summary>Whether a signature can hold nested signatures (Ms-SpcNestedSignature), so <see cref="ExistingSignatureBehavior.Append" /> can add one.</summary>
+    bool SupportsNestedSignatures => false;
 
     IContext GetContext(ReadOnlySpan<byte> data);
 

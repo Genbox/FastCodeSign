@@ -55,6 +55,17 @@ internal static class PeCases
             yield return Rsa($"{prefix}/resign-over-nested-windows-signature", ext, () => Signers.SignWithWindows(Signers.SignWithWindows(Fixture(kind), ext, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384), ext, SigningKeys.Get(KeyKind.Rsa2048), HashAlgorithmName.SHA1, append: true));
             yield return Rsa($"{prefix}/resign-over-overlay-and-signature", ext, () => Signers.SignWithWindows([.. Fixture(kind), .. Enumerable.Repeat((byte)0xCC, 7)], ext, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA256));
 
+            // Appending a nested signature, as signtool /as does
+            byte[] WindowsSigned(KeyKind key, HashAlgorithmName hash, HashAlgorithmName? timestampHash = null) => Signers.SignWithWindows(Fixture(kind), ext, SigningKeys.Get(key), hash, timestampHash);
+            yield return new SigningCase($"{prefix}/append/over-windows-signature", ext, () => WindowsSigned(KeyKind.Rsa3072, HashAlgorithmName.SHA384), KeyKind.Rsa2048, HashAlgorithmName.SHA256, Append: true);
+            yield return new SigningCase($"{prefix}/append/over-fastcodesign-signature", ext, () => Signers.SignWithFastCodeSign(Fixture(kind), ext, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384), KeyKind.Rsa2048, HashAlgorithmName.SHA256, Append: true);
+            yield return new SigningCase($"{prefix}/append/sha256-over-sha1", ext, () => WindowsSigned(KeyKind.Rsa2048, HashAlgorithmName.SHA1), KeyKind.Rsa2048, HashAlgorithmName.SHA256, Append: true);
+            yield return new SigningCase($"{prefix}/append/ecdsa-over-rsa", ext, () => WindowsSigned(KeyKind.Rsa2048, HashAlgorithmName.SHA256), KeyKind.EcdsaP256, HashAlgorithmName.SHA256, Append: true);
+            yield return new SigningCase($"{prefix}/append/twice", ext, () => Signers.SignWithWindows(WindowsSigned(KeyKind.Rsa3072, HashAlgorithmName.SHA384), ext, SigningKeys.Get(KeyKind.Rsa2048), HashAlgorithmName.SHA1, append: true), KeyKind.Rsa4096, HashAlgorithmName.SHA512, Append: true);
+            yield return new SigningCase($"{prefix}/append/timestamped", ext, () => WindowsSigned(KeyKind.Rsa3072, HashAlgorithmName.SHA384), KeyKind.Rsa2048, HashAlgorithmName.SHA256, TimestampHash: HashAlgorithmName.SHA256, Append: true);
+            yield return new SigningCase($"{prefix}/append/over-timestamped-signature", ext, () => WindowsSigned(KeyKind.Rsa3072, HashAlgorithmName.SHA384, HashAlgorithmName.SHA384), KeyKind.Rsa2048, HashAlgorithmName.SHA256, TimestampHash: HashAlgorithmName.SHA256, Append: true);
+            yield return new SigningCase($"{prefix}/append/unsigned", ext, () => Fixture(kind), KeyKind.Rsa2048, HashAlgorithmName.SHA256, Append: true);
+
             // RFC 3161 timestamps from the local authority, and re-signing over a timestamped signature
             foreach ((KeyKind key, HashAlgorithmName hash, HashAlgorithmName timestampHash) in SigningCase.TimestampMatrix)
                 yield return new SigningCase($"{prefix}/timestamp/{key}-{hash.Name}-ts-{timestampHash.Name}", ext, () => Fixture(kind), key, hash, TimestampHash: timestampHash);

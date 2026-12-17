@@ -12,8 +12,8 @@ using Genbox.FastCodeSign.Native.Authenticode.Internal.Enums;
 namespace Genbox.FastCodeSign.Differential.Tests;
 
 /// <summary>
-/// Signatures that FastCodeSign cannot write but must verify as WinVerifyTrust does: nested signatures (signtool /as), legacy Authenticode timestamps
-/// (signtool /t), and timestamped signatures whose certificate has since expired.
+/// Signatures that FastCodeSign must verify as WinVerifyTrust does: nested signatures (signtool /as), and two it cannot write: legacy Authenticode
+/// timestamps (signtool /t) and timestamped signatures whose certificate has since expired.
 /// </summary>
 [SupportedOSPlatform("windows")]
 public class PeVerifyTests

@@ -267,17 +267,47 @@ public class CodeSignProvider
 
     internal async Task SignStagedAsync(SignOptions signOptions, IFormatOptions? formatOptions, CancellationToken cancellationToken)
     {
+        // Like signtool /as, which Windows refuses for formats whose SIP cannot nest signatures, such as PowerShell scripts, even when they are unsigned
+        if (signOptions.ExistingSignatureBehavior == ExistingSignatureBehavior.Append && !_handler.SupportsNestedSignatures)
+            throw new NotSupportedException("The format cannot hold more than one signature.");
+
+        SignedCms? appendTo = null;
+
         if (HasSignature())
         {
             if (signOptions.ExistingSignatureBehavior == ExistingSignatureBehavior.Fail)
                 throw new InvalidOperationException("The file already contains a signature.");
+
+            if (signOptions.ExistingSignatureBehavior == ExistingSignatureBehavior.Append)
+                appendTo = GetSignature();
+
             TryRemoveSignature(true);
         }
 
-        Signature signature = CreateSignature(signOptions, formatOptions);
+        // Windows numbers each nested signature with a signed PKCS #9 sequenceNumber attribute (RFC 2985 section 5.6), counting from 1
+        Action<CmsSigner>? configureSigner = null;
+        if (appendTo != null)
+        {
+            int sequenceNumber = appendTo.SignerInfos[0].UnsignedAttributes.Cast<CryptographicAttributeObject>().Where(x => x.Oid.Value == OidConstants.MsNestedSignature).Sum(x => x.Values.Count) + 1;
+            AsnWriter writer = new AsnWriter(AsnEncodingRules.DER);
+            writer.WriteInteger(sequenceNumber);
+            byte[] encoded = writer.Encode();
+            configureSigner = signer => signer.SignedAttributes.Add(new AsnEncodedData(OidConstants.SequenceNumber, encoded));
+        }
+
+        Signature signature = CreateSignature(signOptions, formatOptions, configureSigner);
         if (signOptions.Timestamp != null)
             await signature.ApplyTimestampAsync(signOptions.Timestamp, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
+
+        // Like signtool /as, add the new signature to the unsigned Ms-SpcNestedSignature attribute of the first signer, which its signature does not cover.
+        // A second nested signature becomes another value of that attribute.
+        if (appendTo != null)
+        {
+            appendTo.SignerInfos[0].AddUnsignedAttribute(new AsnEncodedData(OidConstants.MsNestedSignature, signature.SignedCms.Encode()));
+            signature = new Signature(appendTo, null);
+        }
+
         WriteSignature(signature);
     }
 

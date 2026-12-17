@@ -37,15 +37,18 @@ internal static class Signers
         }
     }
 
-    /// <summary>Signs with FastCodeSign, with the intermediates in <see cref="SignOptions.AdditionalCertificates" />.</summary>
-    internal static byte[] SignWithFastCodeSign(byte[] input, string extension, X509Certificate2 certificate, HashAlgorithmName hash, HashAlgorithmName? timestampHash = null, IReadOnlyCollection<X509Certificate2>? intermediates = null)
+    /// <summary>
+    /// Signs with FastCodeSign, with the intermediates in <see cref="SignOptions.AdditionalCertificates" />. With <paramref name="append" />, it adds the signature
+    /// as a nested signature of the existing one (<see cref="ExistingSignatureBehavior.Append" />).
+    /// </summary>
+    internal static byte[] SignWithFastCodeSign(byte[] input, string extension, X509Certificate2 certificate, HashAlgorithmName hash, HashAlgorithmName? timestampHash = null, IReadOnlyCollection<X509Certificate2>? intermediates = null, bool append = false)
     {
         SignOptions options = new SignOptions
         {
             Certificate = certificate,
             AdditionalCertificates = intermediates,
             HashAlgorithm = hash,
-            ExistingSignatureBehavior = ExistingSignatureBehavior.Replace,
+            ExistingSignatureBehavior = append ? ExistingSignatureBehavior.Append : ExistingSignatureBehavior.Replace,
             // Windows sends its timestamp request without a nonce, so send the same request
             Timestamp = timestampHash is HashAlgorithmName th ? new TimestampOptions { TimestampAuthorityUri = TimestampAuthority.Instance.Url, HashAlgorithm = th, UseNonce = false } : null
         };
@@ -71,12 +74,13 @@ internal static class Signers
         return result is WinVerifyTrustResult.SUCCESS or WinVerifyTrustResult.CERT_E_UNTRUSTEDROOT;
     }
 
-    internal static CodeSignVerificationResult VerifyWithFastCodeSign(byte[] data, string extension, X509Certificate2 certificate)
+    /// <summary>Verifies with FastCodeSign, trusting the root of <paramref name="certificate" />, the test timestamp authority and <paramref name="otherRoots" />.</summary>
+    internal static CodeSignVerificationResult VerifyWithFastCodeSign(byte[] data, string extension, X509Certificate2 certificate, IEnumerable<X509Certificate2>? otherRoots = null)
     {
         CodeSignVerificationOptions options = new CodeSignVerificationOptions
         {
             TrustMode = X509ChainTrustMode.CustomRootTrust,
-            CustomTrustRoots = [SigningKeys.GetRoot(certificate), TimestampAuthority.Instance.Certificate],
+            CustomTrustRoots = [SigningKeys.GetRoot(certificate), TimestampAuthority.Instance.Certificate, .. otherRoots ?? []],
             RevocationMode = X509RevocationMode.NoCheck
         };
 

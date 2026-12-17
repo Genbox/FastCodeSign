@@ -28,7 +28,7 @@ internal static class DifferentialRunner
 
         try
         {
-            windows = Signers.SignWithWindows(input, tc.Extension, certificate, tc.Hash, tc.TimestampHash, SigningKeys.GetAdditionalCertificates(tc.Key));
+            windows = Signers.SignWithWindows(input, tc.Extension, certificate, tc.Hash, tc.TimestampHash, SigningKeys.GetAdditionalCertificates(tc.Key), append: tc.Append);
         }
         catch (InvalidOperationException ex)
         {
@@ -37,7 +37,7 @@ internal static class DifferentialRunner
 
         try
         {
-            ours = Signers.SignWithFastCodeSign(input, tc.Extension, certificate, tc.Hash, tc.TimestampHash, SigningKeys.GetAdditionalCertificates(tc.Key));
+            ours = Signers.SignWithFastCodeSign(input, tc.Extension, certificate, tc.Hash, tc.TimestampHash, SigningKeys.GetAdditionalCertificates(tc.Key), tc.Append);
         }
         catch (Exception ex) when (ex is InvalidDataException or InvalidFileException or CryptographicException or ArgumentException or NotSupportedException or InvalidOperationException)
         {
@@ -59,8 +59,12 @@ internal static class DifferentialRunner
             if (windowsError == null)
                 failures.Add("The case expects Windows to refuse this input, but it signed it.");
 
-            // An expired certificate is not a fault of the input
-            Type refusal = SigningKeys.IsExpired(tc.Key) ? typeof(InvalidOperationException) : typeof(InvalidDataException);
+            // An expired certificate is not a fault of the input, nor is a format that cannot hold a nested signature
+            Type refusal = typeof(InvalidDataException);
+            if (SigningKeys.IsExpired(tc.Key))
+                refusal = typeof(InvalidOperationException);
+            else if (tc.Append)
+                refusal = typeof(NotSupportedException);
             if (oursError?.GetType() != refusal)
                 failures.Add($"FastCodeSign was expected to refuse this input with {refusal.Name}, but {(oursError == null ? "it signed it" : "threw " + oursError.GetType().Name + ": " + oursError.Message)}.");
         }
@@ -74,7 +78,7 @@ internal static class DifferentialRunner
         {
             try
             {
-                CompareOutputs(windows!, ours!, tc, format, failures);
+                CompareOutputs(input, windows!, ours!, tc, format, failures);
             }
             catch (Exception ex) when (ex is InvalidDataException or AsnContentException or ArgumentException)
             {
@@ -91,7 +95,7 @@ internal static class DifferentialRunner
         Assert.Fail($"{tc.Id}:{Environment.NewLine}- {string.Join(Environment.NewLine + "- ", failures)}{Environment.NewLine}Files: {artifacts}");
     }
 
-    private static void CompareOutputs(byte[] windows, byte[] ours, SigningCase tc, FileFormat format, List<string> failures)
+    private static void CompareOutputs(byte[] input, byte[] windows, byte[] ours, SigningCase tc, FileFormat format, List<string> failures)
     {
         bool deterministic = SigningKeys.IsDeterministic(tc.Key);
 
@@ -141,7 +145,9 @@ internal static class DifferentialRunner
             oursCms = ExtractScriptCms(ours, tc.Extension);
         }
 
-        foreach (string diff in CmsComparer.Compare(windowsCms, oursCms, SigningKeys.Get(tc.Key), deterministic, tc.TimestampHash))
+        // Appending to a signed input nests the new signature in the existing one; appending to an unsigned input signs it as usual
+        bool appended = tc.Append && CodeSignProvider.FromData(input.ToArray(), null, "file" + tc.Extension).HasSignature();
+        foreach (string diff in CmsComparer.Compare(windowsCms, oursCms, SigningKeys.Get(tc.Key), deterministic, tc.TimestampHash, appended))
             failures.Add("CMS " + diff);
     }
 
@@ -228,22 +234,25 @@ internal static class DifferentialRunner
         CheckWindows(ours, "the FastCodeSign signature");
         CheckWindows(windows, "its own signature");
 
+        // An appended signature is nested in an existing one by another key, whose root must be trusted too, and only the appended signature is timestamped
+        X509Certificate2[] otherRoots = tc.Append ? [.. SigningCase.KeyMatrix.Select(x => SigningKeys.GetRoot(x.Key)).Distinct()] : [];
+
         try
         {
-            CodeSignVerificationResult verification = Signers.VerifyWithFastCodeSign(windows, tc.Extension, certificate);
+            CodeSignVerificationResult verification = Signers.VerifyWithFastCodeSign(windows, tc.Extension, certificate, otherRoots);
 
             if (verification.IntegrityStatus != SignatureIntegrityStatus.Valid || verification.TrustStatus != expectedTrust)
                 failures.Add($"FastCodeSign does not verify the Windows signature as expected (integrity Valid, trust {expectedTrust}): integrity {verification.IntegrityStatus}, trust {verification.TrustStatus}. {verification.Diagnostic} {Chains(verification)}");
 
-            if (tc.TimestampHash != null && verification.Signers is not [{ TimestampStatus: TimestampVerificationStatus.Trusted }])
+            if (tc.TimestampHash != null && !HasTrustedTimestamp(verification))
                 failures.Add($"FastCodeSign does not verify the Windows timestamp: {string.Join(", ", verification.Signers.Select(x => x.TimestampStatus))}.");
 
-            CodeSignVerificationResult own = Signers.VerifyWithFastCodeSign(ours, tc.Extension, certificate);
+            CodeSignVerificationResult own = Signers.VerifyWithFastCodeSign(ours, tc.Extension, certificate, otherRoots);
 
             if (own.IntegrityStatus != SignatureIntegrityStatus.Valid || own.TrustStatus != expectedTrust)
                 failures.Add($"FastCodeSign does not verify its own signature as expected (integrity Valid, trust {expectedTrust}): integrity {own.IntegrityStatus}, trust {own.TrustStatus}. {own.Diagnostic} {Chains(own)}");
 
-            if (tc.TimestampHash != null && own.Signers is not [{ TimestampStatus: TimestampVerificationStatus.Trusted }])
+            if (tc.TimestampHash != null && !HasTrustedTimestamp(own))
                 failures.Add($"FastCodeSign does not verify its own timestamp: {string.Join(", ", own.Signers.Select(x => x.TimestampStatus))}.");
         }
         catch (Exception ex) when (ex is InvalidDataException or InvalidFileException or CryptographicException or ArgumentException or NotSupportedException or InvalidOperationException)
@@ -258,6 +267,8 @@ internal static class DifferentialRunner
             if (expectedWindows is WinVerifyTrustResult expected ? result != expected : !accepted)
                 failures.Add($"WinVerifyTrust returns {result} for {what}; expected {(expectedWindows?.ToString() ?? "SUCCESS or CERT_E_UNTRUSTEDROOT")}.");
         }
+
+        bool HasTrustedTimestamp(CodeSignVerificationResult result) => tc.Append ? result.Signers is [.., { TimestampStatus: TimestampVerificationStatus.Trusted }] : result.Signers is [{ TimestampStatus: TimestampVerificationStatus.Trusted }];
 
         static string Chains(CodeSignVerificationResult result) => string.Join("; ", result.Signers.Select(x => $"[{string.Join(", ", x.ChainStatuses.Select(s => s.Status))}]"));
     }
