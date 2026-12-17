@@ -65,6 +65,11 @@ internal static class CodeIdentifier
     internal static ReadOnlySpan<byte> HostSlice(ReadOnlySpan<byte> file)
     {
         Models.MachObject[] slices = MachObjectHelper.GetMachObjects(file);
+        return slices.Length == 0 ? file : slices[HostSliceIndex(slices)].GetSpan(file);
+    }
+
+    internal static int HostSliceIndex(Models.MachObject[] slices)
+    {
         CpuType native = RuntimeInformation.ProcessArchitecture switch
         {
             Architecture.Arm64 => CpuType.ARM64,
@@ -72,8 +77,7 @@ internal static class CodeIdentifier
             _ => CpuType.X86_64
         };
 
-        int index = Array.FindIndex(slices, x => x.CpuType == native);
-        return slices.Length == 0 ? file : slices[Math.Max(index, 0)].GetSpan(file);
+        return Math.Max(Array.FindIndex(slices, x => x.CpuType == native), 0);
     }
 
     /// <summary>

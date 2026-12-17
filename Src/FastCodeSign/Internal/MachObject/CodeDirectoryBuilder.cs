@@ -173,6 +173,7 @@ internal static class CodeDirectoryBuilder
         return new MachObjectInfo
         {
             CdHash = MachObjectFormatHandler.BestCdHash(directories.Select(static x => (x.Algorithm, x.Hash))),
+            CdHashes = [.. directories.Select(static x => x.Hash[..20])],
             SuperBlockSize = sbSize,
             CodeLimit = codeLimit,
             PaddingLength = padLen,
@@ -401,5 +402,8 @@ internal static class CodeDirectoryBuilder
 
         /// <summary>The CDHash: the hash of the strongest CodeDirectory, cut to 20 bytes.</summary>
         public required byte[] CdHash { get; init; }
+
+        /// <summary>The CDHash of each CodeDirectory, in slot order.</summary>
+        public required byte[][] CdHashes { get; init; }
     }
 }

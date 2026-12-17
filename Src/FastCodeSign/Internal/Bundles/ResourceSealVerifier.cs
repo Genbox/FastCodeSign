@@ -166,7 +166,7 @@ internal static class ResourceSealVerifier
         Models.MachObject[] objs = MachObjectHelper.GetMachObjects(span);
 
         if (objs.Length == 0)
-            return ValidateNestedSlice(formatHandler, span, expectedCdHash, expectedRequirementText, out bool matchesCdHash) && matchesCdHash;
+            return ValidateNestedSlice(formatHandler, span, expectedCdHash, expectedRequirementText, out bool matchesCdHash) && matchesCdHash && MatchesAdHocRequirement(span, objs, expectedRequirementText);
 
         bool anyCdHashMatch = false;
 
@@ -178,7 +178,24 @@ internal static class ResourceSealVerifier
             anyCdHashMatch |= matchesCdHash;
         }
 
-        return anyCdHashMatch;
+        return anyCdHashMatch && MatchesAdHocRequirement(span, objs, expectedRequirementText);
+    }
+
+    /// <summary>Ad hoc code has no requirement of its own: the seal names any of the CDHashes of all its slices. Signed code's requirement is checked per slice.</summary>
+    private static bool MatchesAdHocRequirement(ReadOnlySpan<byte> span, Models.MachObject[] objs, string expectedRequirementText)
+    {
+        List<byte[]> cdHashes = [];
+        foreach (int index in NestedCodeSeal.SliceOrder(span))
+        {
+            ReadOnlySpan<byte> slice = objs.Length == 0 ? span : objs[index].GetSpan(span);
+            MachOContext context = MachOContext.Create(slice);
+            if (!MachObjectFormatHandler.IsAdHoc(context, slice))
+                return true;
+
+            cdHashes.AddRange(NestedCodeSeal.CdHashes(context, slice).Select(static x => x.Hash));
+        }
+
+        return string.Equals(NestedCodeSeal.AdHocRequirement(cdHashes), expectedRequirementText, StringComparison.Ordinal);
     }
 
     private static bool ValidateNestedSlice(IFormatHandler handler, ReadOnlySpan<byte> objSpan, byte[] expectedCdHash, string expectedRequirementText, out bool matchesCdHash)
@@ -202,8 +219,9 @@ internal static class ResourceSealVerifier
                 return false;
             }
 
+            // The requirement names the CDHashes of all slices, which ValidateExecutableCdHash checks
             matchesCdHash = adHocCdHash.SequenceEqual(expectedCdHash);
-            return !matchesCdHash || string.Equals(Expr.CdHash(adHocCdHash).ToString(), expectedRequirementText, StringComparison.Ordinal);
+            return true;
         }
 
         ReadOnlySpan<byte> signatureBytes = handler.ExtractSignature(machContext, objSpan);

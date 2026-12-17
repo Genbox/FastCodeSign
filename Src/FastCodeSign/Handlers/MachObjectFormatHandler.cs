@@ -806,7 +806,7 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         return new Signature(signed, info);
     }
 
-    private static HashAlgorithmName GetHashAlgorithmName(byte hashType) => hashType switch
+    internal static HashAlgorithmName GetHashAlgorithmName(byte hashType) => hashType switch
     {
         1 => HashAlgorithmName.SHA1,
         2 => HashAlgorithmName.SHA256,

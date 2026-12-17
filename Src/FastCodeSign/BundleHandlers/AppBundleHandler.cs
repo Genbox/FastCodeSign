@@ -51,7 +51,7 @@ public sealed class AppBundleHandler : IBundleHandler
         Dictionary<string, SigningPlan> children = PrepareNestedCode(obj, signOptions, entries, NestedOptions(opt, inputs.TeamId));
 
         // The seal hashes every file with each of the main executable's CodeDirectory hashes, as codesign does
-        Dictionary<string, object> pList = opt.ResourcesPropertyList ?? BuildPList(obj, signOptions, GetHashAlgorithms(obj.BundleExecutablePath, signOptions), children, entries, signingRules2);
+        Dictionary<string, object> pList = opt.ResourcesPropertyList ?? BuildPList(obj, GetHashAlgorithms(obj.BundleExecutablePath, signOptions), children, entries, signingRules2);
         byte[] resourcesBytes = PListSerializer.Serialize(pList);
 
         Dictionary<string, object>? propertyList = opt.InfoPropertyList;
@@ -60,7 +60,9 @@ public sealed class AppBundleHandler : IBundleHandler
             throw new InvalidOperationException("InfoPropertyList must serialize to the exact on-disk Info.plist bytes.");
 
         inputs = inputs with { Resources = resourcesBytes, Info = infoBytes };
-        return new BundlePlan(PrepareSlices(obj.BundleExecutablePath, signOptions, inputs), identifier, resourcesBytes, children);
+        Signature[] slices = PrepareSlices(obj.BundleExecutablePath, signOptions, inputs);
+        (byte[] cdHash, string requirement) = Seal(obj.BundleExecutablePath, slices, signOptions, identifier);
+        return new BundlePlan(slices, cdHash, requirement, resourcesBytes, children);
     }
 
     void IBundleHandler.WriteSignature(IContext context, BundleSignature signature)
@@ -80,7 +82,7 @@ public sealed class AppBundleHandler : IBundleHandler
 
             if (child is BundlePlan nested)
                 WriteBundle(AppBundleContext.Create(path), nested);
-            else
+            else if (child.Slices.Length != 0)
                 WriteSlices(path, child.Slices);
         }
 
@@ -232,7 +234,7 @@ public sealed class AppBundleHandler : IBundleHandler
 
     [SuppressMessage("Security", "CA5350:Do Not Use Weak Cryptographic Algorithms", Justification = "The legacy CodeResources 'files' seal is defined by Apple to use SHA-1.")]
     [SuppressMessage("Security", "S4790:Using weak hashing algorithms is security-sensitive", Justification = "The legacy CodeResources 'files' seal is defined by Apple to use SHA-1.")]
-    private static Dictionary<string, object> BuildPList(AppBundleContext obj, SignOptions signOptions, IReadOnlyList<HashAlgorithmName> hashAlgorithms, Dictionary<string, SigningPlan> children, SealEntry[] entries, Dictionary<string, object> rules2)
+    private static Dictionary<string, object> BuildPList(AppBundleContext obj, IReadOnlyList<HashAlgorithmName> hashAlgorithms, Dictionary<string, SigningPlan> children, SealEntry[] entries, Dictionary<string, object> rules2)
     {
         Dictionary<string, object> files = new Dictionary<string, object>(StringComparer.Ordinal);
         Dictionary<string, object> files2 = new Dictionary<string, object>(StringComparer.Ordinal);
@@ -250,15 +252,14 @@ public sealed class AppBundleHandler : IBundleHandler
             if (sealEntry.NestedCode != null)
             {
                 // Like codesign, name nested code by the hash of its strongest CodeDirectory
-                byte[] cdHash = ((CodeDirectoryBuilder.MachObjectInfo)children[relative].Slices[0].SignatureInfo!).CdHash;
-                Dictionary<string, object> nestedValue = new Dictionary<string, object>(StringComparer.Ordinal) { { "cdhash", cdHash } };
+                SigningPlan child = children[relative];
+                Dictionary<string, object> nestedValue = new Dictionary<string, object>(StringComparer.Ordinal) { { "cdhash", child.CdHash } };
 
                 if (rule.Optional)
                     nestedValue.Add("optional", true);
 
                 // FCS-002/FCS-003: This text corresponds byte-for-byte to the designated requirement retained or generated for nested code.
-                // Ad hoc code has no designated requirement of its own: it is implicitly its CDHash
-                nestedValue.Add("requirement", signOptions.Certificate == null ? Expr.CdHash(cdHash).ToString() : MachSigningInputs.DefaultRequirements(children[relative].Identifier, signOptions).GetDesignatedRequirementText());
+                nestedValue.Add("requirement", child.Requirement);
 
                 files2.Add(relative, nestedValue);
                 continue;
@@ -324,7 +325,12 @@ public sealed class AppBundleHandler : IBundleHandler
             if (!PathHelper.IsPhysicalPathWithin(nested.ExecutablePath, context.BundlePath))
                 throw new InvalidDataException($"Nested executable '{nested.ExecutablePath}' resolves outside the bundle.");
 
-            if (nested.IsBundle)
+            if (!options.SignNestedCode)
+            {
+                (byte[] cdHash, string requirement) = NestedCodeSeal.Read(nested.ExecutablePath);
+                children.Add(entry.RelativePath, new SigningPlan([], cdHash, requirement));
+            }
+            else if (nested.IsBundle)
             {
                 children.Add(entry.RelativePath, PrepareBundle(AppBundleContext.Create(nested.SealPath), signOptions, options));
             }
@@ -332,7 +338,9 @@ public sealed class AppBundleHandler : IBundleHandler
             {
                 string identifier = options.Identifier ?? CodeIdentifier.Implicit(nested.Identifier, options.IdentifierPrefix, signOptions.Certificate == null, nested.ExecutablePath);
                 MachSigningInputs inputs = CreateInputs(signOptions, identifier, options);
-                children.Add(entry.RelativePath, new SigningPlan(PrepareSlices(nested.ExecutablePath, signOptions, inputs), identifier));
+                Signature[] slices = PrepareSlices(nested.ExecutablePath, signOptions, inputs);
+                (byte[] cdHash, string requirement) = Seal(nested.ExecutablePath, slices, signOptions, identifier);
+                children.Add(entry.RelativePath, new SigningPlan(slices, cdHash, requirement));
             }
         }
 
@@ -344,6 +352,7 @@ public sealed class AppBundleHandler : IBundleHandler
     {
         TeamId = teamId,
         SigningFlags = options.SigningFlags,
+        SignNestedCode = options.SignNestedCode,
         RuntimeVersion = options.RuntimeVersion,
         Identifier = options.Identifier,
         IdentifierPrefix = options.IdentifierPrefix,
@@ -434,7 +443,26 @@ public sealed class AppBundleHandler : IBundleHandler
         return true;
     }
 
-    private record SigningPlan(Signature[] Slices, string Identifier);
+    /// <summary>Code to sign, with no slices for nested code that is sealed as it is, and the CDHash and requirement a parent seal names it by.</summary>
+    private record SigningPlan(Signature[] Slices, byte[] CdHash, string Requirement);
 
-    private sealed record BundlePlan(Signature[] Slices, string Identifier, byte[] Resources, Dictionary<string, SigningPlan> Children) : SigningPlan(Slices, Identifier);
+    private sealed record BundlePlan(Signature[] Slices, byte[] CdHash, string Requirement, byte[] Resources, Dictionary<string, SigningPlan> Children) : SigningPlan(Slices, CdHash, Requirement);
+
+    /// <summary>
+    /// How a parent seal names code signed here: by the CDHash of its host slice, and by its designated requirement, which for ad hoc code is any of the CDHashes of
+    /// all its slices.
+    /// </summary>
+    private static (byte[] CdHash, string Requirement) Seal(string path, Signature[] slices, SignOptions signOptions, string identifier)
+    {
+        int[] order;
+        using (FileAllocation file = new FileAllocation(path))
+            order = NestedCodeSeal.SliceOrder(file.GetReadOnlySpan());
+
+        CodeDirectoryBuilder.MachObjectInfo[] infos = [.. order.Select(i => (CodeDirectoryBuilder.MachObjectInfo)slices[i].SignatureInfo!)];
+        string requirement = signOptions.Certificate == null
+            ? NestedCodeSeal.AdHocRequirement(infos.SelectMany(x => x.CdHashes))
+            : MachSigningInputs.DefaultRequirements(identifier, signOptions).GetDesignatedRequirementText();
+
+        return (infos[0].CdHash, requirement);
+    }
 }

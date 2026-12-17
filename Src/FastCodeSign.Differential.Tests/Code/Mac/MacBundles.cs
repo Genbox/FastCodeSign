@@ -119,6 +119,19 @@ internal static class MacBundles
             App(app);
             WriteExecutable(Path.Combine(app, "Contents", "MacOS", "helper"), MachCases.Compile(MachCases.SmallSource, "exe", "arm64", "11.0"));
         }, AdHoc: true, Prefix: "com.fastcodesign.");
+        // Without --deep, codesign seals nested code that is signed already as it is: by its cdhash and its own designated requirement, which for ad hoc code is any
+        // of the CDHashes of all its slices, the host's first. arm64e sorts before arm64, as its subtype has the high bit set
+        Action<string> universal = app =>
+        {
+            App(app);
+            Framework(app);
+            WriteExecutable(Helper(app), MachCases.Lipo(MachCases.Compile(MachCases.SmallSource, "exe", "arm64", "11.0"), MachCases.Compile(MachCases.SmallSource, "exe", "x86_64", "11.0"), MachCases.Compile(MachCases.SmallSource, "exe", "arm64e", "11.0")));
+        };
+        yield return new BundleCase("keep-nested/signed", universal, Presign: app => PresignNested(app, false), KeepNested: true);
+        yield return new BundleCase("keep-nested/adhoc", universal, Presign: app => PresignNested(app, true), KeepNested: true);
+        yield return new BundleCase("keep-nested/adhoc-in-adhoc", universal, AdHoc: true, Presign: app => PresignNested(app, true), KeepNested: true);
+        yield return new BundleCase("keep-nested/unsigned", universal, KeepNested: true, BothRefuse: true);
+        yield return new BundleCase("adhoc/universal-helper", universal, AdHoc: true);
         // codesign --deep gives the page size to all nested code
         yield return new BundleCase("pagesize/16384", app =>
         {
@@ -170,6 +183,15 @@ internal static class MacBundles
         File.CreateSymbolicLink(Path.Combine(framework, "Versions", "Current"), "A");
         File.CreateSymbolicLink(Path.Combine(framework, "Lib"), "Versions/Current/Lib");
         File.CreateSymbolicLink(Path.Combine(framework, "Resources"), "Versions/Current/Resources");
+    }
+
+    private static string Helper(string app) => Path.Combine(app, "Contents", "MacOS", "helper");
+
+    /// <summary>Signs the helper and the framework with codesign, ad hoc or with the harness key.</summary>
+    private static void PresignNested(string app, bool adHoc)
+    {
+        foreach (string path in (string[])[Helper(app), Path.Combine(app, "Contents", "Frameworks", "Lib.framework")])
+            MacTools.RunChecked(MacTools.Codesign, [.. adHoc ? (string[])["--sign", "-"] : ["--sign", MacKeychain.GetIdentity(Key), "--keychain", MacKeychain.KeychainPath], "--timestamp=none", "--force", path]);
     }
 
     private static void WriteInfoPlist(string path, string identifier, string executable, string packageType)
@@ -232,6 +254,9 @@ internal static class MacBundles
                 MacTools.RunChecked(MacTools.Codesign, "--remove-signature", file);
         }
 
+        // Nested code that both signers find signed already, for signing without --deep
+        tc.Presign?.Invoke(app);
+
         return (root, app);
     }
 
@@ -245,7 +270,10 @@ internal static class MacBundles
 
     internal static void SignWithCodesign(string app, BundleCase tc)
     {
-        List<string> args = [.. tc.AdHoc ? (string[])["--sign", "-"] : ["--sign", MacKeychain.GetIdentity(Key), "--keychain", MacKeychain.KeychainPath], "--timestamp=none", "--force", "--deep"];
+        List<string> args = [.. tc.AdHoc ? (string[])["--sign", "-"] : ["--sign", MacKeychain.GetIdentity(Key), "--keychain", MacKeychain.KeychainPath], "--timestamp=none", "--force"];
+
+        if (!tc.KeepNested)
+            args.Add("--deep");
 
         if (!tc.DefaultDigest)
             args.Add("--digest-algorithm=sha256");
@@ -300,7 +328,8 @@ internal static class MacBundles
             LaunchConstraintParent = Constraint.Get(tc.Constraints, ConstraintKind.Parent),
             LaunchConstraintResponsible = Constraint.Get(tc.Constraints, ConstraintKind.Responsible),
             LibraryConstraint = Constraint.Get(tc.Constraints, ConstraintKind.Library),
-            PageSize = tc.PageSize ?? 4096
+            PageSize = tc.PageSize ?? 4096,
+            SignNestedCode = !tc.KeepNested
         });
     }
 
@@ -352,6 +381,15 @@ internal static class MacBundles
         catch (Exception ex) when (ex is InvalidDataException or CryptographicException or ArgumentException or NotSupportedException or InvalidOperationException or IOException)
         {
             failures.Add($"FastCodeSign refused the bundle: {ex.GetType().Name}: {ex.Message}");
+        }
+
+        if (tc.BothRefuse)
+        {
+            if (failures.Count != 2)
+                Assert.Fail($"{tc.Id}: both signers must refuse the bundle, but only {failures.Count} did: {string.Join("; ", failures)}");
+
+            Workspace.Delete(Path.Combine(root, "x"));
+            return;
         }
 
         if (failures.Count == 0)
@@ -416,6 +454,10 @@ internal static class MacBundles
 
             byte[] cData = File.ReadAllBytes(ce.FullName);
             byte[] oData = File.ReadAllBytes(oe.FullName);
+
+            // Nested code signed before the bundle, which neither signer changes without --deep
+            if (cData.AsSpan().SequenceEqual(oData))
+                continue;
 
             if (IsMachO(cData))
             {

@@ -409,6 +409,52 @@ public class AppBundleSealTests
         }
     }
 
+    /// <summary>codesign without --deep seals signed nested code as it is: by its CDHash, and its designated requirement, which is its CDHash for ad hoc code.</summary>
+    [Theory]
+    [InlineData(true, "<string>cdhash H\"")]
+    [InlineData(false, "<string>identifier \"com.fastcodesign.helper\" and ")]
+    public void SignedNestedCodeIsKept(bool adHoc, string requirement)
+    {
+        string bundle = CreateBundle();
+
+        try
+        {
+            using X509Certificate2 certificate = Constants.GetCert();
+            string helper = Path.Combine(bundle, "Contents", "MacOS", "helper");
+            File.Copy(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"), helper);
+            CodeSign.SignFile(helper, new SignOptions { Certificate = adHoc ? null : certificate }, new Handlers.MachObjectFormatOptions { Identifier = "com.fastcodesign.helper" });
+            byte[] signedHelper = File.ReadAllBytes(helper);
+
+            CodeSignBundleProvider provider = CodeSignProvider.FromBundle(bundle);
+            provider.WriteSignature(provider.CreateSignature(new SignOptions { Certificate = certificate }, new AppBundleOptions { SignNestedCode = false }));
+
+            Assert.Equal(signedHelper, File.ReadAllBytes(helper));
+            Assert.Contains(requirement, File.ReadAllText(Path.Combine(bundle, "Contents", "_CodeSignature", "CodeResources")).Replace("&quot;", "\"", StringComparison.Ordinal), StringComparison.Ordinal);
+            Assert.True(CodeSignProvider.FromBundle(bundle).HasValidSignature());
+        }
+        finally
+        {
+            Directory.Delete(bundle, true);
+        }
+    }
+
+    [Fact]
+    public void UnsignedNestedCodeIsRefusedWhenNotSignedWithTheBundle()
+    {
+        string bundle = CreateBundle();
+
+        try
+        {
+            File.Copy(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"), Path.Combine(bundle, "Contents", "MacOS", "helper"));
+            using X509Certificate2 certificate = Constants.GetCert();
+            Assert.Throws<InvalidOperationException>(() => CodeSignProvider.FromBundle(bundle).CreateSignature(new SignOptions { Certificate = certificate }, new AppBundleOptions { SignNestedCode = false }));
+        }
+        finally
+        {
+            Directory.Delete(bundle, true);
+        }
+    }
+
     private static string CreateBundle()
     {
         string bundle = Path.Combine(Path.GetTempPath(), $"FastCodeSign-{Guid.NewGuid():N}.app");

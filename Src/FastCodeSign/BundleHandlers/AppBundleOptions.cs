@@ -72,4 +72,9 @@ public class AppBundleOptions : IBundleOptions
     public int PageSize { get; set; } = 4096;
     /// <summary>Embeds the entitlements in libraries and other code that is not an executable, as codesign --force-library-entitlements does.</summary>
     public bool ForceLibraryEntitlements { get; set; }
+    /// <summary>
+    /// Signs the nested code with the bundle, as codesign --deep does (the default). When false, nested code must be signed already and is sealed as it is, as
+    /// codesign without --deep seals it.
+    /// </summary>
+    public bool SignNestedCode { get; set; } = true;
 }
