@@ -16,8 +16,9 @@ internal enum MacKnownDifference
     AbsentDigestParameters = 2,
 
     /// <summary>
-    /// codesign embeds the entitlements file as given. FastCodeSign serializes the entitlements itself, with other whitespace and an encoding name in lower case,
-    /// so the XML entitlements blob and its special slot hash differ although the plist is the same. The DER entitlements are equal.
+    /// codesign embeds the entitlements file as given. FastCodeSign takes the entitlements as values and writes them as CoreFoundation does, with the keys sorted,
+    /// so the XML entitlements blob and its special slot hash differ, although the plist is the same, when the file was not written that way (here, keys out of
+    /// order). The DER entitlements are equal.
     /// </summary>
     EntitlementsXmlFormat = 16,
 
@@ -38,12 +39,5 @@ internal enum MacKnownDifference
     /// codesign writes a version 0x20100 CodeDirectory, without the team, 64-bit code limit and executable segment fields, for a 32-bit executable that records no
     /// deployment target. FastCodeSign always writes version 0x20400 (or 0x20500 for the hardened runtime). Older systems ignore fields they do not know.
     /// </summary>
-    LegacyCodeDirectoryVersion = 8192,
-
-    /// <summary>
-    /// FastCodeSign writes _CodeSignature/CodeResources with a lowercase "utf-8" declaration, two-space indents, "<true />", one-line <data> and dictionary keys
-    /// in insertion order. codesign writes CFPropertyList XML: tabs, "<true/>", base64 on its own line and keys in ordinal order. The plists say the same, but the hash of
-    /// CodeResources in special slot 3, and so the CDHash of the bundle, differ.
-    /// </summary>
-    SealFormatting = 16384
+    LegacyCodeDirectoryVersion = 8192
 }

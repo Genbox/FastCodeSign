@@ -20,31 +20,24 @@ internal static class PListSerializer
     // - Only support the data types needed for code signatures
     // - Only support limited types within arrays
 
+    /// <summary>
+    /// Writes the property list exactly as CoreFoundation's XML writer does (_CFGenerateXMLPropertyListToData in CFPropertyList.c), which codesign uses for the
+    /// resource seal: tab indents, dictionary keys sorted in code unit order, "&lt;true/&gt;", empty containers as "&lt;dict/&gt;", base64 data on lines of its
+    /// own, and only &amp;, &lt; and &gt; escaped. The seal is hashed into the CodeDirectory, so the bytes, not only the values, decide whether a bundle signed by
+    /// FastCodeSign is identical to one signed by codesign.
+    /// </summary>
     internal static void Serialize(Dictionary<string, object> dict, Stream stream)
     {
-        using XmlWriter writer = XmlWriter.Create(stream, new XmlWriterSettings
-        {
-            Indent = true,
-            IndentChars = "  ",
-            Encoding = new UTF8Encoding(false)
-        });
-
-        writer.WriteStartDocument(); // <?xml version="1.0" encoding="UTF-8"?>
+        StringBuilder sb = new StringBuilder();
+        sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
         // The DTD system identifier is a fixed identifier defined by Apple's plist format, not a URL that is fetched.
-#pragma warning disable S5332
-        writer.WriteDocType("plist",
-            "-//Apple//DTD PLIST 1.0//EN",
-            "http://www.apple.com/DTDs/PropertyList-1.0.dtd",
-            null);
-#pragma warning restore S5332
+        sb.Append("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n");
+        sb.Append("<plist version=\"1.0\">\n");
+        WriteValue(sb, dict, 0);
+        sb.Append("</plist>\n");
 
-        writer.WriteStartElement("plist");
-        writer.WriteAttributeString("version", "1.0");
-
-        WriteDictionary(writer, dict);
-
-        writer.WriteEndElement(); // </plist>
-        writer.WriteEndDocument();
+        byte[] bytes = Encoding.UTF8.GetBytes(sb.ToString());
+        stream.Write(bytes, 0, bytes.Length);
     }
 
     internal static unsafe Dictionary<string, object> Deserialize(ReadOnlySpan<byte> buffer)
@@ -191,79 +184,50 @@ internal static class PListSerializer
         return list.Count == 0 ? [] : list.ToArray();
     }
 
-    private static void WriteValue(XmlWriter writer, object value)
+    private static void WriteValue(StringBuilder sb, object value, int indent)
     {
+        sb.Append('\t', indent);
+
         switch (value)
         {
             case string strVal:
-                writer.WriteElementString("string", strVal);
+                sb.Append("<string>");
+                AppendEscaped(sb, strVal);
+                sb.Append("</string>\n");
                 break;
 
-            case sbyte sbyteVal:
-                writer.WriteElementString("integer", sbyteVal.ToString(NumberFormatInfo.InvariantInfo));
-                break;
-
-            case byte byteVal:
-                writer.WriteElementString("integer", byteVal.ToString(NumberFormatInfo.InvariantInfo));
-                break;
-
-            case short shortVal:
-                writer.WriteElementString("integer", shortVal.ToString(NumberFormatInfo.InvariantInfo));
-                break;
-
-            case ushort ushortVal:
-                writer.WriteElementString("integer", ushortVal.ToString(NumberFormatInfo.InvariantInfo));
-                break;
-
-            case int intVal:
-                writer.WriteElementString("integer", intVal.ToString(NumberFormatInfo.InvariantInfo));
-                break;
-
-            case uint uintVal:
-                writer.WriteElementString("integer", uintVal.ToString(NumberFormatInfo.InvariantInfo));
-                break;
-
-            case long longVal:
-                writer.WriteElementString("integer", longVal.ToString(NumberFormatInfo.InvariantInfo));
-                break;
-
-            case ulong ulongVal:
-                writer.WriteElementString("integer", ulongVal.ToString(NumberFormatInfo.InvariantInfo));
+            case sbyte or byte or short or ushort or int or uint or long or ulong:
+                sb.Append("<integer>").Append(Convert.ToString(value, NumberFormatInfo.InvariantInfo)).Append("</integer>\n");
                 break;
 
             case bool boolVal:
-                writer.WriteStartElement(boolVal ? "true" : "false"); // <true/> / <false/>
-                writer.WriteEndElement();
+                sb.Append(boolVal ? "<true/>\n" : "<false/>\n");
                 break;
 
             case byte[] byteArrVal:
-                writer.WriteStartElement("data");
-                writer.WriteBase64(byteArrVal, 0, byteArrVal.Length);
-                writer.WriteEndElement();
+                sb.Append("<data>\n");
+                AppendBase64(sb, byteArrVal, indent);
+                sb.Append('\t', indent).Append("</data>\n");
                 break;
 
             case string[] strArrVal:
-                WriteArray(writer, strArrVal);
+                WriteArray(sb, strArrVal, indent);
                 break;
 
             case object[] objArrVal:
-                WriteArray(writer, objArrVal);
+                WriteArray(sb, objArrVal, indent);
                 break;
 
             case Dictionary<string, object> dictVal:
-                WriteDictionary(writer, dictVal);
+                WriteDictionary(sb, dictVal, indent);
                 break;
 
             case double doubleVal:
-                writer.WriteStartElement("real");
-                writer.WriteString(doubleVal.ToString("R", NumberFormatInfo.InvariantInfo));
-                writer.WriteEndElement();
+                sb.Append("<real>").Append(FormatReal(doubleVal)).Append("</real>\n");
                 break;
 
             case float floatVal:
-                writer.WriteStartElement("real");
-                writer.WriteString(floatVal.ToString("R", NumberFormatInfo.InvariantInfo));
-                writer.WriteEndElement();
+                sb.Append("<real>").Append(FormatReal(floatVal)).Append("</real>\n");
                 break;
 
             default:
@@ -271,26 +235,126 @@ internal static class PListSerializer
         }
     }
 
-    private static void WriteDictionary(XmlWriter writer, Dictionary<string, object> dict)
+    private static void WriteDictionary(StringBuilder sb, Dictionary<string, object> dict, int indent)
     {
-        writer.WriteStartElement("dict");
-
-        foreach (KeyValuePair<string, object> pair in dict)
+        if (dict.Count == 0)
         {
-            writer.WriteElementString("key", pair.Key);
-            WriteValue(writer, pair.Value);
+            sb.Append("<dict/>\n");
+            return;
         }
 
-        writer.WriteEndElement(); // </dict>
+        sb.Append("<dict>\n");
+
+        // CFStringCompare without options orders by UTF-16 code unit
+        foreach (KeyValuePair<string, object> pair in dict.OrderBy(x => x.Key, StringComparer.Ordinal))
+        {
+            sb.Append('\t', indent + 1).Append("<key>");
+            AppendEscaped(sb, pair.Key);
+            sb.Append("</key>\n");
+            WriteValue(sb, pair.Value, indent + 1);
+        }
+
+        sb.Append('\t', indent).Append("</dict>\n");
     }
 
-    private static void WriteArray(XmlWriter writer, IEnumerable<object> items)
+    private static void WriteArray(StringBuilder sb, object[] items, int indent)
     {
-        writer.WriteStartElement("array");
+        if (items.Length == 0)
+        {
+            sb.Append("<array/>\n");
+            return;
+        }
+
+        sb.Append("<array>\n");
 
         foreach (object item in items)
-            WriteValue(writer, item);
+            WriteValue(sb, item, indent + 1);
 
-        writer.WriteEndElement(); // </array>
+        sb.Append('\t', indent).Append("</array>\n");
+    }
+
+    private static void AppendEscaped(StringBuilder sb, string value)
+    {
+        foreach (char c in value)
+        {
+            switch (c)
+            {
+                case '<':
+                    sb.Append("&lt;");
+                    break;
+                case '>':
+                    sb.Append("&gt;");
+                    break;
+                case '&':
+                    sb.Append("&amp;");
+                    break;
+                default:
+                    sb.Append(c);
+                    break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Base64 as _XMLPlistAppendDataUsingBase64 writes it: each line is indented like the data element, but by at most 8 tabs, and ends once it holds 76
+    /// characters less 8 for each of those tabs. A line is checked after each input byte, and the third byte of a group adds two characters, so a line can be one character longer.
+    /// </summary>
+    private static void AppendBase64(StringBuilder sb, byte[] data, int indent)
+    {
+        const string table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        indent = Math.Min(indent, 8); // The lines, unlike the element, are never indented more than 8 tabs
+        int width = 76 - (8 * indent);
+        StringBuilder line = new StringBuilder();
+
+        for (int i = 0; i < data.Length; i++)
+        {
+            switch (i % 3)
+            {
+                case 0:
+                    line.Append(table[(data[i] >> 2) & 0x3F]);
+                    break;
+                case 1:
+                    line.Append(table[(((data[i - 1] << 8) | data[i]) >> 4) & 0x3F]);
+                    break;
+                default:
+                    line.Append(table[(((data[i - 1] << 8) | data[i]) >> 6) & 0x3F]);
+                    line.Append(table[data[i] & 0x3F]);
+                    break;
+            }
+
+            if (line.Length >= width)
+            {
+                sb.Append('\t', indent).Append(line).Append('\n');
+                line.Clear();
+            }
+        }
+
+        switch (data.Length % 3)
+        {
+            case 1:
+                line.Append(table[(data[^1] << 4) & 0x30]).Append("==");
+                break;
+            case 2:
+                line.Append(table[(data[^1] << 2) & 0x3C]).Append('=');
+                break;
+        }
+
+        if (line.Length > 0)
+            sb.Append('\t', indent).Append(line).Append('\n');
+    }
+
+    // __CFNumberCopyFormattingDescriptionAsFloat64: "%.*g" with DBL_DIG + 2 digits, and words for zero and the special values
+    private static string FormatReal(double value)
+    {
+        if (double.IsNaN(value))
+            return "nan";
+
+        if (double.IsInfinity(value))
+            return value > 0 ? "+infinity" : "-infinity";
+
+        if (value == 0)
+            return "0.0";
+
+        return value.ToString("G17", NumberFormatInfo.InvariantInfo).Replace('E', 'e');
     }
 }

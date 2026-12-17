@@ -351,7 +351,7 @@ internal static class MacBundles
                 failures.AddRange(diffs.Select(Explain).OfType<string>().Select(x => $"{path}: {x}"));
             }
             else if (Path.GetFileName(path) == "CodeResources")
-                ComparePlist(failures, path, cData, oData, ref observed);
+                ComparePlist(failures, path, cData, oData);
             else if (!cData.AsSpan().SequenceEqual(oData))
                 failures.Add($"{path}: the file differs, although neither signer should change it");
         }
@@ -365,7 +365,7 @@ internal static class MacBundles
 
     /// <summary>
     /// Removes what a bundle explains from a Mach-O difference, or returns null when nothing is left. The hash of CodeResources (special slot 3) differs whenever
-    /// the seals are formatted differently; the seals themselves are compared on their own.
+    /// the seals differ, which the seal comparison reports.
     /// </summary>
     private static string? Explain(string diff)
     {
@@ -381,10 +381,10 @@ internal static class MacBundles
     }
 
     /// <summary>
-    /// The resource seals must say the same. Their formatting differs (<see cref="MacKnownDifference.SealFormatting" />), so they are compared as plists.
-    /// A nested code's cdhash is not compared, since the nested code is compared itself, and each verifier checks that its own seal names it.
+    /// The resource seals must be identical. Where they differ, they are compared as plists to say where: a nested code's cdhash may differ, since the nested
+    /// code is compared itself (and each verifier checks that its own seal names it), but nothing else may, nor may the formatting.
     /// </summary>
-    private static void ComparePlist(List<string> failures, string path, byte[] c, byte[] o, ref MacKnownDifference observed)
+    private static void ComparePlist(List<string> failures, string path, byte[] c, byte[] o)
     {
         if (c.AsSpan().SequenceEqual(o))
             return;
@@ -394,12 +394,12 @@ internal static class MacBundles
             XElement cRoot = Normalize(XDocument.Parse(System.Text.Encoding.UTF8.GetString(c)).Root!);
             XElement oRoot = Normalize(XDocument.Parse(System.Text.Encoding.UTF8.GetString(o)).Root!);
 
-            string difference = FirstDifference(cRoot, oRoot);
+            string difference = FirstDifference(cRoot, oRoot, false);
 
             if (difference.Length > 0)
                 failures.Add($"{path}: the seals differ: {difference}");
-            else
-                Tolerate(MacKnownDifference.SealFormatting, ref observed);
+            else if (FirstDifference(cRoot, oRoot, true).Length == 0)
+                failures.Add($"{path}: the seals say the same, but are formatted differently");
         }
         catch (System.Xml.XmlException ex)
         {
@@ -416,8 +416,8 @@ internal static class MacBundles
         }
     }
 
-    /// <summary>Walks two plists in step and describes the first place they differ, by its key path. Dictionaries compare without regard to key order.</summary>
-    private static string FirstDifference(XElement c, XElement o, string at = "")
+    /// <summary>Walks two plists in step and describes the first place they differ, by its key path, skipping cdhash values unless asked. Dictionaries compare without regard to key order.</summary>
+    private static string FirstDifference(XElement c, XElement o, bool cdHash, string at = "")
     {
         if (c.Name != o.Name)
             return $"{at}: <{c.Name}> in codesign's, <{o.Name}> in FastCodeSign's";
@@ -440,10 +440,10 @@ internal static class MacBundles
                 if (!od.TryGetValue(key, out XElement? ov))
                     return $"{at}/{key}: only in codesign's";
 
-                if (key == "cdhash")
+                if (key == "cdhash" && !cdHash)
                     continue;
 
-                string difference = FirstDifference(cv, ov, $"{at}/{key}");
+                string difference = FirstDifference(cv, ov, cdHash, $"{at}/{key}");
                 if (difference.Length > 0)
                     return difference;
             }
@@ -455,7 +455,7 @@ internal static class MacBundles
         XElement[] oe = [.. o.Elements()];
         for (int i = 0; i < Math.Min(ce.Length, oe.Length); i++)
         {
-            string difference = FirstDifference(ce[i], oe[i], $"{at}[{i}]");
+            string difference = FirstDifference(ce[i], oe[i], cdHash, $"{at}[{i}]");
             if (difference.Length > 0)
                 return difference;
         }

@@ -388,7 +388,9 @@ internal static class MachComparer
 
             string[] keys = [.. items.Where((_, i) => i % 2 == 0).Select(x => x.Name.LocalName == "key" ? x.Value : "")];
             string?[] values = [.. items.Where((_, i) => i % 2 == 1).Select(Canonical)];
-            return keys.SequenceEqual(tc.Entitlements.Select(x => x.Key)) && values.SequenceEqual(tc.Entitlements.Select(x => x.Canonical()));
+            // FastCodeSign writes the keys sorted, as CoreFoundation does
+            Entitlement[] sorted = [.. tc.Entitlements.OrderBy(x => x.Key, StringComparer.Ordinal)];
+            return keys.SequenceEqual(sorted.Select(x => x.Key)) && values.SequenceEqual(sorted.Select(x => x.Canonical()));
         }
         catch (System.Xml.XmlException)
         {

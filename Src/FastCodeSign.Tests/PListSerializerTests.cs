@@ -61,6 +61,41 @@ public class PListSerializerTests
               .DisableDiff();
     }
 
+    /// <summary>
+    /// The snapshot is what plutil -convert xml1 (CoreFoundation's XML writer, which codesign uses for the resource seal) writes for this plist, so the bytes are
+    /// Apple's: tab indents, keys in code unit order, escaping, real formatting, empty containers and base64 lines that get shorter with each indent.
+    /// </summary>
+    [Fact]
+    public async Task SerializeLikeCoreFoundation()
+    {
+        byte[] bytes = Enumerable.Range(0, 100).Select(x => (byte)(x * 7)).ToArray();
+        Dictionary<string, object> nested = new Dictionary<string, object>(StringComparer.Ordinal) { { "data", bytes } };
+
+        for (int depth = 0; depth < 10; depth++)
+            nested = new Dictionary<string, object>(StringComparer.Ordinal) { { "data", bytes[..(depth * 11)] }, { "deeper", nested } };
+
+        Dictionary<string, object> values = new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            { "nested", nested },
+            { "escaped <&> \"quoted\" 'single'", "value <&> \"quoted\" 'single'" },
+            { "a", 1 },
+            { "B", -2L },
+            { "é", "é中" },
+            { "Z", ulong.MaxValue },
+            { "empty dict", new Dictionary<string, object>(StringComparer.Ordinal) },
+            { "empty array", Array.Empty<object>() },
+            { "empty data", Array.Empty<byte>() },
+            { "empty string", "" },
+            { "reals", new object[] { 0d, 0.5d, 0.1d, 1000d, -2.5d, 1e20d, 1.0f / 3 } },
+            { "false", false }
+        };
+
+        await Verify(Encoding.UTF8.GetString(PListSerializer.Serialize(values)))
+              .UseFileName(nameof(SerializeLikeCoreFoundation))
+              .UseDirectory("Verify/" + nameof(PListSerializerTests))
+              .DisableDiff();
+    }
+
     [Fact]
     public void DeserializeEmptyElements()
     {

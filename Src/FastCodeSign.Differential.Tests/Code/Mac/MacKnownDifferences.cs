@@ -6,8 +6,7 @@ internal static class MacKnownDifferences
                                                   | MacKnownDifference.EntitlementsXmlFormat
                                                   | MacKnownDifference.CertificateExpiry
                                                   | MacKnownDifference.DualCodeDirectories
-                                                  | MacKnownDifference.LegacyCodeDirectoryVersion
-                                                  | MacKnownDifference.SealFormatting;
+                                                  | MacKnownDifference.LegacyCodeDirectoryVersion;
 
     internal static bool IsTolerated(MacKnownDifference difference) => (Tolerated & difference) == difference;
 }
