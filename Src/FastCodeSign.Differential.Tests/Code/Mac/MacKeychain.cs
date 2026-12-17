@@ -44,11 +44,13 @@ internal static class MacKeychain
 
     internal static string KeychainPath => Keychain.Value;
 
-    /// <summary>Imports the key into the keychain and trusts its certificate, once, and returns the SHA-1 thumbprint codesign selects it by.</summary>
-    internal static string GetIdentity(KeyKind kind) => Identities.GetOrAdd(kind, k => new Lazy<string>(() => Import(SigningKeys.Get(k)))).Value;
+    /// <summary>Imports the key and any intermediates into the keychain and trusts its root, which is the certificate itself when self-signed, once, and returns the SHA-1 thumbprint codesign selects it by.</summary>
+    internal static string GetIdentity(KeyKind kind) => Identities.GetOrAdd(kind, k => new Lazy<string>(() => Import(k))).Value;
 
-    private static string Import(X509Certificate2 certificate)
+    private static string Import(KeyKind kind)
     {
+        X509Certificate2 certificate = SigningKeys.Get(kind);
+        X509Certificate2 root = SigningKeys.GetRoot(kind);
         string keychain = Keychain.Value;
         string dir = Path.GetDirectoryName(Workspace.NewFile(".p12"))!;
         string pfx = Path.Combine(dir, "identity.p12");
@@ -56,16 +58,24 @@ internal static class MacKeychain
 
         // The keychain import only understands the legacy PKCS #12 encryption
         File.WriteAllBytes(pfx, certificate.ExportPkcs12(new PbeParameters(PbeEncryptionAlgorithm.TripleDes3KeyPkcs12, HashAlgorithmName.SHA1, 2048), Password));
-        File.WriteAllText(pem, certificate.ExportCertificatePem());
+        File.WriteAllText(pem, root.ExportCertificatePem());
 
         MacTools.RunChecked(MacTools.Security, "import", pfx, "-k", keychain, "-P", Password, "-T", MacTools.Codesign);
         MacTools.RunChecked(MacTools.Security, "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:", "-s", "-k", Password, keychain);
+
+        // codesign embeds the chain it finds in the keychains, so the intermediates go in the run's keychain
+        foreach (X509Certificate2 intermediate in SigningKeys.GetIntermediates(kind))
+        {
+            string intermediatePem = Path.Combine(dir, $"intermediate-{intermediate.Thumbprint}.pem");
+            File.WriteAllText(intermediatePem, intermediate.ExportCertificatePem());
+            MacTools.RunChecked(MacTools.Security, "import", intermediatePem, "-k", keychain);
+        }
 
         // Trust settings in the admin domain are global, so changes to them are serialized
         lock (TrustLock)
         {
             MacTools.RunChecked(MacTools.Sudo, "-n", MacTools.Security, "add-trusted-cert", "-d", "-r", "trustRoot", "-p", "codeSign", "-k", SystemKeychain, pem);
-            string kept = Path.Combine(Path.GetTempPath(), $"FastCodeSign-Differential-{certificate.Thumbprint}.pem");
+            string kept = Path.Combine(Path.GetTempPath(), $"FastCodeSign-Differential-{root.Thumbprint}.pem");
             File.Copy(pem, kept, true);
             TrustedFiles.Add(kept);
         }

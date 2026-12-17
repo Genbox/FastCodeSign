@@ -2,6 +2,7 @@ using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using Genbox.FastCodeSign.Allocations;
 using Genbox.FastCodeSign.Enums;
 using Genbox.FastCodeSign.Handlers;
 using Genbox.FastCodeSign.MachObjects;
@@ -68,7 +69,16 @@ internal static class MacSigners
             Entitlements = entitlements
         };
 
-        return CodeSign.SignData(input.ToArray(), options, format, "file", true).ToArray();
+        X509Certificate2[] intermediates = SigningKeys.GetIntermediates(tc.Key);
+        if (intermediates.Length == 0)
+            return CodeSign.SignData(input.ToArray(), options, format, "file", true).ToArray();
+
+        // The API takes intermediates only through the CmsSigner callback
+        MemoryAllocation allocation = new MemoryAllocation(input.ToArray());
+        CodeSignProvider provider = CodeSignProvider.FromAllocation(allocation, null, "file", true);
+        provider.TryRemoveSignature(true); // The arm64 linker signs ad hoc
+        provider.WriteSignature(provider.CreateSignature(options, format, s => s.Certificates.AddRange(intermediates)));
+        return allocation.GetSpan().ToArray();
     }
 
     /// <summary>codesign --verify --strict on every architecture, which also checks the designated requirement.</summary>
@@ -94,7 +104,7 @@ internal static class MacSigners
         CodeSignVerificationOptions options = new CodeSignVerificationOptions
         {
             TrustMode = X509ChainTrustMode.CustomRootTrust,
-            CustomTrustRoots = [certificate],
+            CustomTrustRoots = [SigningKeys.GetRoot(certificate)],
             RevocationMode = X509RevocationMode.NoCheck
         };
 

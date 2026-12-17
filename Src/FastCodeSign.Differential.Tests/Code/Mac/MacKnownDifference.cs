@@ -26,5 +26,25 @@ internal enum MacKnownDifference
     /// FastCodeSign checks the chain at the current time when there is no trusted timestamp, as Windows does. Apple's Software Signing certificate,
     /// which signs the system's binaries, and its intermediate expired on 24 October 2026, so FastCodeSign reports them as untrusted.
     /// </summary>
-    CertificateExpiry = 128
+    CertificateExpiry = 128,
+
+    /// <summary>
+    /// For a signer that is not Apple's, codesign anchors the designated requirement at the highest certificate in the chain that has the leaf's Organization, or at
+    /// the root when every certificate has it (DRMaker::nonAppleAnchor in Apple's Security framework). FastCodeSign always writes "certificate leaf = H". They differ when
+    /// the leaf has an Organization, so the requirements blob, its special slot hash and the signature differ.
+    /// </summary>
+    NonAppleRequirementAnchor = 256,
+
+    /// <summary>
+    /// codesign finds no signing identity for a certificate without the code signing EKU, so it refuses to sign, and codesign --verify rejects such a signature
+    /// ("Invalid Extended Key Usage for policy"), even when the certificate has no EKU extension at all. FastCodeSign signs with it, and trusts a certificate without
+    /// an EKU extension, as Windows does.
+    /// </summary>
+    SignsWithNonCodeSigningCertificate = 512,
+
+    /// <summary>
+    /// FastCodeSign builds the Mach-O signer's chain from the certificate itself and Apple's CAs only, so it refuses to sign ("Unable to build certificate chain") with
+    /// a certificate issued by any other intermediate CA, even when the CmsSigner callback adds the intermediate. codesign finds the intermediate in the keychain.
+    /// </summary>
+    NonAppleIntermediateChain = 1024
 }

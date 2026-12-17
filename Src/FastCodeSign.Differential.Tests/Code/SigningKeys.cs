@@ -67,12 +67,12 @@ internal static class SigningKeys
             case KeyKind.EcdsaP256:
             {
                 using ECDsa ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-                return SelfSigned(CodeSigningRequest(new CertificateRequest(subject, ecdsa, HashAlgorithmName.SHA256)));
+                return SelfSigned(CodeSigningRequest(LeafRequest(new CertificateRequest(subject, ecdsa, HashAlgorithmName.SHA256))));
             }
             case KeyKind.EcdsaP384:
             {
                 using ECDsa ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP384);
-                return SelfSigned(CodeSigningRequest(new CertificateRequest(subject, ecdsa, HashAlgorithmName.SHA384)));
+                return SelfSigned(CodeSigningRequest(LeafRequest(new CertificateRequest(subject, ecdsa, HashAlgorithmName.SHA384))));
             }
             case KeyKind.RsaChain:
             {
@@ -110,7 +110,7 @@ internal static class SigningKeys
             {
                 // .NET encodes names that are not PrintableString as UTF8String
                 using RSA rsa = RSA.Create(2048);
-                return SelfSigned(CodeSigningRequest("CN=FastCodeSign Ünïcödé 署名 подпись, O=Gënbøx", rsa));
+                return SelfSigned(CodeSigningRequest("CN=FastCodeSign Differential Ünïcödé 署名 подпись, O=Gënbøx", rsa));
             }
             case KeyKind.RsaNoEku:
             {
@@ -157,17 +157,14 @@ internal static class SigningKeys
     }
 
     private static CertificateRequest BaseRequest(string subject, RSA rsa)
-    {
-        CertificateRequest request = new CertificateRequest(subject, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        AddLeafExtensions(request);
-        return request;
-    }
+        => LeafRequest(new CertificateRequest(subject, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
 
-    private static void AddLeafExtensions(CertificateRequest request)
+    private static CertificateRequest LeafRequest(CertificateRequest request)
     {
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
         request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
+        return request;
     }
 
     private static CertificateRequest CaRequest(string subject, RSA rsa)

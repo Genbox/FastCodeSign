@@ -76,6 +76,9 @@ internal static class MachCases
             foreach ((KeyKind key, HashAlgorithmName hash) in KeyMatrix)
                 yield return new MachCase($"{prefix}/keys/{key}-{hash.Name}", input, key, hash);
 
+            foreach (KeyKind key in SigningKeys.UnusualCertificates)
+                yield return new MachCase($"{prefix}/certificates/{key}", input, key, HashAlgorithmName.SHA256) { BothRefuse = SigningKeys.IsExpired(key) }; // Neither signs with an expired certificate
+
             yield return Rsa($"{prefix}/runtime", input) with { Runtime = true };
             yield return Rsa($"{prefix}/entitlements", input) with { Entitlements = ["com.apple.security.cs.allow-jit"] };
             yield return Rsa($"{prefix}/entitlements-get-task-allow", input) with { Entitlements = ["com.apple.security.get-task-allow"] };

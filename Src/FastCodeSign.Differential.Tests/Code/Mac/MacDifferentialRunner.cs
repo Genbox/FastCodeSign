@@ -57,6 +57,29 @@ internal static class MacDifferentialRunner
         }
         else if (codesignError != null && oursError != null)
             failures.Add($"Both signers refused the input. codesign: {codesignError.Message}. FastCodeSign: {oursError.GetType().Name}: {oursError.Message}");
+        else if (codesignError != null && tc.Key is KeyKind.RsaNoEku or KeyKind.RsaServerAuthEku && codesignError.Message.Contains("no identity found", StringComparison.Ordinal))
+        {
+            observed |= MacKnownDifference.SignsWithNonCodeSigningCertificate;
+
+            if (!MacKnownDifferences.IsTolerated(MacKnownDifference.SignsWithNonCodeSigningCertificate))
+                failures.Add($"codesign finds no identity for the certificate, but FastCodeSign signed with it: {codesignError.Message}");
+
+            // With nothing to compare: codesign rejects the certificate when it verifies too, and FastCodeSign must find the signature intact
+            if (MacSigners.CodesignAccepts(ours!, out string oursResult) || !oursResult.Contains("Invalid Extended Key Usage", StringComparison.Ordinal))
+                failures.Add($"codesign --verify was expected to reject the certificate's extended key usage in the FastCodeSign signature: {oursResult}");
+
+            CertificateTrustStatus expectedTrust = SigningKeys.IsWrongUsage(tc.Key) ? CertificateTrustStatus.Untrusted : CertificateTrustStatus.Trusted;
+            CodeSignVerificationResult own = MacSigners.VerifyWithFastCodeSign(ours!, certificate);
+            if (own.IntegrityStatus != SignatureIntegrityStatus.Valid || own.TrustStatus != expectedTrust)
+                failures.Add($"FastCodeSign verifies its own signature as integrity {own.IntegrityStatus}, trust {own.TrustStatus}; expected Valid and {expectedTrust}.");
+        }
+        else if (oursError != null && SigningKeys.GetIntermediates(tc.Key).Length > 0 && oursError.Message == "Unable to build certificate chain")
+        {
+            observed |= MacKnownDifference.NonAppleIntermediateChain;
+
+            if (!MacKnownDifferences.IsTolerated(MacKnownDifference.NonAppleIntermediateChain))
+                failures.Add($"FastCodeSign cannot build the chain through the intermediate, but codesign signed it: {oursError.Message}");
+        }
         else if (codesignError != null)
             failures.Add($"codesign refused the input, but FastCodeSign signed it: {codesignError.Message}");
         else if (oursError != null)
@@ -64,7 +87,7 @@ internal static class MacDifferentialRunner
         else
         {
             failures.AddRange(MachComparer.Compare(codesign!, ours!, tc, ref observed));
-            CrossVerify(failures, codesign!, ours!, certificate);
+            CrossVerify(failures, codesign!, ours!, certificate, tc.Key);
         }
 
         if (failures.Count > 0)
@@ -76,8 +99,11 @@ internal static class MacDifferentialRunner
         return observed;
     }
 
-    private static void CrossVerify(List<string> failures, byte[] codesign, byte[] ours, X509Certificate2 certificate)
+    private static void CrossVerify(List<string> failures, byte[] codesign, byte[] ours, X509Certificate2 certificate, KeyKind key)
     {
+        // A certificate that is not valid for code signing, or has expired, leaves the signature intact but untrusted to FastCodeSign
+        CertificateTrustStatus expectedTrust = SigningKeys.IsWrongUsage(key) || SigningKeys.IsExpired(key) ? CertificateTrustStatus.Untrusted : CertificateTrustStatus.Trusted;
+
         if (!MacSigners.CodesignAccepts(ours, out string oursResult))
             failures.Add($"codesign --verify rejects the FastCodeSign signature: {oursResult}");
 
@@ -87,11 +113,11 @@ internal static class MacDifferentialRunner
         try
         {
             CodeSignVerificationResult verification = MacSigners.VerifyWithFastCodeSign(codesign, certificate);
-            if (verification.IntegrityStatus != SignatureIntegrityStatus.Valid || verification.TrustStatus != CertificateTrustStatus.Trusted)
+            if (verification.IntegrityStatus != SignatureIntegrityStatus.Valid || verification.TrustStatus != expectedTrust)
                 failures.Add($"FastCodeSign does not verify the codesign signature: integrity {verification.IntegrityStatus}, trust {verification.TrustStatus}. {verification.Diagnostic}");
 
             CodeSignVerificationResult own = MacSigners.VerifyWithFastCodeSign(ours, certificate);
-            if (own.IntegrityStatus != SignatureIntegrityStatus.Valid || own.TrustStatus != CertificateTrustStatus.Trusted)
+            if (own.IntegrityStatus != SignatureIntegrityStatus.Valid || own.TrustStatus != expectedTrust)
                 failures.Add($"FastCodeSign does not verify its own signature: integrity {own.IntegrityStatus}, trust {own.TrustStatus}. {own.Diagnostic}");
         }
         catch (Exception ex) when (ex is InvalidDataException or InvalidFileException or CryptographicException or ArgumentException or NotSupportedException or InvalidOperationException)
