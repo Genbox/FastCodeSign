@@ -34,6 +34,13 @@ internal static class SigningKeys
     internal static X509Certificate2 GetRoot(X509Certificate2 certificate)
         => Cache.Values.Where(x => x.IsValueCreated).Select(x => x.Value).FirstOrDefault(x => x.Certificate.Thumbprint == certificate.Thumbprint)?.Root ?? certificate;
 
+    /// <summary>A new self-signed RSA-2048 code signing certificate that expires at <paramref name="notAfter" />, for a test that needs it to expire while it runs.</summary>
+    internal static X509Certificate2 CreateShortLived(DateTimeOffset notBefore, DateTimeOffset notAfter)
+    {
+        using RSA rsa = RSA.Create(2048);
+        return CodeSigningRequest("CN=FastCodeSign Differential ShortLived", rsa).CreateSelfSigned(notBefore, notAfter);
+    }
+
     internal static AsymmetricAlgorithm GetPrivateKey(X509Certificate2 certificate)
         => (AsymmetricAlgorithm?)certificate.GetRSAPrivateKey() ?? certificate.GetECDsaPrivateKey() ?? throw new InvalidOperationException("The certificate has no supported private key.");
 

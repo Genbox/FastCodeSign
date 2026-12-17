@@ -1,6 +1,7 @@
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
+using Genbox.FastCodeSign.Misc;
 using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace Genbox.FastCodeSign.Differential.Tests.Code;
@@ -51,6 +52,7 @@ internal static class PeCases
             yield return Rsa($"{prefix}/checksum-zero", ext, () => WithChecksum(Fixture(kind), 0));
             yield return Rsa($"{prefix}/resign-over-windows-signature", ext, () => Signers.SignWithWindows(Fixture(kind), ext, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384));
             yield return Rsa($"{prefix}/resign-over-fastcodesign-signature", ext, () => Signers.SignWithFastCodeSign(Fixture(kind), ext, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384));
+            yield return Rsa($"{prefix}/resign-over-nested-windows-signature", ext, () => Signers.Nest(Signers.SignWithWindows(Fixture(kind), ext, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384), Signers.SignWithWindows(Fixture(kind), ext, SigningKeys.Get(KeyKind.Rsa2048), HashAlgorithmName.SHA1)));
             yield return Rsa($"{prefix}/resign-over-overlay-and-signature", ext, () => Signers.SignWithWindows([.. Fixture(kind), .. Enumerable.Repeat((byte)0xCC, 7)], ext, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA256));
 
             // RFC 3161 timestamps from the local authority, and re-signing over a timestamped signature
@@ -67,14 +69,53 @@ internal static class PeCases
             yield return new SigningCase($"{prefix}/certificates/RsaExpired-ts", ext, () => Fixture(kind), KeyKind.RsaExpired, HashAlgorithmName.SHA256, TimestampHash: HashAlgorithmName.SHA256);
         }
 
-        // 3) Real-world files. Most already carry a Microsoft signature, which both signers replace.
+        // 3) Other kinds of PE file: 32-bit executables, a .NET assembly, UEFI applications, other machine types, and optional headers with few data directories
+        foreach (string path in Sample(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "SysWOW64"), "*.exe", 40))
+            yield return Rsa($"kinds/pe32-exe/{Path.GetFileName(path)}", ".exe", () => File.ReadAllBytes(path));
+
+        string assembly = Path.Combine(AppContext.BaseDirectory, "Genbox.FastCodeSign.dll");
+        if (File.Exists(assembly))
+            yield return Rsa("kinds/dotnet/Genbox.FastCodeSign.dll", ".dll", () => File.ReadAllBytes(assembly));
+
+        foreach (string path in Sample(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Boot", "EFI"), "*.efi", 1))
+            yield return Rsa($"kinds/efi/{Path.GetFileName(path)}", ".efi", () => File.ReadAllBytes(path));
+
+        yield return Rsa("kinds/machine-arm64", ".exe", () => WithMachine(Fixture("exe"), 0xAA64));
+        yield return Rsa("kinds/machine-armnt", ".dll", () => WithMachine(Fixture("dll"), 0x01C4));
+
+        foreach (string kind in (string[])["dll", "exe"])
+        {
+            // The certificate table is data directory 4, so five is the fewest that can hold it
+            yield return Rsa($"kinds/{kind}/data-directories-5", "." + kind, () => WithDataDirectories(Fixture(kind), 5));
+            // With four, the certificate table is not a data directory. Windows writes it in the fifth entry anyway, leaves the count at four, and accepts the
+            // result; FastCodeSign refuses the file.
+            yield return new SigningCase($"kinds/{kind}/data-directories-4", "." + kind, () => WithDataDirectories(Fixture(kind), 4), KeyKind.Rsa2048, HashAlgorithmName.SHA256, FastCodeSignRefuses: typeof(InvalidFileException));
+        }
+
+        // 4) Real-world files. Most already carry a Microsoft signature, which both signers replace.
         foreach (string path in CorpusFiles())
             yield return Rsa($"system32/{Path.GetFileName(path)}", Path.GetExtension(path).ToLowerInvariant(), () => File.ReadAllBytes(path));
     }
 
     private static SigningCase Rsa(string id, string ext, Func<byte[]> input) => new SigningCase(id, ext, input, KeyKind.Rsa2048, HashAlgorithmName.SHA256);
 
-    private static byte[] Fixture(string kind) => File.ReadAllBytes(Path.Combine(Workspace.FilesDir, "Unsigned", "WinPe", kind + "_unsigned.dat"));
+    internal static byte[] Fixture(string kind) => File.ReadAllBytes(Path.Combine(Workspace.FilesDir, "Unsigned", "WinPe", kind + "_unsigned.dat"));
+
+    // The COFF header follows the "PE\0\0" signature at e_lfanew, and Machine is its first field
+    private static byte[] WithMachine(byte[] data, ushort machine)
+    {
+        WriteUInt16LittleEndian(data.AsSpan(ReadInt32LittleEndian(data.AsSpan(0x3C)) + 4), machine);
+        return data;
+    }
+
+    // NumberOfRvaAndSizes is at offset 92 of a PE32 optional header and 108 of a PE32+ one. The entries after it stay, as padding in the optional header.
+    private static byte[] WithDataDirectories(byte[] data, uint count)
+    {
+        int optionalHeader = ReadInt32LittleEndian(data.AsSpan(0x3C)) + 24;
+        bool pe32Plus = ReadUInt16LittleEndian(data.AsSpan(optionalHeader)) == 0x20B;
+        WriteUInt32LittleEndian(data.AsSpan(optionalHeader + (pe32Plus ? 108 : 92)), count);
+        return data;
+    }
 
     private static byte[] WithChecksum(byte[] data, uint checksum)
     {

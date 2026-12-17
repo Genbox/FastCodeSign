@@ -49,6 +49,9 @@ internal sealed class TimestampAuthority : IDisposable
 
     internal Uri Url { get; }
 
+    /// <summary>The time in every timestamp: when the authority started, to the second.</summary>
+    internal DateTimeOffset Time => _time;
+
     /// <summary>The self-signed TSA certificate. Verifiers must trust it as a root.</summary>
     internal X509Certificate2 Certificate { get; }
 
@@ -84,8 +87,11 @@ internal sealed class TimestampAuthority : IDisposable
 
         try
         {
-            byte[] response = CreateResponse(ReadRequest(stream));
-            stream.Write(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: application/timestamp-reply\r\nContent-Length: {response.Length.ToString(CultureInfo.InvariantCulture)}\r\nConnection: close\r\n\r\n"));
+            // An RFC 3161 request is DER, which starts with 0x30. A legacy Authenticode request is base64, which then starts with "M".
+            byte[] body = ReadRequest(stream);
+            bool legacy = body is [(byte)'M', ..];
+            byte[] response = legacy ? CreateLegacyResponse(body) : CreateResponse(body);
+            stream.Write(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: {(legacy ? "application/octet-stream" : "application/timestamp-reply")}\r\nContent-Length: {response.Length.ToString(CultureInfo.InvariantCulture)}\r\nConnection: close\r\n\r\n"));
             stream.Write(response);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or CryptographicException or AsnContentException or FormatException)
@@ -207,6 +213,43 @@ internal sealed class TimestampAuthority : IDisposable
         }
 
         return writer.Encode();
+    }
+
+    /// <summary>
+    /// Microsoft's legacy Authenticode timestamp protocol (signtool /t). The body is the base64 of
+    /// TimeStampRequest ::= SEQUENCE { countersignatureType OBJECT IDENTIFIER (1.3.6.1.4.1.311.3.2.1), attributes OPTIONAL, content ContentInfo },
+    /// whose content is the signature value to countersign. The reply is the base64 of a PKCS #7 SignedData over the same bytes, signed at <see cref="Time" />;
+    /// Windows moves its signer into the signature as a PKCS #9 countersignature (1.2.840.113549.1.9.6).
+    /// </summary>
+    private byte[] CreateLegacyResponse(byte[] body)
+    {
+        // Windows ends the base64 with CRLF and a NUL
+        AsnReader outer = new AsnReader(Convert.FromBase64String(Encoding.ASCII.GetString(body).TrimEnd('\0')), AsnEncodingRules.BER);
+        AsnReader request = outer.ReadSequence();
+
+        if (request.ReadObjectIdentifier() != "1.3.6.1.4.1.311.3.2.1")
+            throw new InvalidDataException("The request is not for an Authenticode countersignature.");
+
+        // Skip the attributes
+        while (request.HasData && !request.PeekTag().HasSameClassAndValue(Asn1Tag.Sequence))
+            request.ReadEncodedValue();
+
+        AsnReader content = request.ReadSequence();
+        if (content.ReadObjectIdentifier() != "1.2.840.113549.1.7.1")
+            throw new InvalidDataException("The request content is not data.");
+
+        byte[] signature = content.ReadSequence(new Asn1Tag(TagClass.ContextSpecific, 0, true)).ReadOctetString();
+
+        CmsSigner signer = new CmsSigner(SubjectIdentifierType.IssuerAndSerialNumber, Certificate)
+        {
+            DigestAlgorithm = new Oid("2.16.840.1.101.3.4.2.1"),
+            IncludeOption = X509IncludeOption.EndCertOnly
+        };
+        signer.SignedAttributes.Add(new Pkcs9SigningTime(_time.UtcDateTime));
+
+        SignedCms reply = new SignedCms(new ContentInfo(signature));
+        reply.ComputeSignature(signer, true);
+        return Encoding.ASCII.GetBytes(Convert.ToBase64String(reply.Encode()));
     }
 
     private byte[] CreateResponse(byte[] encodedRequest)
