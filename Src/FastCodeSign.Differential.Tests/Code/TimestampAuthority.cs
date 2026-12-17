@@ -175,13 +175,50 @@ internal sealed class TimestampAuthority : IDisposable
         Certificate.Dispose();
     }
 
+    /// <summary>
+    /// Re-encodes a TimeStampReq in DER. codesign encodes certReq TRUE as 0x01, which BER allows but DER does not, and .NET decodes requests as DER only.
+    /// TimeStampReq ::= SEQUENCE { version, messageImprint, reqPolicy OID OPTIONAL, nonce INTEGER OPTIONAL, certReq BOOLEAN DEFAULT FALSE, extensions [0] OPTIONAL }
+    /// </summary>
+    private static byte[] ToDer(byte[] request)
+    {
+        AsnReader outer = new AsnReader(request, AsnEncodingRules.BER);
+        AsnReader sequence = outer.ReadSequence();
+        outer.ThrowIfNotEmpty();
+
+        AsnWriter writer = new AsnWriter(AsnEncodingRules.DER);
+        using (writer.PushSequence())
+        {
+            writer.WriteInteger(sequence.ReadInteger());
+            writer.WriteEncodedValue(sequence.ReadEncodedValue().Span);
+
+            if (sequence.HasData && sequence.PeekTag().HasSameClassAndValue(Asn1Tag.ObjectIdentifier))
+                writer.WriteObjectIdentifier(sequence.ReadObjectIdentifier());
+
+            if (sequence.HasData && sequence.PeekTag().HasSameClassAndValue(Asn1Tag.Integer))
+                writer.WriteInteger(sequence.ReadIntegerBytes().Span);
+
+            if (sequence.HasData && sequence.PeekTag().HasSameClassAndValue(Asn1Tag.Boolean) && sequence.ReadBoolean())
+                writer.WriteBoolean(true); // FALSE is the default, which DER leaves out
+
+            if (sequence.HasData)
+                writer.WriteEncodedValue(sequence.ReadEncodedValue().Span);
+
+            sequence.ThrowIfNotEmpty();
+        }
+
+        return writer.Encode();
+    }
+
     private byte[] CreateResponse(byte[] encodedRequest)
     {
+        encodedRequest = ToDer(encodedRequest);
+
         if (!Rfc3161TimestampRequest.TryDecode(encodedRequest, out Rfc3161TimestampRequest? request, out int consumed) || consumed != encodedRequest.Length)
             throw new InvalidDataException("The body is not a TimeStampReq.");
 
         ReadOnlyMemory<byte>? nonce = request.GetNonce();
-        Rfc3161TimestampTokenInfo info = new Rfc3161TimestampTokenInfo(new Oid(PolicyOid), request.HashAlgorithmId, request.GetMessageHash(), BigInteger.One.ToByteArray(), _time, nonce: nonce);
+        // RFC 3161 section 2.4.2: the policy is the requested one when the TSA accepts it. codesign requests 1.2.3.4.5.6, FastCodeSign and Windows request none.
+        Rfc3161TimestampTokenInfo info = new Rfc3161TimestampTokenInfo(request.RequestedPolicyId ?? new Oid(PolicyOid), request.HashAlgorithmId, request.GetMessageHash(), BigInteger.One.ToByteArray(), _time, nonce: nonce);
 
         // ESS signing-certificate-v2 (RFC 5035) with the default SHA-256 hash algorithm, which RFC 3161 requires in the token
         AsnWriter ess = new AsnWriter(AsnEncodingRules.DER);

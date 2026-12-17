@@ -35,6 +35,80 @@ internal static class MachEdits
         return data;
     }
 
+    /// <summary>
+    /// A minimal 32-bit executable, which today's clang cannot link: the header, __PAGEZERO, __TEXT with a one-instruction __text section and __LINKEDIT.
+    /// <paramref name="bigEndian" /> writes it in big-endian byte order, as PowerPC files are.
+    /// </summary>
+    internal static byte[] Build32(uint cpuType, uint cpuSubType, bool bigEndian, byte[] code)
+    {
+        const int pageSize = 0x1000;
+        const int segmentSize = 56;
+        const int sectionSize = 68;
+        const int commandsSize = segmentSize + (segmentSize + sectionSize) + segmentSize;
+        const int linkEditSize = 16;
+
+        byte[] data = new byte[pageSize + linkEditSize];
+        int at = 0;
+
+        void U32(uint value)
+        {
+            if (bigEndian)
+                WriteUInt32BigEndian(data.AsSpan(at), value);
+            else
+                WriteUInt32LittleEndian(data.AsSpan(at), value);
+
+            at += 4;
+        }
+
+        void Name(string name)
+        {
+            System.Text.Encoding.ASCII.GetBytes(name).CopyTo(data, at);
+            at += 16;
+        }
+
+        void Segment(string name, uint vmAddress, uint vmSize, uint fileOffset, uint fileSize, uint protection, uint sections)
+        {
+            U32(0x1); // LC_SEGMENT
+            U32(segmentSize + (sections * sectionSize));
+            Name(name);
+            U32(vmAddress);
+            U32(vmSize);
+            U32(fileOffset);
+            U32(fileSize);
+            U32(protection);
+            U32(protection);
+            U32(sections);
+            U32(0);
+        }
+
+        U32(0xFEEDFACE);
+        U32(cpuType);
+        U32(cpuSubType);
+        U32(2); // MH_EXECUTE
+        U32(3);
+        U32(commandsSize);
+        U32(1); // MH_NOUNDEFS
+
+        const uint codeOffset = 0x800;
+        Segment("__PAGEZERO", 0, pageSize, 0, 0, 0, 0);
+        Segment("__TEXT", pageSize, pageSize, 0, pageSize, 5, 1);
+        Name("__text");
+        Name("__TEXT");
+        U32(pageSize + codeOffset);
+        U32((uint)code.Length);
+        U32(codeOffset);
+        U32(2); // Aligned to 4
+        U32(0);
+        U32(0);
+        U32(0x80000400); // S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS
+        U32(0);
+        U32(0);
+        Segment("__LINKEDIT", 2 * pageSize, pageSize, pageSize, linkEditSize, 1, 0);
+
+        code.CopyTo(data, codeOffset);
+        return data;
+    }
+
     /// <summary>Swaps LC_CODE_SIGNATURE with the load command before it, so it is no longer the last one.</summary>
     internal static byte[] MoveCodeSignatureCommand(byte[] input)
     {

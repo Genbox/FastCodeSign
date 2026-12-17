@@ -87,7 +87,7 @@ internal static class MacDifferentialRunner
         else
         {
             failures.AddRange(MachComparer.Compare(codesign!, ours!, tc, ref observed));
-            CrossVerify(failures, codesign!, ours!, certificate, tc.Key);
+            CrossVerify(failures, codesign!, ours!, certificate, tc);
         }
 
         if (failures.Count > 0)
@@ -99,8 +99,9 @@ internal static class MacDifferentialRunner
         return observed;
     }
 
-    private static void CrossVerify(List<string> failures, byte[] codesign, byte[] ours, X509Certificate2 certificate, KeyKind key)
+    private static void CrossVerify(List<string> failures, byte[] codesign, byte[] ours, X509Certificate2 certificate, MachCase tc)
     {
+        KeyKind key = tc.Key;
         // A certificate that is not valid for code signing, or has expired, leaves the signature intact but untrusted to FastCodeSign
         CertificateTrustStatus expectedTrust = SigningKeys.IsWrongUsage(key) || SigningKeys.IsExpired(key) ? CertificateTrustStatus.Untrusted : CertificateTrustStatus.Trusted;
 
@@ -112,11 +113,11 @@ internal static class MacDifferentialRunner
 
         try
         {
-            CodeSignVerificationResult verification = MacSigners.VerifyWithFastCodeSign(codesign, certificate);
+            CodeSignVerificationResult verification = MacSigners.VerifyWithFastCodeSign(codesign, certificate, tc.Timestamp);
             if (verification.IntegrityStatus != SignatureIntegrityStatus.Valid || verification.TrustStatus != expectedTrust)
                 failures.Add($"FastCodeSign does not verify the codesign signature: integrity {verification.IntegrityStatus}, trust {verification.TrustStatus}. {verification.Diagnostic}");
 
-            CodeSignVerificationResult own = MacSigners.VerifyWithFastCodeSign(ours, certificate);
+            CodeSignVerificationResult own = MacSigners.VerifyWithFastCodeSign(ours, certificate, tc.Timestamp);
             if (own.IntegrityStatus != SignatureIntegrityStatus.Valid || own.TrustStatus != expectedTrust)
                 failures.Add($"FastCodeSign does not verify its own signature: integrity {own.IntegrityStatus}, trust {own.TrustStatus}. {own.Diagnostic}");
         }

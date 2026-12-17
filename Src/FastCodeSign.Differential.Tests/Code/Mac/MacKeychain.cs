@@ -83,6 +83,27 @@ internal static class MacKeychain
         return certificate.Thumbprint;
     }
 
+    private static readonly Lazy<bool> TimestampTrust = new Lazy<bool>(() =>
+    {
+        _ = Keychain.Value; // Removes trust that a killed run left, and registers the cleanup
+        X509Certificate2 authority = TimestampAuthority.Instance.Certificate;
+        string pem = Path.Combine(Path.GetDirectoryName(Workspace.NewFile(".pem"))!, "timestamp-authority.pem");
+        File.WriteAllText(pem, authority.ExportCertificatePem());
+
+        lock (TrustLock)
+        {
+            MacTools.RunChecked(MacTools.Sudo, "-n", MacTools.Security, "add-trusted-cert", "-d", "-r", "trustRoot", "-p", "timestamping", "-k", SystemKeychain, pem);
+            string kept = Path.Combine(Path.GetTempPath(), $"FastCodeSign-Differential-{authority.Thumbprint}.pem");
+            File.Copy(pem, kept, true);
+            TrustedFiles.Add(kept);
+        }
+
+        return true;
+    });
+
+    /// <summary>Trusts the harness's timestamp authority for timestamping, once: codesign refuses a timestamp it does not trust.</summary>
+    internal static void TrustTimestampAuthority() => _ = TimestampTrust.Value;
+
     private static void RemoveStaleTrust()
     {
         // security prints "SHA-1 hash: <hex>" for each match

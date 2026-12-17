@@ -69,6 +69,25 @@ internal static class MacTampering
         }, Expectation.Agree),
         new MachMutation("byte appended to the file", s => [.. s, 0x00], Expectation.BothReject),
 
+        // The CMS signs the CodeDirectory hashes as attributes, so changing one breaks the signature
+        new MachMutation("CMS CDHashes plist attribute byte flipped", s => FlipInBlob(s, MachLayout.CmsSlot, d => Unique(d, SignedAttribute(d, "1.2.840.113635.100.9.1")) + 20), Expectation.BothReject),
+
+        // The fat header is not signed: reordering the slices or changing an entry's CPU type changes no slice
+        new MachMutation("universal slices reordered", s =>
+        {
+            int count = (int)ReadUInt32BigEndian(s.AsSpan(4));
+            byte[] first = s.AsSpan(8, 20).ToArray();
+            s.AsSpan(8 + ((count - 1) * 20), 20).CopyTo(s.AsSpan(8));
+            first.CopyTo(s, 8 + ((count - 1) * 20));
+            return s;
+        }, Expectation.Agree, NeedsFat: true),
+        new MachMutation("universal entry CPU subtype changed", s =>
+        {
+            s[8 + 7] ^= 0x01;
+            return s;
+        }, Expectation.Agree, NeedsFat: true),
+
+
         // A SHA-1 CodeDirectory with an alternate SHA-256 one: the CMS signs the hashes of both, so each must still match
         new MachMutation("alternate CodeDirectory first code slot flipped", s => FlipInBlob(s, AlternateSlot, d => (int)ReadUInt32BigEndian(d.AsSpan(16))), Expectation.BothReject, NeedsAlternate: true, Known: MacKnownDifference.AlternateCodeDirectoryNotVerified),
         new MachMutation("alternate CodeDirectory identifier byte flipped", s => FlipInBlob(s, AlternateSlot, d => (int)ReadUInt32BigEndian(d.AsSpan(20))), Expectation.BothReject, NeedsAlternate: true, Known: MacKnownDifference.AlternateCodeDirectoryNotVerified),
@@ -162,6 +181,14 @@ internal static class MacTampering
         }
 
         throw new InvalidDataException($"The signature has no blob in slot {slot:X}.");
+    }
+
+    /// <summary>The encoded value of a signed attribute of the CMS in the blob.</summary>
+    private static byte[] SignedAttribute(byte[] blob, string oid)
+    {
+        SignedCms cms = new SignedCms();
+        cms.Decode(blob.AsSpan(8));
+        return cms.SignerInfos[0].SignedAttributes.Cast<CryptographicAttributeObject>().Single(x => x.Oid.Value == oid).Values[0].RawData;
     }
 
     /// <summary>The offset of <paramref name="value" />, which must occur exactly once, so a mutation cannot change something else by accident.</summary>

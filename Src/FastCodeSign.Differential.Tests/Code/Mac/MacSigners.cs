@@ -21,7 +21,10 @@ internal static class MacSigners
 
         try
         {
-            List<string> args = ["--sign", MacKeychain.GetIdentity(tc.Key), "--keychain", MacKeychain.KeychainPath, "--timestamp=none", "--force", "--identifier", tc.Identifier];
+            List<string> args = ["--sign", MacKeychain.GetIdentity(tc.Key), "--keychain", MacKeychain.KeychainPath, tc.Timestamp ? $"--timestamp={TimestampAuthority.Instance.Url}" : "--timestamp=none", "--force", "--identifier", tc.Identifier];
+
+            if (tc.Timestamp)
+                MacKeychain.TrustTimestampAuthority();
 
             if (!tc.DefaultDigest)
                 args.Add($"--digest-algorithm={DigestName(tc.Hash)}");
@@ -57,7 +60,8 @@ internal static class MacSigners
         {
             Certificate = certificate,
             HashAlgorithm = tc.DefaultDigest ? new SignOptions { Certificate = certificate }.HashAlgorithm : tc.Hash,
-            ExistingSignatureBehavior = ExistingSignatureBehavior.Replace
+            ExistingSignatureBehavior = ExistingSignatureBehavior.Replace,
+            Timestamp = tc.Timestamp ? new TimestampOptions { TimestampAuthorityUri = TimestampAuthority.Instance.Url, HashAlgorithm = HashAlgorithmName.SHA256 } : null
         };
 
         Entitlements? entitlements = null;
@@ -106,12 +110,13 @@ internal static class MacSigners
         }
     }
 
-    internal static CodeSignVerificationResult VerifyWithFastCodeSign(byte[] data, X509Certificate2 certificate)
+    /// <summary>Verifies with the signer's root trusted. With <paramref name="timestamped" />, the harness's timestamp authority is trusted too.</summary>
+    internal static CodeSignVerificationResult VerifyWithFastCodeSign(byte[] data, X509Certificate2 certificate, bool timestamped = false)
     {
         CodeSignVerificationOptions options = new CodeSignVerificationOptions
         {
             TrustMode = X509ChainTrustMode.CustomRootTrust,
-            CustomTrustRoots = [SigningKeys.GetRoot(certificate)],
+            CustomTrustRoots = timestamped ? [SigningKeys.GetRoot(certificate), TimestampAuthority.Instance.Certificate] : [SigningKeys.GetRoot(certificate)],
             RevocationMode = X509RevocationMode.NoCheck
         };
 

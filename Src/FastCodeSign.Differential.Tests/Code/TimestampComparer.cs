@@ -15,18 +15,21 @@ internal static class TimestampComparer
     // szOID_RFC3161_counterSign: Authenticode's unsigned attribute for an RFC 3161 token
     private const string Rfc3161CounterSignOid = "1.3.6.1.4.1.311.3.3.1";
 
-    internal static void Compare(List<string> diffs, string name, byte[]? windowsAttributes, byte[] windowsSignature, byte[]? ourAttributes, byte[] ourSignature, HashAlgorithmName? timestampHash, ref KnownDifference observed)
+    // id-aa-timeStampToken (RFC 3161 appendix A): the standard unsigned attribute, which codesign uses
+    internal const string TimeStampTokenOid = "1.2.840.113549.1.9.16.2.14";
+
+    internal static void Compare(List<string> diffs, string name, byte[]? windowsAttributes, byte[] windowsSignature, byte[]? ourAttributes, byte[] ourSignature, HashAlgorithmName? timestampHash, ref KnownDifference observed, string reference = "Windows", string attributeOid = Rfc3161CounterSignOid)
     {
         if (timestampHash is not HashAlgorithmName hash)
         {
             if (windowsAttributes != null || ourAttributes != null)
-                diffs.Add($"{name} has unsigned attributes although no timestamp was requested: Windows {(windowsAttributes == null ? "none" : "some")}, FastCodeSign {(ourAttributes == null ? "none" : "some")}");
+                diffs.Add($"{name} has unsigned attributes although no timestamp was requested: {reference} {(windowsAttributes == null ? "none" : "some")}, FastCodeSign {(ourAttributes == null ? "none" : "some")}");
 
             return;
         }
 
-        Token? w = ReadToken(diffs, $"{name} Windows", windowsAttributes, windowsSignature, hash);
-        Token? o = ReadToken(diffs, $"{name} FastCodeSign", ourAttributes, ourSignature, hash);
+        Token? w = ReadToken(diffs, $"{name} {reference}", windowsAttributes, windowsSignature, hash, attributeOid);
+        Token? o = ReadToken(diffs, $"{name} FastCodeSign", ourAttributes, ourSignature, hash, attributeOid);
 
         if (w == null || o == null)
             return;
@@ -40,12 +43,12 @@ internal static class TimestampComparer
         // The TSA echoes these from the request
         bool knownNonce = !wi.GetNonce().HasValue && oi.GetNonce().HasValue && Tolerate(KnownDifference.TimestampNonce, ref observed);
         if (wi.GetNonce().HasValue != oi.GetNonce().HasValue && !knownNonce)
-            diffs.Add($"{name} timestamp nonce: Windows {(wi.GetNonce().HasValue ? "sends one" : "sends none")}, FastCodeSign {(oi.GetNonce().HasValue ? "sends one" : "sends none")}");
+            diffs.Add($"{name} timestamp nonce: {reference} {(wi.GetNonce().HasValue ? "sends one" : "sends none")}, FastCodeSign {(oi.GetNonce().HasValue ? "sends one" : "sends none")}");
 
         int wCertificates = w.Value.AsSignedCms().Certificates.Count;
         int oCertificates = o.Value.AsSignedCms().Certificates.Count;
         if (wCertificates != oCertificates)
-            diffs.Add($"{name} timestamp certReq: the Windows token has {wCertificates} certificates, the FastCodeSign token {oCertificates}");
+            diffs.Add($"{name} timestamp certReq: the {reference} token has {wCertificates} certificates, the FastCodeSign token {oCertificates}");
 
         bool sameImprint = wi.GetMessageHash().Span.SequenceEqual(oi.GetMessageHash().Span);
         if (sameImprint && !wi.GetNonce().HasValue && !oi.GetNonce().HasValue)
@@ -58,7 +61,7 @@ internal static class TimestampComparer
         return KnownDifferences.IsTolerated(difference);
     }
 
-    private static Token? ReadToken(List<string> diffs, string side, byte[]? attributes, byte[] signature, HashAlgorithmName hash)
+    private static Token? ReadToken(List<string> diffs, string side, byte[]? attributes, byte[] signature, HashAlgorithmName hash, string attributeOid)
     {
         if (attributes == null)
         {
@@ -83,8 +86,8 @@ internal static class TimestampComparer
             if (set.HasData)
                 diffs.Add($"{side} signer has more than one unsigned attribute");
 
-            if (oid != Rfc3161CounterSignOid)
-                diffs.Add($"{side} timestamp attribute is {oid}, not szOID_RFC3161_counterSign ({Rfc3161CounterSignOid})");
+            if (oid != attributeOid)
+                diffs.Add($"{side} timestamp attribute is {oid}, not {attributeOid}");
 
             if (!Rfc3161TimestampToken.TryDecode(encoded, out Rfc3161TimestampToken? token, out int consumed) || consumed != encoded.Length)
             {

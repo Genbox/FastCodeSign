@@ -33,7 +33,7 @@ public class MachTamperTests
 
             foreach (MachTamperInput input in Inputs.Value.Values)
             {
-                foreach (MachMutation mutation in MacTampering.Mutations.Where(x => (!x.NeedsEntitlements || input.HasEntitlements) && (!x.NeedsAlternate || input.HasAlternate)))
+                foreach (MachMutation mutation in MacTampering.Mutations.Where(x => (!x.NeedsEntitlements || input.HasEntitlements) && (!x.NeedsAlternate || input.HasAlternate) && (!x.NeedsFat || MachLayout.IsFat(input.Signed))))
                     data.Add(input.Name, mutation.Name);
             }
 

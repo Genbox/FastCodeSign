@@ -171,6 +171,17 @@ internal static class MachCases
         yield return Rsa("digest/x86_64/default-macos11", exe) with { DefaultDigest = true };
         yield return Rsa("digest/fat/default-macos10.9-and-11", () => Lipo(Compile(SmallSource, "exe", "x86_64", "10.9"), Compile(SmallSource, "exe", "arm64", "11.0"))) with { DefaultDigest = true };
 
+        // Timestamps from the harness's timestamp authority, which codesign requests as it does from Apple's
+        yield return Rsa("timestamp/x86_64/exe", exe) with { Timestamp = true };
+        yield return Rsa("timestamp/x86_64/runtime-and-entitlements", exe) with { Timestamp = true, Runtime = true, Entitlements = ["com.apple.security.cs.allow-jit"] };
+        yield return Rsa("timestamp/fat/exe", () => Lipo(Compile(SmallSource, "exe", "x86_64", "11.0"), Compile(SmallSource, "exe", "arm64", "11.0"))) with { Timestamp = true };
+
+        // 32-bit and big-endian slices, built by hand: i386 (ret), PowerPC (blr), and i386 beside x86_64 in a universal file
+        Func<byte[]> i386 = () => MachEdits.Build32(7, 3, false, [0xC3, 0x90, 0x90, 0x90]);
+        yield return Rsa("handmade/i386/exe", i386);
+        yield return Rsa("handmade/ppc/exe", () => MachEdits.Build32(18, 0, true, [0x4E, 0x80, 0x00, 0x20]));
+        yield return Rsa("handmade/fat/i386-and-x86_64", () => Lipo(i386(), Compile(SmallSource, "exe", "x86_64", "11.0")));
+
         // 4) Re-signing over a codesign signature
         yield return Rsa("resign/x86_64/over-codesign", () => MacSigners.SignWithCodesign(Compile(SmallSource, "exe", "x86_64", "11.0"), new MachCase("", null!, KeyKind.Rsa3072, HashAlgorithmName.SHA1, "com.fastcodesign.previous")));
         yield return Rsa("resign/fat/over-codesign-with-runtime", () => MacSigners.SignWithCodesign(Lipo(Compile(SmallSource, "exe", "x86_64", "11.0"), Compile(SmallSource, "exe", "arm64", "11.0")), new MachCase("", null!, KeyKind.Rsa3072, HashAlgorithmName.SHA384, "com.fastcodesign.previous", Runtime: true)));
