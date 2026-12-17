@@ -187,6 +187,20 @@ internal static class MachCases
         yield return Rsa("adhoc/x86_64/requirement", exe) with { AdHoc = true, Requirement = new CustomRequirement($"designated => identifier \"{id}\"", () => Designated(Expr.Ident(id))) };
         yield return Rsa("adhoc/x86_64/large", () => Compile(LargeSource, "exe", "x86_64", "11.0")) with { AdHoc = true };
 
+        // Launch and library constraints: codesign wraps each property list in {ccat, comp, reqs, vers} and embeds it as CoreEntitlements DER in slots 8 to 11, for every file type
+        Constraint team = new Constraint(ConstraintKind.Self, Constraint.Plist("<key>team-identifier</key><string>ABCDE12345</string>"));
+        Constraint operators = new Constraint(ConstraintKind.Self, Constraint.Plist("""
+            <key>$or</key><dict><key>team-identifier</key><string>ABCDE12345</string><key>signing-identifier</key><dict><key>$in</key><array><string>a</string><string>b</string></array></dict></dict>
+            <key>launch-type</key><integer>0</integer><key>is-init-proc</key><false/><key>cdhash</key><data>AAECAwQ=</data>
+            """));
+        Constraint[] all = [team, team with { Kind = ConstraintKind.Parent }, team with { Kind = ConstraintKind.Responsible }, team with { Kind = ConstraintKind.Library }];
+        yield return Rsa("constraints/x86_64/self", exe) with { Constraints = [team] };
+        yield return Rsa("constraints/x86_64/operators", exe) with { Constraints = [operators] };
+        yield return Rsa("constraints/x86_64/all", exe) with { Constraints = all, Entitlements = ["com.apple.security.cs.allow-jit"], Runtime = true };
+        yield return Rsa("constraints/x86_64/dylib", () => Compile(SmallSource, "dylib", "x86_64", "11.0")) with { Constraints = all };
+        yield return Rsa("constraints/fat/library", () => Lipo(Compile(SmallSource, "exe", "x86_64", "11.0"), Compile(SmallSource, "exe", "arm64", "11.0"))) with { Constraints = [team with { Kind = ConstraintKind.Library }] };
+        yield return Rsa("constraints/x86_64/adhoc", exe) with { AdHoc = true, Constraints = [operators, team with { Kind = ConstraintKind.Parent }] };
+
         // Implicit identifiers: from the embedded Info.plist, or the file name without its extension; --prefix for one without a dot; ad hoc code gets a unique suffix
         Func<byte[]> dylib = () => Compile(SmallSource, "dylib", "x86_64", "11.0");
         Func<byte[]> fat = () => Lipo(Compile(SmallSource, "exe", "x86_64", "11.0"), Compile(SmallSource, "exe", "arm64", "11.0"));

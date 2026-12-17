@@ -119,6 +119,13 @@ internal static class MacBundles
             App(app);
             WriteExecutable(Path.Combine(app, "Contents", "MacOS", "helper"), MachCases.Compile(MachCases.SmallSource, "exe", "arm64", "11.0"));
         }, AdHoc: true, Prefix: "com.fastcodesign.");
+        // codesign --deep gives the constraints to all nested code too
+        yield return new BundleCase("constraints/all", app =>
+        {
+            App(app);
+            Framework(app);
+            WriteExecutable(Path.Combine(app, "Contents", "MacOS", "helper"), MachCases.Compile(MachCases.SmallSource, "exe", "arm64", "11.0"));
+        }, Constraints: [new Constraint(ConstraintKind.Self, Constraint.Plist("<key>team-identifier</key><string>ABCDE12345</string>")), new Constraint(ConstraintKind.Library, Constraint.Plist("<key>signing-identifier</key><string>com.foo</string>"))]);
         yield return new BundleCase(TamperCase, app =>
         {
             App(app);
@@ -245,6 +252,9 @@ internal static class MacBundles
         if (tc.Prefix != null)
             args.Add("--prefix=" + tc.Prefix);
 
+        if (tc.Constraints != null)
+            args.AddRange(Constraint.CodesignArguments(tc.Constraints, Path.GetDirectoryName(Path.GetDirectoryName(app))!));
+
         if (tc.Entitlements != null)
         {
             string entitlements = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(app))!, "entitlements.plist");
@@ -275,7 +285,11 @@ internal static class MacBundles
             SigningFlags = tc.Runtime ? MachObjectSigningFlags.HardenedRuntime : MachObjectSigningFlags.None,
             Entitlements = entitlements,
             Identifier = tc.Identifier,
-            IdentifierPrefix = tc.Prefix
+            IdentifierPrefix = tc.Prefix,
+            LaunchConstraintSelf = Constraint.Get(tc.Constraints, ConstraintKind.Self),
+            LaunchConstraintParent = Constraint.Get(tc.Constraints, ConstraintKind.Parent),
+            LaunchConstraintResponsible = Constraint.Get(tc.Constraints, ConstraintKind.Responsible),
+            LibraryConstraint = Constraint.Get(tc.Constraints, ConstraintKind.Library)
         });
     }
 

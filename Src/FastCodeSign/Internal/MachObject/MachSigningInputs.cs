@@ -32,6 +32,11 @@ internal sealed record MachSigningInputs
     /// <summary>The hardened runtime version (--runtime-version), encoded. Zero takes the SDK version of each file.</summary>
     internal uint RuntimeVersion { get; init; }
 
+    internal LaunchConstraint? LaunchConstraintSelf { get; init; }
+    internal LaunchConstraint? LaunchConstraintParent { get; init; }
+    internal LaunchConstraint? LaunchConstraintResponsible { get; init; }
+    internal LaunchConstraint? LibraryConstraint { get; init; }
+
     /// <summary>The requirements codesign makes when it is given none. Ad hoc code gets an empty set: its designated requirement is implicitly its CDHash.</summary>
     internal static Requirements DefaultRequirements(string identifier, SignOptions signOptions) => signOptions.Certificate switch
     {

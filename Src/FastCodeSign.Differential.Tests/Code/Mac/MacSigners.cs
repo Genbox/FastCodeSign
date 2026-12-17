@@ -45,6 +45,9 @@ internal static class MacSigners
             if (tc.RuntimeVersion != null)
                 args.Add("--runtime-version=" + tc.RuntimeVersion);
 
+            if (tc.Constraints != null)
+                args.AddRange(Constraint.CodesignArguments(tc.Constraints, Path.GetDirectoryName(path)!));
+
             if (tc.Entitlements != null)
             {
                 string entitlements = Path.Combine(Path.GetDirectoryName(path)!, "entitlements.plist");
@@ -92,6 +95,10 @@ internal static class MacSigners
             IdentifierPrefix = tc.Prefix,
             SigningFlags = tc.Runtime ? tc.Flags | MachObjectSigningFlags.HardenedRuntime : tc.Flags,
             RuntimeVersion = ParseRuntimeVersion(tc.RuntimeVersion),
+            LaunchConstraintSelf = Constraint.Get(tc.Constraints, ConstraintKind.Self),
+            LaunchConstraintParent = Constraint.Get(tc.Constraints, ConstraintKind.Parent),
+            LaunchConstraintResponsible = Constraint.Get(tc.Constraints, ConstraintKind.Responsible),
+            LibraryConstraint = Constraint.Get(tc.Constraints, ConstraintKind.Library),
             Entitlements = entitlements,
             Requirements = tc.Requirement?.Build()
         };

@@ -407,7 +407,11 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         {
             Resources = opt.ResourcesPropertyList == null ? default : PListSerializer.Serialize(opt.ResourcesPropertyList),
             Info = opt.InfoPropertyList == null ? GetEmbeddedInfoPlist(obj, data) : PListSerializer.Serialize(opt.InfoPropertyList),
-            RuntimeVersion = opt.RuntimeVersion == null ? 0 : MachSigningInputs.EncodeRuntimeVersion(opt.RuntimeVersion)
+            RuntimeVersion = opt.RuntimeVersion == null ? 0 : MachSigningInputs.EncodeRuntimeVersion(opt.RuntimeVersion),
+            LaunchConstraintSelf = opt.LaunchConstraintSelf,
+            LaunchConstraintParent = opt.LaunchConstraintParent,
+            LaunchConstraintResponsible = opt.LaunchConstraintResponsible,
+            LibraryConstraint = opt.LibraryConstraint
         };
         return CreateSignature(obj, data, signOptions, inputs, configureSigner, hashAlgorithms);
     }

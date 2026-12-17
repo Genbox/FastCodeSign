@@ -43,7 +43,7 @@ public sealed class AppBundleHandler : IBundleHandler
             throw new InvalidDataException($"Unsealed contents are present in the root directory of the bundle '{obj.BundlePath}'.");
 
         string identifier = opt.Identifier ?? CodeIdentifier.Implicit(obj.Identifier, opt.IdentifierPrefix, signOptions.Certificate == null, obj.BundleExecutablePath);
-        MachSigningInputs inputs = new MachSigningInputs(signOptions, identifier, opt.TeamId, opt.SigningFlags, opt.Requirements, opt.Entitlements) { RuntimeVersion = EncodeRuntimeVersion(opt.RuntimeVersion) };
+        MachSigningInputs inputs = CreateInputs(signOptions, identifier, opt);
         Dictionary<string, object> signingRules2 = opt.ResourcesPropertyList?.TryGetValue("rules2", out object? customRules) == true && customRules is Dictionary<string, object> customRules2 ? customRules2 : ResourceRules.BuildRules2(obj.IsShallow);
         SealEntry[] entries = BundleContents.Scan(obj, new ResourceRules(signingRules2)).ToArray();
 
@@ -331,7 +331,7 @@ public sealed class AppBundleHandler : IBundleHandler
             else
             {
                 string identifier = options.Identifier ?? CodeIdentifier.Implicit(nested.Identifier, options.IdentifierPrefix, signOptions.Certificate == null, nested.ExecutablePath);
-                MachSigningInputs inputs = new MachSigningInputs(signOptions, identifier, options.TeamId, options.SigningFlags) { RuntimeVersion = EncodeRuntimeVersion(options.RuntimeVersion) };
+                MachSigningInputs inputs = CreateInputs(signOptions, identifier, options);
                 children.Add(entry.RelativePath, new SigningPlan(PrepareSlices(nested.ExecutablePath, signOptions, inputs), identifier));
             }
         }
@@ -346,10 +346,21 @@ public sealed class AppBundleHandler : IBundleHandler
         SigningFlags = options.SigningFlags,
         RuntimeVersion = options.RuntimeVersion,
         Identifier = options.Identifier,
-        IdentifierPrefix = options.IdentifierPrefix
+        IdentifierPrefix = options.IdentifierPrefix,
+        LaunchConstraintSelf = options.LaunchConstraintSelf,
+        LaunchConstraintParent = options.LaunchConstraintParent,
+        LaunchConstraintResponsible = options.LaunchConstraintResponsible,
+        LibraryConstraint = options.LibraryConstraint
     };
 
-    private static uint EncodeRuntimeVersion(Version? version) => version == null ? 0 : MachSigningInputs.EncodeRuntimeVersion(version);
+    private static MachSigningInputs CreateInputs(SignOptions signOptions, string identifier, AppBundleOptions options) => new MachSigningInputs(signOptions, identifier, options.TeamId, options.SigningFlags, options.Requirements, options.Entitlements)
+    {
+        RuntimeVersion = options.RuntimeVersion == null ? 0 : MachSigningInputs.EncodeRuntimeVersion(options.RuntimeVersion),
+        LaunchConstraintSelf = options.LaunchConstraintSelf,
+        LaunchConstraintParent = options.LaunchConstraintParent,
+        LaunchConstraintResponsible = options.LaunchConstraintResponsible,
+        LibraryConstraint = options.LibraryConstraint
+    };
 
     private static HashAlgorithmName[] GetHashAlgorithms(string path, SignOptions options)
     {

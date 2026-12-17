@@ -61,6 +61,19 @@ internal static class CodeDirectoryBuilder
         if (isExecutable && !inputs.EntitlementsXml.IsEmpty)
             blobs.Add(CsSlot.Entitlements, inputs.EntitlementsXml);
 
+        // Unlike entitlements, codesign embeds constraints in every file type
+        if (inputs.LaunchConstraintSelf != null)
+            blobs.Add(CsSlot.LaunchConstraintSelf, inputs.LaunchConstraintSelf.Blob);
+
+        if (inputs.LaunchConstraintParent != null)
+            blobs.Add(CsSlot.LaunchConstraintParent, inputs.LaunchConstraintParent.Blob);
+
+        if (inputs.LaunchConstraintResponsible != null)
+            blobs.Add(CsSlot.LaunchConstraintResponsible, inputs.LaunchConstraintResponsible.Blob);
+
+        if (inputs.LibraryConstraint != null)
+            blobs.Add(CsSlot.LibraryConstraint, inputs.LibraryConstraint.Blob);
+
         SortedList<CsSlot, ReadOnlyMemory<byte>> specialSlots = new SortedList<CsSlot, ReadOnlyMemory<byte>>(blobs);
         if (!inputs.Resources.IsEmpty)
             specialSlots.Add(CsSlot.ResourceDir, inputs.Resources);

@@ -54,4 +54,15 @@ public class AppBundleOptions : IBundleOptions
     /// Unset, the SDK version of each Mach-O file is used.
     /// </summary>
     public Version? RuntimeVersion { get; set; }
+    /// <summary>The constraint on this code when it is launched, as codesign --launch-constraint-self takes it.</summary>
+    public LaunchConstraint? LaunchConstraintSelf { get; set; }
+
+    /// <summary>The constraint on the parent process of this code, as codesign --launch-constraint-parent takes it.</summary>
+    public LaunchConstraint? LaunchConstraintParent { get; set; }
+
+    /// <summary>The constraint on the process responsible for this code, as codesign --launch-constraint-responsible takes it.</summary>
+    public LaunchConstraint? LaunchConstraintResponsible { get; set; }
+
+    /// <summary>The constraint on the libraries this code loads, as codesign --library-constraint takes it.</summary>
+    public LaunchConstraint? LibraryConstraint { get; set; }
 }
