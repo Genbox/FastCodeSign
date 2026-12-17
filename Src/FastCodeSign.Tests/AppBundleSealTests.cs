@@ -341,6 +341,43 @@ public class AppBundleSealTests
         }
     }
 
+    /// <summary>Like codesign (errSecCSUnsealedAppRoot), nothing but Contents, .DS_Store and Icon\r may be beside Contents, since no seal covers it.</summary>
+    [Theory]
+    [InlineData("extra.txt", false)]
+    [InlineData(".hidden", false)]
+    [InlineData("extra", true)]
+    public void UnsealedAppRootIsRejected(string name, bool directory)
+    {
+        string bundle = CreateBundle();
+
+        try
+        {
+            SignBundle(bundle);
+            File.WriteAllText(Path.Combine(bundle, ".DS_Store"), "finder");
+
+            // Windows does not allow a carriage return in a file name
+            if (!OperatingSystem.IsWindows())
+                File.WriteAllText(Path.Combine(bundle, "Icon\r"), string.Empty);
+
+            Assert.True(CodeSignProvider.FromBundle(bundle).HasValidSignature());
+
+            string path = Path.Combine(bundle, name);
+            if (directory)
+                Directory.CreateDirectory(path);
+            else
+                File.WriteAllText(path, "unsealed");
+
+            Assert.False(CodeSignProvider.FromBundle(bundle).HasValidSignature());
+
+            CodeSignProvider.FromBundle(bundle).RemoveSignature();
+            Assert.Throws<InvalidDataException>(() => SignBundle(bundle));
+        }
+        finally
+        {
+            Directory.Delete(bundle, true);
+        }
+    }
+
     private static string CreateBundle()
     {
         string bundle = Path.Combine(Path.GetTempPath(), $"FastCodeSign-{Guid.NewGuid():N}.app");

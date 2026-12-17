@@ -71,11 +71,5 @@ internal enum MacKnownDifference
     /// FastCodeSign names nested code outside a bundle, such as a dylib in Frameworks, by its file name ("libextra.dylib"). codesign uses
     /// DiskRep::canonicalIdentifier, which drops the extension ("libextra"); the identifier is in the CodeDirectory and in the designated requirement.
     /// </summary>
-    NestedCodeIdentifierExtension = 32768,
-
-    /// <summary>
-    /// A FastCodeSign defect: it accepts a bundle with a file beside Contents, which no seal covers. codesign --verify --strict rejects it as
-    /// "unsealed contents present in the bundle root".
-    /// </summary>
-    UnsealedBundleRootAccepted = 65536
+    NestedCodeIdentifierExtension = 32768
 }

@@ -91,10 +91,13 @@ public class AppBundleContext : IContext
     /// Only Versions (holding version directories and the Current symlink), top-level symlinks into the current version, .DS_Store and module.map are allowed.
     /// A symlink lost in transit (for example by extracting on Windows) becomes an empty regular file. That cannot hold code, so it is treated as a lost symlink.
     /// </summary>
-    internal bool HasValidFrameworkRoot()
+    internal bool HasValidRoot()
     {
-        if (!IsVersioned)
+        if (IsShallow)
             return true;
+
+        if (!IsVersioned)
+            return HasValidAppRoot();
 
         string versions = Path.Combine(BundlePath, "Versions");
         string version = Path.GetFileName(ContentsPath);
@@ -148,6 +151,32 @@ public class AppBundleContext : IContext
                 // module.map may be a regular file, or a symlink into the current version like any other top-level entry
             }
             else if (!IsSymlinkOrLostSymlink(entry, attrs, out string? target) || (target != null && !IsCurrentVersionLink(target, name, version)))
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Checks the root of a bundle with a Contents directory like Apple's BundleDiskRep::strictValidate, because nothing beside Contents is sealed: only Contents, a
+    /// .DS_Store and a custom folder icon (Icon\r) may be there. Anything else is "unsealed contents present in the bundle root" (errSecCSUnsealedAppRoot), which
+    /// codesign reports when it signs and when it verifies.
+    /// </summary>
+    private bool HasValidAppRoot()
+    {
+        foreach (string entry in Directory.EnumerateFileSystemEntries(BundlePath))
+        {
+            string name = Path.GetFileName(entry);
+            FileAttributes attrs = File.GetAttributes(entry);
+
+            bool allowed = name switch
+            {
+                "Contents" => IsRealDirectory(attrs),
+                ".DS_Store" or "Icon\r" => IsRegularFile(attrs),
+                _ => false
+            };
+
+            if (!allowed)
                 return false;
         }
 

@@ -11,8 +11,7 @@ internal static class MacKnownDifferences
                                                   | MacKnownDifference.DualCodeDirectories
                                                   | MacKnownDifference.LegacyCodeDirectoryVersion
                                                   | MacKnownDifference.SealFormatting
-                                                  | MacKnownDifference.NestedCodeIdentifierExtension
-                                                  | MacKnownDifference.UnsealedBundleRootAccepted;
+                                                  | MacKnownDifference.NestedCodeIdentifierExtension;
 
     internal static bool IsTolerated(MacKnownDifference difference) => (Tolerated & difference) == difference;
 }

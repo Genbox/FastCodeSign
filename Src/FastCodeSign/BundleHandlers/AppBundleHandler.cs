@@ -38,9 +38,9 @@ public sealed class AppBundleHandler : IBundleHandler
 
     private static BundlePlan PrepareBundle(AppBundleContext obj, SignOptions signOptions, AppBundleOptions opt)
     {
-        // Like codesign, refuse to sign a framework whose root holds content that the seal would not cover (errSecCSUnsealedFrameworkRoot).
-        if (!obj.HasValidFrameworkRoot())
-            throw new InvalidDataException($"Unsealed contents are present in the root directory of the framework '{obj.BundlePath}'.");
+        // Like codesign, refuse to sign a bundle whose root holds content that the seal would not cover (errSecCSUnsealedAppRoot, errSecCSUnsealedFrameworkRoot).
+        if (!obj.HasValidRoot())
+            throw new InvalidDataException($"Unsealed contents are present in the root directory of the bundle '{obj.BundlePath}'.");
 
         MachSigningInputs inputs = new MachSigningInputs(signOptions.Certificate, obj.Identifier, opt.TeamId, opt.SigningFlags, opt.Requirements, opt.Entitlements);
         Dictionary<string, object> signingRules2 = opt.ResourcesPropertyList?.TryGetValue("rules2", out object? customRules) == true && customRules is Dictionary<string, object> customRules2 ? customRules2 : ResourceRules.BuildRules2(obj.IsShallow);
@@ -152,8 +152,8 @@ public sealed class AppBundleHandler : IBundleHandler
         if (!obj.IsSigned)
             return false;
 
-        // Apple's BundleDiskRep::validateFrameworkRoot: nothing in a framework's root is sealed, so only the expected symlinks may be there.
-        if (!obj.HasValidFrameworkRoot())
+        // Apple's BundleDiskRep::strictValidate and validateFrameworkRoot: nothing beside Contents, or in a framework's root, is sealed.
+        if (!obj.HasValidRoot())
             return false;
 
         // A CodeResources seal and every main-executable architecture are required for a complete bundle signature.

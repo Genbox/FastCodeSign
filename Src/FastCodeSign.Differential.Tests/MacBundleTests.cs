@@ -21,15 +21,12 @@ public class MacBundleTests
     /// <summary>Signs the bundle with FastCodeSign and with codesign, changes each copy, and requires both verifiers to reach the verdict the mutation expects on both copies.</summary>
     [Theory(Skip = "macOS with the Command Line Tools and passwordless sudo only", SkipUnless = nameof(IsMac))]
     [MemberData(nameof(Mutations))]
-    public void TamperedBundlesAreJudgedLikeCodesign(string name) => _ = Tamper(name);
-
-    internal static MacKnownDifference Tamper(string name)
+    public void TamperedBundlesAreJudgedLikeCodesign(string name)
     {
         BundleMutation mutation = MacBundles.Mutations.Single(x => x.Name == name);
         BundleCase tc = MacBundles.Get(MacBundles.TamperCase);
         (string root, string source) = MacBundles.BuildNew(tc);
         List<string> failures = [];
-        MacKnownDifference observed = MacKnownDifference.None;
 
         try
         {
@@ -44,12 +41,6 @@ public class MacBundleTests
                 bool codesignAccepts = MacBundles.CodesignAccepts(app, out string codesignOutput);
                 bool fastCodeSignAccepts = MacBundles.FastCodeSignAccepts(app, out string detail);
 
-                if (mutation.Known != MacKnownDifference.None && !codesignAccepts && fastCodeSignAccepts)
-                {
-                    observed |= mutation.Known;
-                    continue;
-                }
-
                 string verdicts = $"codesign {(codesignAccepts ? "accepts" : "rejects")} ({codesignOutput.Trim()}), FastCodeSign {(fastCodeSignAccepts ? "accepts" : "rejects")} ({detail})";
 
                 if (mutation.Expectation == Expectation.BothReject && (codesignAccepts || fastCodeSignAccepts))
@@ -63,7 +54,5 @@ public class MacBundleTests
             Workspace.Delete(Path.Combine(root, "x"));
         }
 
-        Assert.True(failures.Count == 0, string.Join('\n', failures));
-        return observed;
-    }
+        Assert.True(failures.Count == 0, string.Join('\n', failures));    }
 }

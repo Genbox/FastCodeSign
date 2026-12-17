@@ -40,7 +40,7 @@ internal static class MacBundles
         new BundleMutation("framework resource changed", app => File.AppendAllText(Path.Combine(app, "Contents", "Frameworks", "Lib.framework", "Versions", "A", "Resources", "Info.plist"), "\n"), Expectation.BothReject),
         new BundleMutation("file added to the framework root", app => File.WriteAllText(Path.Combine(app, "Contents", "Frameworks", "Lib.framework", "extra.txt"), "extra\n"), Expectation.Agree),
         new BundleMutation("helper tool byte flipped", app => FlipCode(Path.Combine(app, "Contents", "MacOS", "helper")), Expectation.BothReject),
-        new BundleMutation("file added beside Contents", app => File.WriteAllText(Path.Combine(app, "extra.txt"), "extra\n"), Expectation.Agree, MacKnownDifference.UnsealedBundleRootAccepted)
+        new BundleMutation("file added beside Contents", app => File.WriteAllText(Path.Combine(app, "extra.txt"), "extra\n"), Expectation.BothReject)
     ];
 
     /// <summary>The bundle the tamper tests change: resources, a symlink, a helper tool and a framework.</summary>
