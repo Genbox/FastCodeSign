@@ -18,7 +18,6 @@ internal static class CmsComparer
     private const string EcPublicKeyOid = "1.2.840.10045.2.1";
     private const string SpcStatementTypeOid = "1.3.6.1.4.1.311.2.1.11";
     private const string CodeSigningEkuOid = "1.3.6.1.5.5.7.3.3";
-    private static readonly byte[] Null = [0x05, 0x00];
 
     private static readonly Dictionary<string, HashAlgorithmName> DigestOids = new Dictionary<string, HashAlgorithmName>(StringComparer.Ordinal)
     {
@@ -54,9 +53,9 @@ internal static class CmsComparer
             diffs.Add($"SignedData version / content form: Windows v{w.Version} {(w.ContentWrapped ? "wrapped" : "direct")}, FastCodeSign v{o.Version} {(o.ContentWrapped ? "wrapped" : "direct")}");
         }
 
-        CompareAlgorithmLists(diffs, "digestAlgorithms", w.DigestAlgorithms, o.DigestAlgorithms, ref observed);
+        CompareAlgorithmLists(diffs, "digestAlgorithms", w.DigestAlgorithms, o.DigestAlgorithms);
         Check(diffs, "content type", w.ContentType, o.ContentType);
-        CompareIndirectData(diffs, w, o, ref observed);
+        CompareIndirectData(diffs, w, o);
         CheckBytes(diffs, "certificates", w.Certificates, o.Certificates);
         CheckBytes(diffs, "crls", w.Crls, o.Crls);
         Check(diffs, "signer count", w.Signers.Length, o.Signers.Length);
@@ -146,7 +145,7 @@ internal static class CmsComparer
         }
     }
 
-    private static void CompareIndirectData(List<string> diffs, SignedData w, SignedData o, ref KnownDifference observed)
+    private static void CompareIndirectData(List<string> diffs, SignedData w, SignedData o)
     {
         if (w.Content.AsSpan().SequenceEqual(o.Content))
             return;
@@ -156,7 +155,7 @@ internal static class CmsComparer
         (string oType, byte[]? oValue, AlgorithmId oAlg, byte[] oDigest) = ReadIndirectData(o.Content);
 
         Check(diffs, "SpcIndirectDataContent type", wType, oType);
-        CompareAlgorithm(diffs, "SpcIndirectDataContent digest algorithm", wAlg, oAlg, ref observed);
+        CompareAlgorithm(diffs, "SpcIndirectDataContent digest algorithm", wAlg, oAlg);
         CheckBytes(diffs, "SpcIndirectDataContent digest (the file hash)", wDigest, oDigest);
 
         if (wValue == null || oValue == null || wValue.AsSpan().SequenceEqual(oValue))
@@ -185,7 +184,7 @@ internal static class CmsComparer
     {
         Check(diffs, $"{name} version", w.Version, o.Version);
         CheckBytes(diffs, $"{name} signer identifier", w.SignerIdentifier, o.SignerIdentifier);
-        CompareAlgorithm(diffs, $"{name} digest algorithm", w.DigestAlgorithm, o.DigestAlgorithm, ref observed);
+        CompareAlgorithm(diffs, $"{name} digest algorithm", w.DigestAlgorithm, o.DigestAlgorithm);
 
         Attribute[] wAttributes = w.SignedAttributes;
         Attribute[] oAttributes = o.SignedAttributes;
@@ -220,7 +219,7 @@ internal static class CmsComparer
                 diffs.Add($"{name} signature algorithm: Windows {w.SignatureAlgorithm.Oid}, FastCodeSign {o.SignatureAlgorithm.Oid} parameters {Hex(o.SignatureAlgorithm.Parameters)}; expected {ecdsaOid ?? "(unknown)"} with absent parameters");
         }
         else
-            CompareAlgorithm(diffs, $"{name} signature algorithm", w.SignatureAlgorithm, o.SignatureAlgorithm, ref observed);
+            CompareAlgorithm(diffs, $"{name} signature algorithm", w.SignatureAlgorithm, o.SignatureAlgorithm);
 
         // RSA PKCS #1 v1.5 is deterministic: the same signed attributes must give the same signature
         if (deterministic && w.SignedAttributesEncoded.AsSpan().SequenceEqual(o.SignedAttributesEncoded) && !w.Signature.AsSpan().SequenceEqual(o.Signature))
@@ -229,15 +228,15 @@ internal static class CmsComparer
         TimestampComparer.Compare(diffs, name, w.UnsignedAttributes, w.Signature, o.UnsignedAttributes, o.Signature, timestampHash, ref observed);
     }
 
-    private static void CompareAlgorithmLists(List<string> diffs, string name, AlgorithmId[] w, AlgorithmId[] o, ref KnownDifference observed)
+    private static void CompareAlgorithmLists(List<string> diffs, string name, AlgorithmId[] w, AlgorithmId[] o)
     {
         Check(diffs, $"{name} count", w.Length, o.Length);
 
         for (int i = 0; i < Math.Min(w.Length, o.Length); i++)
-            CompareAlgorithm(diffs, $"{name} {i}", w[i], o[i], ref observed);
+            CompareAlgorithm(diffs, $"{name} {i}", w[i], o[i]);
     }
 
-    private static void CompareAlgorithm(List<string> diffs, string name, AlgorithmId w, AlgorithmId o, ref KnownDifference observed)
+    private static void CompareAlgorithm(List<string> diffs, string name, AlgorithmId w, AlgorithmId o)
     {
         if (w.Oid != o.Oid)
         {
@@ -246,9 +245,6 @@ internal static class CmsComparer
         }
 
         if (w.Parameters.AsSpan().SequenceEqual(o.Parameters) && (w.Parameters == null) == (o.Parameters == null))
-            return;
-
-        if (w.Parameters.AsSpan().SequenceEqual(Null) && o.Parameters == null && DigestOids.ContainsKey(w.Oid) && Tolerate(KnownDifference.AbsentDigestParameters, ref observed))
             return;
 
         diffs.Add($"{name} parameters: Windows {Hex(w.Parameters)}, FastCodeSign {Hex(o.Parameters)}");

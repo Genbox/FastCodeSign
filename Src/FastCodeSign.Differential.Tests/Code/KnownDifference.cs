@@ -16,12 +16,6 @@ internal enum KnownDifference
     EcdsaSignatureAlgorithmOid = 8,
 
     /// <summary>
-    /// FastCodeSign omits the parameters of digest AlgorithmIdentifiers, Windows writes NULL. RFC 3370 section 2.1 and RFC 5754 section 2 prefer absent parameters
-    /// and require verifiers to accept both, so this is not a FastCodeSign defect, but it changes the bytes.
-    /// </summary>
-    AbsentDigestParameters = 32,
-
-    /// <summary>
     /// Windows (SignerSignEx3) sends its RFC 3161 timestamp request without a nonce, FastCodeSign sends one, so the tokens differ in it.
     /// RFC 3161 section 2.4.1 makes the nonce optional and recommends it against replayed responses, so this is not a FastCodeSign defect.
     /// </summary>

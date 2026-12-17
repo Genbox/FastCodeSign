@@ -32,7 +32,9 @@ internal static class AuthenticodeCms
 
     /// <summary>
     /// Copies ContentInfo { signedData, [0] SignedData } with version 1, the content directly in the content field, and NULL parameters for rsaEncryption
-    /// signature algorithms: SignedCms omits them, but RFC 3370 section 3.2 requires NULL, as Windows writes.
+    /// signature algorithms: SignedCms omits them, but RFC 3370 section 3.2 requires NULL, as Windows writes. The digest algorithms, in digestAlgorithms and in
+    /// the SignerInfo, get NULL parameters too, only to match Windows 100%: RFC 3370 section 2.1 and RFC 5754 section 2 allow them absent, as SignedCms writes
+    /// them, and require verifiers to accept both. The signature covers neither, so it stays valid.
     /// </summary>
     private static byte[] Reencode(byte[] cms, byte[] encodedContent)
     {
@@ -54,7 +56,12 @@ internal static class AuthenticodeCms
             {
                 signedData.ReadInteger();
                 writer.WriteInteger(1); // Docs/authenticode_pe.pdf, "version: This field must be set to 1"
-                writer.WriteEncodedValue(signedData.ReadEncodedValue().Span); // digestAlgorithms, a SET OF like signerInfos
+                AsnReader digestAlgorithms = signedData.ReadSetOf();
+                using (writer.PushSetOf())
+                {
+                    while (digestAlgorithms.HasData)
+                        WriteDigestAlgorithm(writer, digestAlgorithms.ReadEncodedValue());
+                }
 
                 // EncapsulatedContentInfo ::= SEQUENCE { contentType, content [0] EXPLICIT }
                 AsnReader encapsulated = signedData.ReadSequence();
@@ -86,6 +93,16 @@ internal static class AuthenticodeCms
         return writer.Encode();
     }
 
+    /// <summary>Writes a digest AlgorithmIdentifier with NULL parameters, as Windows does.</summary>
+    private static void WriteDigestAlgorithm(AsnWriter writer, ReadOnlyMemory<byte> algorithm)
+    {
+        using (writer.PushSequence())
+        {
+            writer.WriteObjectIdentifier(new AsnReader(algorithm, RuleSet).ReadSequence().ReadObjectIdentifier());
+            writer.WriteNull();
+        }
+    }
+
     // SignerInfo ::= SEQUENCE { version, sid, digestAlgorithm, signedAttrs [0] IMPLICIT OPTIONAL, signatureAlgorithm, signature, unsignedAttrs [1] IMPLICIT OPTIONAL }
     private static void WriteSignerInfo(AsnWriter writer, AsnReader signerInfo)
     {
@@ -93,7 +110,7 @@ internal static class AuthenticodeCms
         {
             writer.WriteEncodedValue(signerInfo.ReadEncodedValue().Span); // version
             writer.WriteEncodedValue(signerInfo.ReadEncodedValue().Span); // sid
-            writer.WriteEncodedValue(signerInfo.ReadEncodedValue().Span); // digestAlgorithm
+            WriteDigestAlgorithm(writer, signerInfo.ReadEncodedValue());
 
             if (signerInfo.PeekTag().HasSameClassAndValue(new Asn1Tag(TagClass.ContextSpecific, 0)))
                 writer.WriteEncodedValue(signerInfo.ReadEncodedValue().Span);
