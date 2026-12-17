@@ -7,6 +7,7 @@ public sealed class CodeSignVerificationOptions
 {
     private readonly IReadOnlyList<string> _applicationPolicyOids = Array.AsReadOnly(new[] { "1.3.6.1.5.5.7.3.3" });
     private readonly IReadOnlyList<X509Certificate2> _customTrustRoots = Array.AsReadOnly(Array.Empty<X509Certificate2>());
+    private readonly int? _signatureIndex;
 
     /// <summary>Gets or sets the time used when no trusted timestamp is used.</summary>
     public DateTime? VerificationTime { get; init; }
@@ -38,4 +39,20 @@ public sealed class CodeSignVerificationOptions
     /// certificates expire. Windows formats check it, as Windows does. Set it to true to check expiry for Mach-O files too.
     /// </summary>
     public bool? ConsiderExpiration { get; init; }
+
+    /// <summary>
+    /// Gets or sets the one signature to verify, as signtool verify /ds does: 0 is the primary signature, and 1 and up its nested signatures, the most recently
+    /// appended first. Unset, every signature is verified. A file without a signature at the index verifies as <see cref="Models.SignatureIntegrityStatus.NotSigned" />.
+    /// </summary>
+    public int? SignatureIndex
+    {
+        get => _signatureIndex;
+        init
+        {
+            if (value < 0)
+                throw new ArgumentOutOfRangeException(nameof(value), value, "The signature index cannot be negative.");
+
+            _signatureIndex = value;
+        }
+    }
 }

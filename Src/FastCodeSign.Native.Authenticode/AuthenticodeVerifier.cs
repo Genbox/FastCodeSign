@@ -34,6 +34,52 @@ public static class AuthenticodeVerifier
         return WinVerifyCommonExt(fileInfo, WTD_CHOICE.WTD_CHOICE_FILE, WINTRUST_ACTION_GENERIC_VERIFY_V2, enableRevocation, out signer, out certificate);
     }
 
+    /// <summary>
+    /// Verifies only the signature at <paramref name="index" />, as signtool verify /ds does: 0 is the primary signature and 1 and up its nested signatures.
+    /// </summary>
+    /// <param name="fileName">The file to verify.</param>
+    /// <param name="index">The signature index.</param>
+    /// <param name="certificate">The signer certificate of the verified signature.</param>
+    /// <param name="secondarySignatures">The number of nested signatures in the file.</param>
+    public static unsafe WinVerifyTrustResult VerifyFileSignature(string fileName, uint index, out byte[]? certificate, out uint secondarySignatures)
+    {
+        EnsureWindows();
+        WINTRUST_FILE_INFO fileInfo = new WINTRUST_FILE_INFO(Path.GetFullPath(fileName));
+        WINTRUST_DATA trustData = new WINTRUST_DATA(WTD_CHOICE.WTD_CHOICE_FILE, false, WTD_STATEACTION.WTD_STATEACTION_VERIFY, fileInfo);
+
+        WINTRUST_SIGNATURE_SETTINGS settings = new WINTRUST_SIGNATURE_SETTINGS
+        {
+            cbStruct = (uint)sizeof(WINTRUST_SIGNATURE_SETTINGS),
+            dwIndex = index,
+            dwFlags = WINTRUST_SIGNATURE_SETTINGS.WSS_VERIFY_SPECIFIC | WINTRUST_SIGNATURE_SETTINGS.WSS_GET_SECONDARY_SIG_COUNT
+        };
+
+        trustData.pSignatureSettings = (IntPtr)(&settings);
+
+        try
+        {
+            WinVerifyTrustResult result = WinVerifyTrust(new IntPtr(-1), WINTRUST_ACTION_GENERIC_VERIFY_V2, in trustData);
+            secondarySignatures = settings.cSecondarySigs;
+
+            CERT_CONTEXT? context = GetSignerCertContext(trustData.hWVTStateData);
+            if (context != null)
+            {
+                certificate = new byte[context.Value.cbCertEncoded];
+                Marshal.Copy(context.Value.pbCertEncoded, certificate, 0, certificate.Length);
+            }
+            else
+                certificate = null;
+
+            return result;
+        }
+        finally
+        {
+            trustData.dwStateAction = WTD_STATEACTION.WTD_STATEACTION_CLOSE;
+            WinVerifyTrust(IntPtr.Zero, WINTRUST_ACTION_GENERIC_VERIFY_V2, in trustData);
+            trustData.Dispose();
+        }
+    }
+
     public static WinVerifyTrustResult VerifyFileWithCab(string fileName, out byte[] hash) => VerifyFileWithCab(fileName, false, out hash);
 
     public static WinVerifyTrustResult VerifyFileWithCab(string fileName, bool enableRevocation, out byte[] hash)

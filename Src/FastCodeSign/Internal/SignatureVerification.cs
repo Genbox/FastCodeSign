@@ -5,6 +5,7 @@ using System.Security.Cryptography.X509Certificates;
 using Genbox.FastCodeSign.Extensions;
 using Genbox.FastCodeSign.Abstracts;
 using Genbox.FastCodeSign.Enums;
+using Genbox.FastCodeSign.Internal.WinPe;
 using Genbox.FastCodeSign.Models;
 
 namespace Genbox.FastCodeSign.Internal;
@@ -109,6 +110,10 @@ internal sealed class SignatureVerification(IFormatHandler handler, IContext con
             }
         }
 
+        // A chosen signature is verified alone, as signtool verify /ds does
+        if (options.SignatureIndex != null)
+            return;
+
         foreach (CryptographicAttributeObject attribute in signerInfo.UnsignedAttributes)
         {
             if (attribute.Oid.Value != OidConstants.MsNestedSignature)
@@ -211,6 +216,16 @@ internal sealed class SignatureVerification(IFormatHandler handler, IContext con
         {
             return new TimestampVerificationResult(TimestampVerificationStatus.Invalid, timestamp, certificate, [], ex.Message);
         }
+    }
+
+    /// <summary>Gets the signature at <paramref name="index" /> as Windows numbers them, or null when there is none.</summary>
+    internal static SignedCms? SelectSignature(SignedCms primary, int index)
+    {
+        if (index == 0)
+            return primary;
+
+        AsnEncodedData[] nested = NestedSignatures.GetInIndexOrder(primary.SignerInfos[0]);
+        return index <= nested.Length ? DecodeNestedCms(nested[index - 1].RawData) : null;
     }
 
     private static SignedCms DecodeNestedCms(ReadOnlySpan<byte> encoded)

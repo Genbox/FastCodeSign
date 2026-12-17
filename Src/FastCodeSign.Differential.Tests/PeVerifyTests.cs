@@ -111,6 +111,76 @@ public class PeVerifyTests
     }
 
     /// <summary>Requires WinVerifyTrust's result to be one of <paramref name="windows" />, FastCodeSign's integrity to be valid, and its trust to be as given.</summary>
+    /// <summary>
+    /// <see cref="CodeSignVerificationOptions.SignatureIndex" /> verifies one signature alone, as signtool verify /ds and WinVerifyTrust with WSS_VERIFY_SPECIFIC
+    /// do: the same signer at each index, the same verdict when another signature is broken, and no signature past the last.
+    /// </summary>
+    [Theory(Skip = "Windows only", SkipUnless = nameof(IsWindows))]
+    [InlineData("dll")]
+    [InlineData("exe")]
+    public void ChosenSignaturesAreVerifiedLikeWindows(string kind)
+    {
+        string ext = "." + kind;
+        byte[] signed = Signers.SignWithWindows(PeCases.Fixture(kind), ext, SigningKeys.Get(KeyKind.Rsa2048), HashAlgorithmName.SHA256, HashAlgorithmName.SHA256);
+        signed = Signers.SignWithWindows(signed, ext, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384, append: true);
+        signed = Signers.SignWithWindows(signed, ext, SigningKeys.Get(KeyKind.EcdsaP256), HashAlgorithmName.SHA256, HashAlgorithmName.SHA384, append: true);
+
+        SignedCms rsa3072 = ReadNested(signed).Single(x => x.SignerInfos[0].Certificate!.Subject.Contains("Rsa3072", StringComparison.Ordinal));
+        byte[] broken = Flip(signed, rsa3072.SignerInfos[0].GetSignature());
+
+        List<string> failures = [];
+        CompareChosen(failures, "three signatures", signed, ext);
+        CompareChosen(failures, "a nested signature value flipped", broken, ext);
+        CompareChosen(failures, "one signature", Signers.SignWithWindows(PeCases.Fixture(kind), ext, SigningKeys.Get(KeyKind.Rsa2048), HashAlgorithmName.SHA256), ext);
+        Assert.True(failures.Count == 0, string.Join('\n', failures));
+    }
+
+    private static void CompareChosen(List<string> failures, string name, byte[] data, string ext)
+    {
+        string path = Workspace.NewFile(ext);
+        File.WriteAllBytes(path, data);
+
+        try
+        {
+            for (int index = 0; index <= 4; index++)
+            {
+                WinVerifyTrustResult windows = AuthenticodeVerifier.VerifyFileSignature(path, (uint)index, out byte[]? windowsCertificate, out _);
+                CodeSignVerificationResult ours = CodeSignProvider.FromData(data.ToArray(), null, "file" + ext).VerifySignature(new CodeSignVerificationOptions
+                {
+                    TrustMode = X509ChainTrustMode.CustomRootTrust,
+                    CustomTrustRoots = [.. SigningCase.KeyMatrix.Select(x => SigningKeys.GetRoot(x.Key)).Distinct(), TimestampAuthority.Instance.Certificate],
+                    RevocationMode = X509RevocationMode.NoCheck,
+                    SignatureIndex = index
+                });
+
+                bool windowsAccepts = windows is WinVerifyTrustResult.SUCCESS or WinVerifyTrustResult.CERT_E_UNTRUSTEDROOT;
+                string verdicts = $"{name}, index {index}: WinVerifyTrust {windows}, FastCodeSign integrity {ours.IntegrityStatus}, trust {ours.TrustStatus}, {ours.Diagnostic}";
+
+                if (windowsAccepts != ours.Success)
+                    failures.Add("Different verdicts: " + verdicts);
+                // WinVerifyTrust also reports a nested signature that does not verify as TRUST_E_NOSIGNATURE, which FastCodeSign reports as Invalid
+                else if (ours.IntegrityStatus == SignatureIntegrityStatus.NotSigned && windows != WinVerifyTrustResult.TRUST_E_NOSIGNATURE)
+                    failures.Add("Different missing signature: " + verdicts);
+                else if (windowsAccepts && (ours.Signers.Count != 1 || !ours.Signers[0].Certificate!.RawData.AsSpan().SequenceEqual(windowsCertificate)))
+                    failures.Add($"Different signer ({string.Join(", ", ours.Signers.Select(x => x.Certificate?.Subject))}): " + verdicts);
+            }
+        }
+        finally
+        {
+            Workspace.Delete(path);
+        }
+    }
+
+    private static IEnumerable<SignedCms> ReadNested(byte[] data)
+    {
+        foreach (AsnEncodedData value in ReadSigner(data).UnsignedAttributes.Cast<CryptographicAttributeObject>().Where(x => x.Oid.Value == NestedSignatureOid).SelectMany(x => x.Values.Cast<AsnEncodedData>()))
+        {
+            SignedCms cms = new SignedCms();
+            cms.Decode(value.RawData);
+            yield return cms;
+        }
+    }
+
     private static WinVerifyTrustResult Expect(List<string> failures, string name, byte[] data, X509Certificate2 certificate, WinVerifyTrustResult[] windows, bool trusted)
     {
         Signers.WindowsAcceptsIntegrity(data, ".exe", out WinVerifyTrustResult windowsResult);

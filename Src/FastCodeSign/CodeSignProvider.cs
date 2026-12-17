@@ -178,8 +178,22 @@ public class CodeSignProvider
                 _handler.CheckSignedContent(context, data, signedCms);
             }
 
+            int index = options.SignatureIndex ?? 0;
+
             for (int i = 0; i < signatures.Length; i++)
-                verification.VerifyCms(data, signatures[i], i, 0, false);
+            {
+                if (index == 0)
+                {
+                    verification.VerifyCms(data, signatures[i], i, 0, false);
+                    continue;
+                }
+
+                SignedCms? selected = SignatureVerification.SelectSignature(signatures[i], index);
+                if (selected == null)
+                    return new CodeSignVerificationResult(SignatureIntegrityStatus.NotSigned, CertificateTrustStatus.NotChecked, [], $"The file has no signature at index {index}.");
+
+                verification.VerifyCms(data, selected, i, 0, true);
+            }
         }
         catch (Exception ex) when (ex is CryptographicException or InvalidDataException or ArgumentException)
         {
