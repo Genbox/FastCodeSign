@@ -145,6 +145,9 @@ public abstract class TextFormatHandler(string commentStart, string commentEnd, 
             DigestAlgorithm = signOptions.HashAlgorithm.ToOid()
         };
 
+        if (signOptions.AdditionalCertificates != null)
+            signer.Certificates.AddRange(signOptions.AdditionalCertificates.ToArray());
+
         byte[] hash = ((IFormatHandler)this).ComputeHash(context, data, signOptions.HashAlgorithm);
 
         SpcSpOpusInfo oi = new SpcSpOpusInfo(null, null);

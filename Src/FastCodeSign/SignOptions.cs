@@ -21,6 +21,12 @@ public sealed class SignOptions
     /// <summary>Controls how an existing signature is handled. The default preserves the historical fail-fast behavior.</summary>
     public ExistingSignatureBehavior ExistingSignatureBehavior { get; set; }
 
+    /// <summary>
+    /// Intermediate CA certificates to build the certificate chain with and include in the signature, for a certificate that was not issued directly by a root.
+    /// For Mach-O files and bundles, the chain also decides the anchor of the default designated requirement.
+    /// </summary>
+    public IEnumerable<X509Certificate2>? AdditionalCertificates { get; set; }
+
     /// <summary>A bool indicating if the underlying key provider can ask for PIN or not</summary>
     public bool Silent { get; set; } = true;
 }

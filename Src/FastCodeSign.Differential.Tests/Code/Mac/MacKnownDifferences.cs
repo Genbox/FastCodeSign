@@ -7,7 +7,6 @@ internal static class MacKnownDifferences
                                                   | MacKnownDifference.CertificateExpiry
                                                   | MacKnownDifference.NonAppleRequirementAnchor
                                                   | MacKnownDifference.SignsWithNonCodeSigningCertificate
-                                                  | MacKnownDifference.NonAppleIntermediateChain
                                                   | MacKnownDifference.DualCodeDirectories
                                                   | MacKnownDifference.LegacyCodeDirectoryVersion
                                                   | MacKnownDifference.SealFormatting

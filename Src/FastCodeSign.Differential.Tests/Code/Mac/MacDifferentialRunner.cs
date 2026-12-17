@@ -73,13 +73,6 @@ internal static class MacDifferentialRunner
             if (own.IntegrityStatus != SignatureIntegrityStatus.Valid || own.TrustStatus != expectedTrust)
                 failures.Add($"FastCodeSign verifies its own signature as integrity {own.IntegrityStatus}, trust {own.TrustStatus}; expected Valid and {expectedTrust}.");
         }
-        else if (oursError != null && SigningKeys.GetIntermediates(tc.Key).Length > 0 && oursError.Message == "Unable to build certificate chain")
-        {
-            observed |= MacKnownDifference.NonAppleIntermediateChain;
-
-            if (!MacKnownDifferences.IsTolerated(MacKnownDifference.NonAppleIntermediateChain))
-                failures.Add($"FastCodeSign cannot build the chain through the intermediate, but codesign signed it: {oursError.Message}");
-        }
         else if (codesignError != null)
             failures.Add($"codesign refused the input, but FastCodeSign signed it: {codesignError.Message}");
         else if (oursError != null)

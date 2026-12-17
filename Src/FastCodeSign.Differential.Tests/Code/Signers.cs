@@ -66,27 +66,17 @@ internal static class Signers
         return result;
     }
 
-    /// <summary>Signs with FastCodeSign. The intermediates go in through the CmsSigner callback of <see cref="CodeSignProvider.CreateSignature" />, the only way the API takes them.</summary>
+    /// <summary>Signs with FastCodeSign, with the intermediates in <see cref="SignOptions.AdditionalCertificates" />.</summary>
     internal static byte[] SignWithFastCodeSign(byte[] input, string extension, X509Certificate2 certificate, HashAlgorithmName hash, HashAlgorithmName? timestampHash = null, IReadOnlyCollection<X509Certificate2>? intermediates = null)
     {
         SignOptions options = new SignOptions
         {
             Certificate = certificate,
+            AdditionalCertificates = intermediates,
             HashAlgorithm = hash,
             ExistingSignatureBehavior = ExistingSignatureBehavior.Replace,
             Timestamp = timestampHash is HashAlgorithmName th ? new TimestampOptions { TimestampAuthorityUri = TimestampAuthority.Instance.Url, HashAlgorithm = th } : null
         };
-
-        if (intermediates is { Count: > 0 })
-        {
-            if (timestampHash != null)
-                throw new NotSupportedException("The harness cannot timestamp a signature with intermediates: SignAsync takes no CmsSigner callback.");
-
-            MemoryAllocation allocation = new MemoryAllocation(input.ToArray());
-            CodeSignProvider provider = CodeSignProvider.FromAllocation(allocation, null, "file" + extension);
-            provider.WriteSignature(provider.CreateSignature(options, null, s => s.Certificates.AddRange(intermediates.ToArray())));
-            return allocation.GetSpan().ToArray();
-        }
 
         return CodeSign.SignData(input.ToArray(), options, "file" + extension).ToArray();
     }

@@ -160,6 +160,9 @@ public sealed class PeFormatHandler : IFormatHandler
             DigestAlgorithm = signOptions.HashAlgorithm.ToOid()
         };
 
+        if (signOptions.AdditionalCertificates != null)
+            signer.Certificates.AddRange(signOptions.AdditionalCertificates.ToArray());
+
         byte[] hash = ((IFormatHandler)this).ComputeHash(context, data, signOptions.HashAlgorithm);
 
         // Docs/authenticode_pe.pdf, "SignerInfo" and "SpcSpOpusInfo" (pp. 8-9, 11-12).

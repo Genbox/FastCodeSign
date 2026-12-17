@@ -59,6 +59,7 @@ internal static class MacSigners
         SignOptions options = new SignOptions
         {
             Certificate = certificate,
+            AdditionalCertificates = SigningKeys.GetIntermediates(tc.Key),
             HashAlgorithm = tc.DefaultDigest ? new SignOptions { Certificate = certificate }.HashAlgorithm : tc.Hash,
             ExistingSignatureBehavior = ExistingSignatureBehavior.Replace,
             Timestamp = tc.Timestamp ? new TimestampOptions { TimestampAuthorityUri = TimestampAuthority.Instance.Url, HashAlgorithm = HashAlgorithmName.SHA256 } : null
@@ -80,16 +81,7 @@ internal static class MacSigners
             Requirements = tc.Requirement?.Build()
         };
 
-        X509Certificate2[] intermediates = SigningKeys.GetIntermediates(tc.Key);
-        if (intermediates.Length == 0)
-            return CodeSign.SignData(input.ToArray(), options, format, "file", true).ToArray();
-
-        // The API takes intermediates only through the CmsSigner callback
-        MemoryAllocation allocation = new MemoryAllocation(input.ToArray());
-        CodeSignProvider provider = CodeSignProvider.FromAllocation(allocation, null, "file", true);
-        provider.TryRemoveSignature(true); // The arm64 linker signs ad hoc
-        provider.WriteSignature(provider.CreateSignature(options, format, s => s.Certificates.AddRange(intermediates)));
-        return allocation.GetSpan().ToArray();
+        return CodeSign.SignData(input.ToArray(), options, format, "file", true).ToArray();
     }
 
     /// <summary>codesign --verify --strict on every architecture, which also checks the designated requirement.</summary>

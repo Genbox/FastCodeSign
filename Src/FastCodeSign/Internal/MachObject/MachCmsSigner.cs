@@ -15,17 +15,11 @@ internal static class MachCmsSigner
     {
         HashAlgorithmName hashAlgo = signOptions.HashAlgorithm;
         X509Certificate2 cert = signOptions.Certificate;
-        using X509Chain chain = new X509Chain();
-        X509ChainPolicy chainPolicy = new X509ChainPolicy { TrustMode = X509ChainTrustMode.CustomRootTrust };
-        chainPolicy.CustomTrustStore.Add(cert); //We add itself because it might be self-signed
 
-        foreach (X509Certificate2 appleCert in GetCerts())
-            chainPolicy.CustomTrustStore.Add(appleCert);
-
-        chain.ChainPolicy = chainPolicy;
-
-        if (!chain.Build(cert) && !Array.TrueForAll(chain.ChainStatus, s => s.Status is X509ChainStatusFlags.InvalidExtension or X509ChainStatusFlags.HasNotSupportedCriticalExtension))
-            throw new InvalidOperationException("Unable to build certificate chain");
+        // codesign finds no valid identity for a certificate outside its validity period, so it does not sign with it
+        DateTime now = DateTime.UtcNow;
+        if (now < cert.NotBefore.ToUniversalTime() || now > cert.NotAfter.ToUniversalTime())
+            throw new InvalidOperationException($"The signing certificate is valid from {cert.NotBefore:O} to {cert.NotAfter:O}, so it cannot sign now.");
 
         // codesign signs the CMS with SHA-256 whatever the CodeDirectory hash is, even for a SHA-1 CodeDirectory: the CodeDirectory hash attribute carries that hash
         CmsSigner signer = new CmsSigner(SubjectIdentifierType.IssuerAndSerialNumber, cert, signOptions.PrivateKey)
@@ -34,7 +28,6 @@ internal static class MachCmsSigner
             IncludeOption = X509IncludeOption.None
         };
 
-        signer.Certificates.AddRange(chain.ChainElements.Select(x => x.Certificate).ToArray());
         signer.SignedAttributes.Add(new Pkcs9SigningTime());
 
         signer.SignedAttributes.Add(MakeAttribute(OidConstants.AppleHashAttrOid,
@@ -58,6 +51,18 @@ internal static class MachCmsSigner
                                                  """.Replace("    ", "\t", StringComparison.Ordinal).ReplaceLineEndings("\n")))));
 
         configureSigner?.Invoke(signer);
+
+        // Like codesign, embed the chain from the leaf up, as far as it can be built. Certificates the callback added can complete it too.
+        X509Certificate2[] added = [.. signer.Certificates];
+        X509Certificate2[] chain = BuildChain(cert, [.. signOptions.AdditionalCertificates ?? [], .. added]);
+        signer.Certificates.Clear();
+        signer.Certificates.AddRange(chain);
+
+        foreach (X509Certificate2 certificate in added)
+        {
+            if (!Array.Exists(chain, x => x.RawData.AsSpan().SequenceEqual(certificate.RawData)))
+                signer.Certificates.Add(certificate);
+        }
 
         ContentInfo contentInfo = new ContentInfo(directory);
         SignedCms signed = new SignedCms(contentInfo, true);
@@ -95,6 +100,36 @@ internal static class MachCmsSigner
             return w.Encode();
         }
     }
+
+    /// <summary>
+    /// Builds the signer's chain, leaf first, from the certificate, the given CAs and Apple's CAs, as far as it goes: codesign signs with whatever chain it
+    /// finds and leaves trust to the verifier, so an untrusted, expired or incomplete chain is not an error here.
+    /// </summary>
+    internal static X509Certificate2[] BuildChain(X509Certificate2 certificate, IEnumerable<X509Certificate2>? additionalCertificates)
+    {
+        using X509Chain chain = new X509Chain();
+        chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+        chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+        chain.ChainPolicy.DisableCertificateDownloads = true;
+        chain.ChainPolicy.CustomTrustStore.Add(certificate); // It might be self-signed
+        chain.ChainPolicy.CustomTrustStore.AddRange(AppleCertificates.Value);
+
+        foreach (X509Certificate2 additional in additionalCertificates ?? [])
+        {
+            // A self-signed CA is a root the chain can end at
+            if (additional.SubjectName.RawData.AsSpan().SequenceEqual(additional.IssuerName.RawData))
+                chain.ChainPolicy.CustomTrustStore.Add(additional);
+            else
+                chain.ChainPolicy.ExtraStore.Add(additional);
+        }
+
+        chain.Build(certificate);
+
+        X509Certificate2[] elements = [.. chain.ChainElements.Select(x => x.Certificate)];
+        return elements.Length == 0 ? [certificate] : elements;
+    }
+
+    private static readonly Lazy<X509Certificate2Collection> AppleCertificates = new Lazy<X509Certificate2Collection>(() => [.. GetCerts()]);
 
     /// <summary>
     /// Copies ContentInfo { signedData, [0] SignedData } with each rsaEncryption signature algorithm written as the PKCS #1 v1.5 algorithm of the signer's digest,
