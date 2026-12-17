@@ -15,6 +15,8 @@ namespace Genbox.FastCodeSign.Native.Authenticode;
 [SuppressMessage("Blocker Bug", "S3869:\"SafeHandle.DangerousGetHandle\" should not be called", Justification = "The handle outlives every call that uses it")]
 public static class AuthenticodeEditor
 {
+    private static readonly Guid CatalogSubject = new Guid("DE351A43-8E59-11D0-8C47-00C04FC295EE"); // CRYPT_SUBJTYPE_CATALOG_IMAGE
+
     /// <summary>Removes parts of the primary signature of a signed file.</summary>
     /// <param name="path">The signed file.</param>
     /// <param name="unsignedAttributes">Removes every unsigned attribute of the signer, such as timestamps and nested signatures, as signtool remove /u does.</param>
@@ -60,6 +62,14 @@ public static class AuthenticodeEditor
             }
 
             byte[] edited = Edit(signature.AsSpan(0, (int)size), unsignedAttributes, keepCertificates);
+
+            // The catalog SIP cannot remove or replace a signature, but a catalog is the signed message itself
+            if (subject == CatalogSubject)
+            {
+                RandomAccess.SetLength(file, edited.Length);
+                RandomAccess.Write(file, edited, 0);
+                return;
+            }
 
             // The PE SIP adds a signature as another certificate table entry, so the old one goes first
             if (dispatch.pfRemove(&info, 0) == 0)

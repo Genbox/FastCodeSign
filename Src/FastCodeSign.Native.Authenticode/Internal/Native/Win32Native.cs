@@ -18,6 +18,17 @@ internal static partial class Win32Native
     [LibraryImport(Crypt32, StringMarshalling = StringMarshalling.Utf16)]
     internal static partial int CertNameToStrW(uint dwCertEncodingType, ref CRYPT_BLOB_ARRAY pName, CERT_NAME_STR dwStrType, IntPtr psz, uint csz);
 
+    // Parses a catalog definition file (CDF), as makecat does. The catalog is written when it is closed.
+    [LibraryImport(Wintrust, StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial IntPtr CryptCATCDFOpen(string pwszFilePath, IntPtr pfnParseError);
+
+    [LibraryImport(Wintrust)]
+    internal static partial IntPtr CryptCATCDFEnumMembersByCDFTagEx(IntPtr pCDF, IntPtr pwszPrevCDFTag, IntPtr pfnParseError, out IntPtr ppMember, [MarshalAs(UnmanagedType.Bool)] bool fContinueOnError, IntPtr pvReserved);
+
+    [LibraryImport(Wintrust)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool CryptCATCDFClose(IntPtr pCDF);
+
     [LibraryImport(Wintrust,StringMarshalling = StringMarshalling.Utf16)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool CryptCATCatalogInfoFromContext(SafeCatalogHandle hCatInfo, ref CATALOG_INFO psCatInfo, int dwFlags);

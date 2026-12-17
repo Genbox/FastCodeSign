@@ -2,6 +2,7 @@ using System.Formats.Asn1;
 using System.Globalization;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
+using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Genbox.FastCodeSign.Enums;
@@ -156,6 +157,12 @@ internal static class DifferentialRunner
 
             ComparePeCertificateTable(windows, wl, windowsCms.Length, ours, ol, oursCms.Length, failures);
         }
+        else if (format == FileFormat.Catalog)
+        {
+            // The whole catalog is the CMS
+            windowsCms = windows;
+            oursCms = ours;
+        }
         else
         {
             int windowsStart = FindSignatureBlock(windows, tc.Extension);
@@ -261,6 +268,10 @@ internal static class DifferentialRunner
 
         CertificateTrustStatus expectedTrust = expectedWindows == null && !chainRemoved && !SigningKeys.IsWrongUsage(tc.Key) ? CertificateTrustStatus.Trusted : CertificateTrustStatus.Untrusted;
 
+        // WinVerifyTrust reports a catalog with a nested signature as unsigned, also one that Windows signed itself, though every signature in it is valid
+        if (tc.Extension == ".cat" && HasNestedSignature(windows))
+            expectedWindows = WinVerifyTrustResult.TRUST_E_NOSIGNATURE;
+
         CheckWindows(ours, "the FastCodeSign signature");
         CheckWindows(windows, "its own signature");
 
@@ -307,6 +318,12 @@ internal static class DifferentialRunner
         }
 
         static string Chains(CodeSignVerificationResult result) => string.Join("; ", result.Signers.Select(x => $"[{string.Join(", ", x.ChainStatuses.Select(s => s.Status))}]"));
+    }
+
+    private static bool HasNestedSignature(byte[] data)
+    {
+        SignedCms? cms = CodeSignProvider.FromData(data.ToArray(), null, "file.cat").GetSignature();
+        return cms != null && cms.SignerInfos[0].UnsignedAttributes.Cast<CryptographicAttributeObject>().Any(static x => x.Oid.Value == "1.3.6.1.4.1.311.2.4.1");
     }
 
     /// <summary>Finds the start of the line holding the "Begin signature block" marker, in the script's own encoding.</summary>

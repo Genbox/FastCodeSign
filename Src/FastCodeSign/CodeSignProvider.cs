@@ -273,6 +273,12 @@ public class CodeSignProvider
         return _handler.CreateSignature(context, data, signOptions, formatOptions, configureSigner, _fileName);
     }
 
+    private Signature CreateNestedSignature(SignOptions signOptions, IFormatOptions? formatOptions, Action<CmsSigner>? configureSigner)
+    {
+        ReadOnlySpan<byte> data = Allocation.GetReadOnlySpan();
+        return _handler.CreateNestedSignature(_handler.GetContext(data), data, signOptions, formatOptions, configureSigner, _fileName);
+    }
+
     /// <summary>Writes a signature immediately. This low-level operation mutates the provider allocation.</summary>
     public void WriteSignature(Signature signature)
     {
@@ -296,7 +302,7 @@ public class CodeSignProvider
 
     /// <summary>
     /// Timestamps the signature of a signed file, as signtool timestamp does: the timestamp the signature has, RFC 3161 or legacy Authenticode, is replaced. The
-    /// change is staged in memory, as <see cref="SignAsync" /> stages it. Only Authenticode signatures (PE files and scripts) can be timestamped after signing.
+    /// change is staged in memory, as <see cref="SignAsync" /> stages it. Only Authenticode signatures (PE files, scripts and catalogs) can be timestamped after signing.
     /// </summary>
     /// <param name="timestampOptions">The timestamp authority to ask.</param>
     /// <param name="signatureIndex">The signature to timestamp, as signtool timestamp /tp takes it: 0 is the primary signature, and 1 and up its nested signatures, the most recently appended first.</param>
@@ -319,7 +325,7 @@ public class CodeSignProvider
     /// <summary>
     /// Removes parts of the signature of a signed file, as signtool remove /u and /c do: the unsigned attributes of the signer, which hold its timestamp and nested
     /// signatures, and the certificates other than the signer's. The change is staged in memory, as <see cref="SignAsync" /> stages it. Only Authenticode signatures
-    /// (PE files and scripts) can be edited.
+    /// (PE files, scripts and catalogs) can be edited.
     /// </summary>
     public void RemoveSignatureParts(SignatureParts parts)
     {
@@ -332,7 +338,7 @@ public class CodeSignProvider
     {
         SignedCms signedCms = GetSignature() ?? throw new InvalidOperationException("The file is not signed.");
 
-        if (signedCms.ContentInfo.ContentType.Value != OidConstants.SpcIndirectData)
+        if (signedCms.ContentInfo.ContentType.Value is not (OidConstants.SpcIndirectData or OidConstants.CertificateTrustList))
             throw new NotSupportedException("Only Authenticode signatures can be edited.");
 
         if ((parts & SignatureParts.UnsignedAttributes) != SignatureParts.None)
@@ -414,7 +420,7 @@ public class CodeSignProvider
             configureSigner = signer => signer.SignedAttributes.Add(new AsnEncodedData(OidConstants.SequenceNumber, encoded));
         }
 
-        Signature signature = CreateSignature(signOptions, formatOptions, configureSigner);
+        Signature signature = appendTo != null ? CreateNestedSignature(signOptions, formatOptions, configureSigner) : CreateSignature(signOptions, formatOptions, configureSigner);
         if (signOptions.Timestamp != null)
             await signature.ApplyTimestampAsync(signOptions.Timestamp, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
@@ -437,7 +443,7 @@ public class CodeSignProvider
         SignedCms signedCms = GetSignature() ?? throw new InvalidOperationException("The file is not signed.");
 
         // A Mach-O signature reserves its space when the file is signed, so a timestamp can only be added then
-        if (signedCms.ContentInfo.ContentType.Value != OidConstants.SpcIndirectData)
+        if (signedCms.ContentInfo.ContentType.Value is not (OidConstants.SpcIndirectData or OidConstants.CertificateTrustList))
             throw new NotSupportedException("Only Authenticode signatures can be timestamped after signing.");
 
         // Like SignerTimeStampEx3, index 0 is the primary signature and 1 and up its nested signatures, the most recently appended first

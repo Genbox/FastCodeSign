@@ -55,7 +55,7 @@ internal sealed class SignatureVerification(IFormatHandler handler, IContext con
         if (nested)
         {
             handler.CheckSignature(context, data, signedCms);
-            if (!handler.ExtractHashFromSignedCms(signedCms, out byte[]? expectedDigest, out HashAlgorithmName hashAlgorithm) || !expectedDigest.SequenceEqual(handler.ComputeHash(context, data, hashAlgorithm, signatureIndex)))
+            if (!handler.ExtractHashFromSignedCms(signedCms, out byte[]? expectedDigest, out HashAlgorithmName hashAlgorithm) || !expectedDigest.SequenceEqual(handler.ComputeNestedHash(context, data, hashAlgorithm, signatureIndex)))
                 throw new CryptographicException("The nested CMS digest does not match the file content.");
 
             handler.CheckSignedContent(context, data, signedCms);

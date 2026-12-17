@@ -87,6 +87,10 @@ Windows Script Host files:
 * vbs: VBScript files
 * js: JScript files
 
+Windows catalog files:
+
+* cat: Catalog Security files
+
 #### macOS code sign
 
 * Mach-O files
@@ -96,7 +100,6 @@ Windows Script Host files:
 
 * dmg: macOS disk images
 * pkg: macOS installer packages
-* cat: Catalog Security file
 * manifest: Application manifest file
 * application: ClickOnce deployment manifest file
 * xap: Silverlight Application file

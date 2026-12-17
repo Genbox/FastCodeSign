@@ -46,6 +46,11 @@ public interface IFormatHandler
     byte[] ComputeHash(IContext context, ReadOnlySpan<byte> data, HashAlgorithmName hashAlgorithm, int signatureIndex)
         => ComputeHash(context, data, hashAlgorithm);
 
+    // The digest of the content a nested signature signs. Authenticode nests signatures over the same content, but Windows signs the nested signatures of a
+    // catalog over the whole encoded certificate trust list.
+    internal byte[] ComputeNestedHash(IContext context, ReadOnlySpan<byte> data, HashAlgorithmName hashAlgorithm, int signatureIndex)
+        => ComputeHash(context, data, hashAlgorithm, signatureIndex);
+
     /// <summary>Remove the signature from the data.</summary>
     /// <returns>The number of bytes removed. It is used by the higher-level APIs for truncation of the file.</returns>
     long RemoveSignature(IContext context, Span<byte> data);
@@ -76,6 +81,10 @@ public interface IFormatHandler
     // The provider passes the file name it was given, from which a Mach-O file derives its identifier
     internal Signature CreateSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, IFormatOptions? formatOptions, Action<CmsSigner>? configureSigner, string? fileName)
         => CreateSignature(context, data, signOptions, formatOptions, configureSigner);
+
+    // Creates a signature to nest in the existing one (signtool /as), from the data without its signature
+    internal Signature CreateNestedSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, IFormatOptions? formatOptions, Action<CmsSigner>? configureSigner, string? fileName)
+        => CreateSignature(context, data, signOptions, formatOptions, configureSigner, fileName);
 
     /// <summary>Writes the encoded CMS structure into a signature structure.</summary>
     void WriteSignature(IContext context, IAllocation allocation, Signature signature);

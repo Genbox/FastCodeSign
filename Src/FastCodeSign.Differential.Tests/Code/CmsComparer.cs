@@ -86,8 +86,11 @@ internal static class CmsComparer
     /// </summary>
     private static void CheckSelf(List<string> diffs, string side, SignedData data, X509Certificate2 certificate)
     {
+        // A detached signature, such as a nested catalog signature, does not carry what it digests: the verifiers check it against the file
+        bool detached = data.Content.Length == 0;
+
         byte[] digested;
-        if (data.ContentWrapped)
+        if (detached || data.ContentWrapped)
             digested = data.Content;
         else
         {
@@ -106,7 +109,7 @@ internal static class CmsComparer
             Attribute? messageDigest = signer.SignedAttributes.FirstOrDefault(x => x.Oid == MessageDigestOid);
             if (messageDigest == null)
                 diffs.Add($"{side} signer has no messageDigest attribute");
-            else
+            else if (!detached)
             {
                 AsnReader set = new AsnReader(messageDigest.Values, AsnEncodingRules.DER).ReadSetOf();
                 byte[] value = set.ReadOctetString();

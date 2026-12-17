@@ -1,5 +1,9 @@
 using System.Formats.Asn1;
+using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
+using System.Security.Cryptography.X509Certificates;
+using Genbox.FastCodeSign.Extensions;
+using Genbox.FastCodeSign.Internal.Extensions;
 using Genbox.FastCodeSign.Internal.WinPe.Spc;
 
 namespace Genbox.FastCodeSign.Internal.WinPe;
@@ -16,14 +20,15 @@ internal static class AuthenticodeCms
     private const string EcdsaWithSha1Oid = "1.2.840.10045.4.1";
     private const string EcdsaWithShaPrefix = "1.2.840.10045.4.3."; // ecdsa-with-SHA256, SHA384 and SHA512 are .2, .3 and .4
 
-    internal static SignedCms Sign(SpcIndirectDataContent content, CmsSigner signer, bool silent)
-    {
-        byte[] encodedContent = content.Encode();
+    internal static SignedCms Sign(SpcIndirectDataContent content, CmsSigner signer, bool silent) => Sign(SpcIndirectDataContent.ObjectIdentifier, content.Encode(), signer, silent);
 
+    /// <summary>Signs <paramref name="encodedContent" />, an encoded SEQUENCE such as a catalog's certificate trust list, as the content of the given type.</summary>
+    internal static SignedCms Sign(Oid contentType, byte[] encodedContent, CmsSigner signer, bool silent)
+    {
         // PKCS #7 v1.5 section 9.3 and Authenticode digest the content octets of the content: the SpcIndirectDataContent without its tag and length.
         // SignedCms digests the content it is given, so give it exactly those octets.
         AsnDecoder.ReadSequence(encodedContent, RuleSet, out int contentOffset, out int contentLength, out _);
-        SignedCms signed = new SignedCms(new ContentInfo(SpcIndirectDataContent.ObjectIdentifier, encodedContent.AsSpan(contentOffset, contentLength).ToArray()), false);
+        SignedCms signed = new SignedCms(new ContentInfo(contentType, encodedContent.AsSpan(contentOffset, contentLength).ToArray()), false);
         signed.ComputeSignature(signer, silent);
 
         // Neither the version nor the content encoding is signed, so the signature stays valid. SignedCms reads the PKCS #7 form, digests the content
@@ -34,12 +39,55 @@ internal static class AuthenticodeCms
     }
 
     /// <summary>
+    /// Signs <paramref name="content" /> as detached id-data, as Windows signs the nested signatures of a catalog. The returned CMS has no content, so it can only
+    /// be checked with the content given again.
+    /// </summary>
+    internal static SignedCms SignDetached(byte[] content, CmsSigner signer, bool silent)
+    {
+        SignedCms signed = new SignedCms(new ContentInfo(content), true);
+        signed.ComputeSignature(signer, silent);
+
+        SignedCms encoded = new SignedCms(new ContentInfo(content), true);
+        encoded.Decode(Reencode(signed.Encode(), null));
+        return encoded;
+    }
+
+    /// <summary>
+    /// Creates a signer with the signed attributes Windows (SignerSignEx3) writes in Authenticode: SpcSpOpusInfo always, and SpcStatementType only for a certificate
+    /// with the code signing EKU, not for one without an EKU extension or with other EKUs.
+    /// </summary>
+    internal static CmsSigner CreateSigner(SignOptions signOptions)
+    {
+        X509Certificate2 certificate = signOptions.Certificate ?? throw new NotSupportedException("Ad hoc signing, without a certificate, is only for Mach-O files and bundles.");
+        SigningCertificate.ThrowIfNotValidNow(certificate);
+
+        CmsSigner signer = new CmsSigner(SubjectIdentifierType.IssuerAndSerialNumber, certificate, signOptions.PrivateKey)
+        {
+            DigestAlgorithm = signOptions.HashAlgorithm.ToOid()
+        };
+
+        if (signOptions.AdditionalCertificates != null)
+            signer.Certificates.AddRange(signOptions.AdditionalCertificates.ToArray());
+
+        SpcSpOpusInfo oi = SpcSpOpusInfo.Create(signOptions.Description, signOptions.DescriptionUrl?.OriginalString);
+        signer.SignedAttributes.Add(new AsnEncodedData(SpcSpOpusInfo.ObjectIdentifier, oi.Encode()));
+
+        if (certificate.HasExtendedKeyUsage(OidConstants.CodeSigningEku))
+        {
+            SpcStatementType st = new SpcStatementType([new Oid(OidConstants.MsKeyPurpose, "SPC_INDIVIDUAL_SP_KEY_PURPOSE_OBJID")]);
+            signer.SignedAttributes.Add(new AsnEncodedData(SpcStatementType.ObjectIdentifier, st.Encode()));
+        }
+
+        return signer;
+    }
+
+    /// <summary>
     /// Copies ContentInfo { signedData, [0] SignedData } with version 1, the content directly in the content field, and NULL parameters for rsaEncryption
     /// signature algorithms: SignedCms omits them, but RFC 3370 section 3.2 requires NULL, as Windows writes. The digest algorithms, in digestAlgorithms and in
     /// the SignerInfo, get NULL parameters too, only to match Windows 100%: RFC 3370 section 2.1 and RFC 5754 section 2 allow them absent, as SignedCms writes
     /// them, and require verifiers to accept both. The signature covers neither, so it stays valid.
     /// </summary>
-    private static byte[] Reencode(byte[] cms, byte[] encodedContent)
+    private static byte[] Reencode(byte[] cms, byte[]? encodedContent)
     {
         AsnReader root = new AsnReader(cms, RuleSet);
         AsnReader contentInfo = root.ReadSequence();
@@ -73,8 +121,12 @@ internal static class AuthenticodeCms
                 {
                     writer.WriteObjectIdentifier(encapsulated.ReadObjectIdentifier());
 
-                    using (writer.PushSequence(new Asn1Tag(TagClass.ContextSpecific, 0, true)))
-                        writer.WriteEncodedValue(encodedContent);
+                    // A detached signature has no content
+                    if (encodedContent != null)
+                    {
+                        using (writer.PushSequence(new Asn1Tag(TagClass.ContextSpecific, 0, true)))
+                            writer.WriteEncodedValue(encodedContent);
+                    }
                 }
 
                 // The optional certificates [0] and crls [1]

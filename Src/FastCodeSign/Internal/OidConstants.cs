@@ -16,6 +16,8 @@ internal static class OidConstants
     internal const string MsCounterSign = "1.3.6.1.4.1.311.3.3.1"; // Timestamping signature (Ms-CounterSign)
     internal const string CounterSignature = "1.2.840.113549.1.9.6"; // PKCS #9 countersignature, a legacy Authenticode timestamp
     internal const string SpcIndirectData = "1.3.6.1.4.1.311.2.1.4"; // SPC_INDIRECT_DATA_OBJID
+    internal const string CertificateTrustList = "1.3.6.1.4.1.311.10.1"; // szOID_CTL, the content of a catalog file
+    internal const string Pkcs7Data = "1.2.840.113549.1.7.1"; // id-data
     internal const string Rfc3161TimestampToken = "1.2.840.113549.1.9.16.2.14"; // id-aa-timeStampToken (RFC 3161 appendix A)
     internal const string MsKeyPurpose = "1.3.6.1.4.1.311.2.1.21"; // SPC_INDIVIDUAL_SP_KEY_PURPOSE_OBJID
     internal const string CodeSigningEku = "1.3.6.1.5.5.7.3.3"; // id-kp-codeSigning

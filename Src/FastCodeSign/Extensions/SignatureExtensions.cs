@@ -57,9 +57,27 @@ public static class SignatureExtensions
         }
     }
 
-    // Authenticode (PE and scripts) stores the RFC3161 token under szOID_RFC3161_counterSign. Everything else, such as Apple code
+    // Authenticode (PE, scripts and catalogs) stores the RFC3161 token under szOID_RFC3161_counterSign. Everything else, such as Apple code
     // signatures, uses id-aa-timeStampToken from RFC 3161 appendix A, which is what Apple's SecCmsSignerInfoAddTimeStamp writes.
-    private static string GetTimestampAttributeOid(SignedCms signedCms) => signedCms.ContentInfo.ContentType.Value == SpcIndirectDataContent.ObjectIdentifier.Value ? OidConstants.MsCounterSign : OidConstants.Rfc3161TimestampToken;
+    private static string GetTimestampAttributeOid(SignedCms signedCms) => IsAuthenticode(signedCms) ? OidConstants.MsCounterSign : OidConstants.Rfc3161TimestampToken;
+
+    // The nested signatures of a catalog are detached id-data, as Apple's are, but their signers carry SpcSpOpusInfo, as every Authenticode signer does
+    private static bool IsAuthenticode(SignedCms signedCms)
+    {
+        if (signedCms.ContentInfo.ContentType.Value is OidConstants.SpcIndirectData or OidConstants.CertificateTrustList)
+            return true;
+
+        foreach (SignerInfo signerInfo in signedCms.SignerInfos)
+        {
+            foreach (CryptographicAttributeObject attribute in signerInfo.SignedAttributes)
+            {
+                if (attribute.Oid.Value == SpcSpOpusInfo.ObjectIdentifier.Value)
+                    return true;
+            }
+        }
+
+        return false;
+    }
 
     private static Task<AsnEncodedData> GetTimestampAttributeAsync(SignerInfo signerInfo, string attributeOid, TimestampOptions timestampOptions, HttpClient client, CancellationToken cancellationToken)
     {
