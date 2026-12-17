@@ -21,9 +21,6 @@ internal enum MacKnownDifference
     /// </summary>
     EntitlementsXmlFormat = 16,
 
-    /// <summary>codesign does not embed entitlements in a dylib or bundle, only in an executable. FastCodeSign embeds them in every file type.</summary>
-    LibraryEntitlements = 32,
-
     /// <summary>
     /// In a universal file, codesign (codesign_allocate) aligns every slice to 2^14, FastCodeSign keeps the input's alignment. Both are valid layouts.
     /// </summary>

@@ -85,6 +85,8 @@ internal static class MachCases
         }
 
         yield return Rsa("options/dylib/runtime-and-entitlements", () => Compile(SmallSource, "dylib", "x86_64", "11.0")) with { Runtime = true, Entitlements = ["com.apple.security.cs.allow-jit"] };
+        yield return Rsa("options/bundle/runtime-and-entitlements", () => Compile(SmallSource, "bundle", "x86_64", "11.0")) with { Runtime = true, Entitlements = ["com.apple.security.cs.allow-jit"] };
+        yield return Rsa("options/fat-dylib/entitlements", () => Lipo(Compile(SmallSource, "dylib", "x86_64", "11.0"), Compile(SmallSource, "dylib", "arm64", "11.0"))) with { Entitlements = ["com.apple.security.get-task-allow"] };
 
         // 4) Re-signing over a codesign signature
         yield return Rsa("resign/x86_64/over-codesign", () => MacSigners.SignWithCodesign(Compile(SmallSource, "exe", "x86_64", "11.0"), new MachCase("", null!, KeyKind.Rsa3072, HashAlgorithmName.SHA1, "com.fastcodesign.previous")));

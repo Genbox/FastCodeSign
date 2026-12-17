@@ -20,7 +20,6 @@ internal static class MachComparer
     private const string CdHashesPlistOid = "1.2.840.113635.100.9.1";
     private const string CdHashesOid = "1.2.840.113635.100.9.2";
     private const uint EntitlementsSlot = 5;
-    private const uint EntitlementsDerSlot = 7;
     private const int CmsSizeEstimate = 18000;
 
     private static readonly byte[] DerNull = [0x05, 0x00];
@@ -180,21 +179,11 @@ internal static class MachComparer
         CheckBytes(diffs, $"{name} bytes after the signature", cData[(cs.DataOffset + cs.DataSize)..], oData[(os.DataOffset + os.DataSize)..]);
         CheckPadding(diffs, $"{name} FastCodeSign", oData.Slice(os.DataOffset, os.DataSize), os.SuperBlobLength);
 
-        // Blobs: codesign leaves entitlements out of libraries
+        // Blobs
         string cSlots = string.Join(", ", cs.Blobs.Select(x => SlotName(x.Slot)));
         string oSlots = string.Join(", ", os.Blobs.Select(x => SlotName(x.Slot)));
-        bool libraryEntitlements = false;
-
         if (cSlots != oSlots)
-        {
-            uint[] extra = [.. os.Blobs.Select(x => x.Slot).Except(cs.Blobs.Select(x => x.Slot))];
-            libraryEntitlements = c.FileType != MachLayout.MhExecute && tc.Entitlements != null && cs.Blobs.All(x => os.Blobs.Any(y => y.Slot == x.Slot))
-                                  && extra.Order().SequenceEqual([EntitlementsSlot, EntitlementsDerSlot])
-                                  && Tolerate(MacKnownDifference.LibraryEntitlements, ref observed);
-
-            if (!libraryEntitlements)
-                diffs.Add($"{name} blobs: codesign [{cSlots}], FastCodeSign [{oSlots}]");
-        }
+            diffs.Add($"{name} blobs: codesign [{cSlots}], FastCodeSign [{oSlots}]");
 
         bool entitlementsFormat = false;
         foreach (MachLayout.Blob cb in cs.Blobs.Where(x => x.Magic != MachLayout.CodeDirectoryMagic && x.Slot != MachLayout.CmsSlot))
@@ -209,7 +198,7 @@ internal static class MachComparer
                 CheckBytes(diffs, $"{name} {SlotName(cb.Slot)}", cb.Data, ob.Data);
         }
 
-        CodeDirectoryContext context = new CodeDirectoryContext(patchedOffsets, libraryEntitlements, entitlementsFormat);
+        CodeDirectoryContext context = new CodeDirectoryContext(patchedOffsets, entitlementsFormat);
         bool directoriesEqual = true;
 
         foreach (MachLayout.Blob cb in cs.Blobs.Where(x => x.Magic == MachLayout.CodeDirectoryMagic))
@@ -345,7 +334,7 @@ internal static class MachComparer
         }
     }
 
-    private sealed record CodeDirectoryContext(HashSet<int> PatchedOffsets, bool LibraryEntitlements, bool EntitlementsFormat);
+    private sealed record CodeDirectoryContext(HashSet<int> PatchedOffsets, bool EntitlementsFormat);
 
     private static void CompareCodeDirectory(List<string> diffs, string name, byte[] c, byte[] o, CodeDirectoryContext ctx)
     {
@@ -353,22 +342,12 @@ internal static class MachComparer
         CodeDirectory od = CodeDirectory.Read(o);
         List<string> fields = [];
 
-        // codesign has no entitlement slots in a library: only Info and Requirements
-        int specialShift = ctx.LibraryEntitlements && cd.SpecialSlots.Length == 2 && od.SpecialSlots.Length == 7 ? (cd.SpecialSlots.Length - od.SpecialSlots.Length) * cd.HashSize : 0;
-
         foreach (string field in cd.Fields.Select(x => x.Name).Union(od.Fields.Select(x => x.Name)))
         {
             object? cv = cd.Get(field);
             object? ov = od.Get(field);
 
-            bool known = field switch
-            {
-                "length" or "hashOffset" => cv is uint cl && ov is uint ol && cl == ol + specialShift,
-                "nSpecialSlots" => specialShift != 0,
-                _ => false
-            };
-
-            if (!Equals(cv, ov) && !known)
+            if (!Equals(cv, ov))
                 fields.Add($"{field} codesign {cv ?? "(absent)"}, FastCodeSign {ov ?? "(absent)"}");
         }
 
@@ -390,9 +369,6 @@ internal static class MachComparer
                 (int)EntitlementsSlot => ctx.EntitlementsFormat && ch != null && oh != null,
                 _ => false
             };
-
-            // The library's entitlement slots, and the empty slots below them, which codesign does not have
-            known |= ch == null && specialShift != 0 && slot > 2;
 
             if (!known)
                 fields.Add($"special slot {slot} ({SpecialSlotName(slot)}) codesign {Hex(ch)}, FastCodeSign {Hex(oh)}");

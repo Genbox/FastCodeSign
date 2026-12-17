@@ -24,10 +24,13 @@ internal static class CodeDirectoryBuilder
         if (!inputs.RequirementBytes.IsEmpty)
             blobs.Add(CsSlot.Requirements, inputs.RequirementBytes);
 
-        if (!inputs.EntitlementsDer.IsEmpty)
+        // Entitlements belong to the main executable of a process, so codesign leaves them out of libraries, bundles and other file types
+        bool isExecutable = context.MachHeader.FileType == MachFileType.Execute;
+
+        if (isExecutable && !inputs.EntitlementsDer.IsEmpty)
             blobs.Add(CsSlot.EntitlementsDer, inputs.EntitlementsDer);
 
-        if (!inputs.EntitlementsXml.IsEmpty)
+        if (isExecutable && !inputs.EntitlementsXml.IsEmpty)
             blobs.Add(CsSlot.Entitlements, inputs.EntitlementsXml);
 
         SortedList<CsSlot, ReadOnlyMemory<byte>> specialSlots = new SortedList<CsSlot, ReadOnlyMemory<byte>>(blobs);
@@ -47,7 +50,7 @@ internal static class CodeDirectoryBuilder
         ulong linkEditEnd = context.LinkEdit.FileOffset + context.LinkEdit.FileSize;
 
         // Apple's codesign only sets the main binary flag and the entitlement-derived exec segment flags for MH_EXECUTE (see signer.cpp in Security)
-        if (context.MachHeader.FileType != MachFileType.Execute)
+        if (!isExecutable)
             segFlags = ExecSegFlags.None;
 
         // With the hardened runtime, codesign writes version 0x20500 with the SDK version in the runtime field, which tells the system which hardened runtime

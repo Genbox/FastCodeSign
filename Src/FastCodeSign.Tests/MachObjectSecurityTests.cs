@@ -306,6 +306,9 @@ public class MachObjectSecurityTests
         byte[] codeDirectory = signature.SignedCms.ContentInfo.Content;
 
         Assert.Equal(expectedFlags, BinaryPrimitives.ReadUInt64BigEndian(codeDirectory.AsSpan(80))); // execSegFlags
+
+        // codesign leaves the entitlements (slots 5 and 7) out of everything but an executable, so a library has only the Requirements slot (2)
+        Assert.Equal(fileType == 2 ? 7U : 2U, BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(24))); // nSpecialSlots
     }
 
     [Fact]
