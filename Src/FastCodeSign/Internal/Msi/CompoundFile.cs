@@ -524,7 +524,8 @@ internal static class CompoundFile
 
             while (sector != EndOfChain)
             {
-                if (sector > MaxRegularSector || sector >= table.Length || sectors.Count >= limit)
+                // The table may list more sectors than the file or the mini stream holds
+                if (sector > MaxRegularSector || sector >= table.Length || sector >= limit || sectors.Count >= limit)
                     throw new InvalidFileException("A compound file sector chain is invalid.");
 
                 sectors.Add(sector);

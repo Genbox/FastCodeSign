@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
+using Genbox.FastCodeSign.Abstracts;
+using Genbox.FastCodeSign.Allocations;
 using Genbox.FastCodeSign.Enums;
 using Genbox.FastCodeSign.Handlers;
 using Genbox.FastCodeSign.Internal.Msi;
@@ -154,6 +156,56 @@ public sealed class MsiTests : IDisposable
         Assert.Equal(TimestampVerificationStatus.Trusted, Assert.Single(result.Signers).TimestampStatus);
     }
 
+    // The digest covers the metadata hash as computed, so only a check of the stream itself finds a changed one
+    [Fact]
+    public void ChangedMetadataStreamIsInvalid()
+    {
+        CfbEntry root = CompoundFile.Read(Sign(CreateInstaller(3), _first));
+        root.Children.Single(x => x.Name == DigitalSignatureEx).Data[0] ^= 1;
+
+        Assert.Equal(SignatureIntegrityStatus.Invalid, Verify(CompoundFile.Write(root, 3)).IntegrityStatus);
+    }
+
+    // Older Windows versions signed without MsiDigitalSignatureEx; writing such a signature again must not add the stream, which would change the digest
+    [Fact]
+    public void TimestampKeepsLegacySignatureWithoutMetadataStream()
+    {
+        byte[] legacy = CreateLegacySigned(CreateInstaller(3));
+        Assert.DoesNotContain(CompoundFile.Read(legacy).Children, x => x.Name == DigitalSignatureEx);
+        Assert.True(Verify(legacy).Success, Verify(legacy).Diagnostic);
+
+        byte[] timestamped = CodeSign.TimestampData(legacy, new TimestampOptions { TimestampAuthorityUri = new Uri("https://timestamp.example.test"), HttpClient = _client }, 0, "file.msi").ToArray();
+
+        Assert.DoesNotContain(CompoundFile.Read(timestamped).Children, x => x.Name == DigitalSignatureEx);
+        CodeSignVerificationResult result = Verify(timestamped);
+        Assert.True(result.Success, result.Diagnostic);
+    }
+
+    // A mini stream whose chain points past the end of the mini stream
+    [Fact]
+    public void RefusesMiniSectorOutsideMiniStream()
+    {
+        byte[] file = CreateInstaller(3);
+        int directory = 512 + ((int)ReadUInt32LittleEndian(file.AsSpan(0x30)) * 512);
+        int miniFat = 512 + ((int)ReadUInt32LittleEndian(file.AsSpan(0x3C)) * 512);
+
+        // The mini FAT holds 128 entries, but the mini stream only 16 sectors
+        const uint outside = 100;
+        WriteUInt32LittleEndian(file.AsSpan(miniFat + ((int)outside * 4)), 0xFFFF_FFFE);
+
+        for (int i = 0; ; i++)
+        {
+            Span<byte> entry = file.AsSpan(directory + (i * 128), 128);
+            if (entry[66] == CfbEntry.StreamType && ReadUInt32LittleEndian(entry[120..]) is > 0 and < 4096)
+            {
+                WriteUInt32LittleEndian(entry[116..], outside);
+                break;
+            }
+        }
+
+        Assert.Throws<InvalidFileException>(() => CodeSignProvider.FromData(file, fileName: "file.msi").HasSignature());
+    }
+
     // When Windows checks an installer file for data after its end, it does not count the first sector of each chain, so the file must end with a later one
     [Theory]
     [InlineData(3, 0)]
@@ -256,6 +308,23 @@ public sealed class MsiTests : IDisposable
         return next;
     }
 
+    // Signs the digest without the metadata hash: the handler computes that for a signed file without MsiDigitalSignatureEx
+    private byte[] CreateLegacySigned(byte[] input)
+    {
+        CfbEntry root = CompoundFile.Read(Sign(input, _first));
+        root.Children.RemoveAll(x => x.Name == DigitalSignatureEx);
+        byte[] withoutEx = CompoundFile.Write(root, 3);
+
+        IFormatHandler handler = new MsiFormatHandler();
+        Signature signature = handler.CreateSignature(handler.GetContext(withoutEx), withoutEx, new SignOptions { Certificate = _first });
+
+        root.Children.RemoveAll(x => x.Name == DigitalSignature);
+        byte[] unsigned = CompoundFile.Write(root, 3);
+        MemoryAllocation allocation = new MemoryAllocation(unsigned);
+        handler.WriteSignature(handler.GetContext(unsigned), allocation, signature);
+        return allocation.Data.ToArray();
+    }
+
     private static CfbEntry CreateRoot() => new CfbEntry { Name = "Root Entry", Type = CfbEntry.RootType, Clsid = InstallerClass };
 
     /// <summary>An installer database as msi.dll lays it out: summary information, tables, a binary stream and an embedded sub-storage with times.</summary>
@@ -265,7 +334,7 @@ public sealed class MsiTests : IDisposable
         root.Children.Add(new CfbEntry { Name = "\u0005SummaryInformation", Type = CfbEntry.StreamType, Data = [.. Enumerable.Range(0, 216).Select(i => (byte)i)] });
         root.Children.Add(new CfbEntry { Name = "䡀㼿䕷䑬㭪䗤䠤", Type = CfbEntry.StreamType, Data = [1, 2, 3, 4] });
         root.Children.Add(new CfbEntry { Name = "䡀㽿䅤䈯䠶", Type = CfbEntry.StreamType });
-        root.Children.Add(new CfbEntry { Name = "Binary.Data", Type = CfbEntry.StreamType, Data = [.. Enumerable.Range(0, 6000).Select(i => (byte)(i * 7))] });
+        root.Children.Add(new CfbEntry { Name = "Binary.Data", Type = CfbEntry.StreamType, Data = [.. Enumerable.Range(0, 6000).Select(i => unchecked((byte)(i * 7)))] });
 
         CfbEntry sub = new CfbEntry { Name = "Sub", Type = CfbEntry.StorageType, Clsid = InstallerClass, StateBits = 1, CreationTime = 0x01DC_0000_1234_5678, ModifiedTime = 0x01DC_0000_8765_4321 };
         sub.Children.Add(new CfbEntry { Name = "\u0005SummaryInformation", Type = CfbEntry.StreamType, Data = [9, 8, 7] });

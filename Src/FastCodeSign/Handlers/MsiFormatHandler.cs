@@ -44,14 +44,7 @@ public sealed class MsiFormatHandler : IFormatHandler
     byte[] IFormatHandler.ComputeHash(IContext context, ReadOnlySpan<byte> data, HashAlgorithmName hashAlgorithm)
     {
         MsiContext obj = (MsiContext)context;
-
-        using IncrementalHash hasher = IncrementalHash.CreateHash(hashAlgorithm);
-
-        if (!obj.IsSigned || obj.Root.Children.Exists(x => x.Name == MsiContext.DigitalSignatureEx))
-            hasher.AppendData(ComputeMetadataHash(obj.Root, hashAlgorithm));
-
-        HashStorage(hasher, obj.Root, true);
-        return hasher.GetHashAndReset();
+        return ComputeDigest(obj.Root, hashAlgorithm, !obj.IsSigned || obj.Root.Children.Exists(x => x.Name == MsiContext.DigitalSignatureEx));
     }
 
     long IFormatHandler.RemoveSignature(IContext context, Span<byte> data)
@@ -80,10 +73,12 @@ public sealed class MsiFormatHandler : IFormatHandler
         byte[] encodedCms = (signature.SignedCms ?? throw new InvalidOperationException("The signature has no CMS.")).Encode();
         MsiContext obj = (MsiContext)context;
 
-        if (!SpcIndirectDataContent.TryGetDigest(signature.SignedCms, out _, out HashAlgorithmName hashAlgorithm))
+        if (!SpcIndirectDataContent.TryGetDigest(signature.SignedCms, out byte[]? digest, out HashAlgorithmName hashAlgorithm))
             throw new InvalidDataException("The signature is not an Authenticode signature.");
 
-        byte[] signed = obj.WriteWithSignature(encodedCms, ComputeMetadataHash(obj.Root, hashAlgorithm));
+        // A signature made without the metadata hash, as older Windows versions signed, must stay without it when it is written again, such as after a timestamp
+        bool legacy = digest.AsSpan().SequenceEqual(ComputeDigest(obj.Root, hashAlgorithm, false));
+        byte[] signed = obj.WriteWithSignature(encodedCms, legacy ? null : ComputeMetadataHash(obj.Root, hashAlgorithm));
 
         allocation.SetLength(checked((uint)signed.Length));
         signed.CopyTo(allocation.GetSpan());
@@ -100,8 +95,32 @@ public sealed class MsiFormatHandler : IFormatHandler
         return new Signature(AuthenticodeCms.Sign(dataContent, signer, signOptions.Silent), null);
     }
 
+    // The digest covers the metadata hash as computed, so the MsiDigitalSignatureEx stream must hold that same hash, as Windows checks
+    void IFormatHandler.CheckSignedContent(IContext context, ReadOnlySpan<byte> data, SignedCms signedCms)
+    {
+        MsiContext obj = (MsiContext)context;
+        CfbEntry? metadata = obj.Root.Children.Find(x => x.Type == CfbEntry.StreamType && x.Name == MsiContext.DigitalSignatureEx);
+
+        if (metadata == null || !SpcIndirectDataContent.TryGetDigest(signedCms, out _, out HashAlgorithmName hashAlgorithm))
+            return;
+
+        if (!metadata.Data.AsSpan().SequenceEqual(ComputeMetadataHash(obj.Root, hashAlgorithm)))
+            throw new CryptographicException("The metadata hash does not match the installer file.");
+    }
+
     bool IFormatHandler.ExtractHashFromSignedCms(SignedCms signedCms, [NotNullWhen(true)]out byte[]? digest, out HashAlgorithmName algo)
         => SpcIndirectDataContent.TryGetDigest(signedCms, out digest, out algo);
+
+    private static byte[] ComputeDigest(CfbEntry root, HashAlgorithmName hashAlgorithm, bool withMetadata)
+    {
+        using IncrementalHash hasher = IncrementalHash.CreateHash(hashAlgorithm);
+
+        if (withMetadata)
+            hasher.AppendData(ComputeMetadataHash(root, hashAlgorithm));
+
+        HashStorage(hasher, root, true);
+        return hasher.GetHashAndReset();
+    }
 
     private static byte[] ComputeMetadataHash(CfbEntry root, HashAlgorithmName hashAlgorithm)
     {

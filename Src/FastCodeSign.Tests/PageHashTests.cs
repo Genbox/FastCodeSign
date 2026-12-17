@@ -96,6 +96,29 @@ public sealed class PageHashTests : IDisposable
         Assert.False(provider.HasValidSignature(provider.GetSignature()!));
     }
 
+    // The section table does not have to follow the file order, but the page table does
+    [Fact]
+    public void OrdersPagesByFileOffset()
+    {
+        byte[] original = Fixture("exe");
+        WinPeContext context = WinPeContext.Create(original);
+        Assert.True(context.NumberOfSections >= 2);
+
+        byte[] swapped = original.ToArray();
+        Span<byte> first = swapped.AsSpan((int)context.SectionTableOffset, 40);
+        Span<byte> last = swapped.AsSpan((int)context.SectionTableOffset + ((context.NumberOfSections - 1) * 40), 40);
+        byte[] temp = first.ToArray();
+        last.CopyTo(first);
+        temp.CopyTo(last);
+
+        byte[] expected = PageHashes.Compute(context, original, HashAlgorithmName.SHA256);
+        byte[] actual = PageHashes.Compute(WinPeContext.Create(swapped), swapped, HashAlgorithmName.SHA256);
+
+        // Only the header page differs, as the section table is part of it
+        Assert.Equal(expected.Length, actual.Length);
+        Assert.Equal(expected.AsSpan(36).ToArray(), actual.AsSpan(36).ToArray());
+    }
+
     [Fact]
     public void NestedSignatureWithPageHashesVerifies()
     {

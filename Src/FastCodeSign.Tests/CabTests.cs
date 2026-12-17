@@ -3,6 +3,7 @@ using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Genbox.FastCodeSign.Enums;
+using Genbox.FastCodeSign.Misc;
 using Genbox.FastCodeSign.Models;
 using static System.Buffers.Binary.BinaryPrimitives;
 
@@ -149,6 +150,17 @@ public sealed class CabTests : IDisposable
     {
         byte[] cab = [.. CreateCab(1), 0, 0, 0, 0];
         Assert.ThrowsAny<Exception>(() => Sign(cab, _first));
+    }
+
+    // A cbCabinet smaller than the header must not send the set name scan out of range
+    [Fact]
+    public void RefusesCabinetSizeInsideHeader()
+    {
+        byte[] cab = CreateCab(1);
+        WriteUInt32LittleEndian(cab.AsSpan(8), 10);
+        WriteUInt16LittleEndian(cab.AsSpan(30), 1); // previous cabinet
+
+        Assert.Throws<InvalidFileException>(() => CodeSignProvider.FromData(cab, fileName: "file.cab").HasSignature());
     }
 
     private byte[] Sign(byte[] data, X509Certificate2 certificate, ExistingSignatureBehavior behavior = ExistingSignatureBehavior.Replace)

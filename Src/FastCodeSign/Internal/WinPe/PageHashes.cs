@@ -95,6 +95,9 @@ internal static class PageHashes
             sections.Add((offset, size));
         }
 
+        // The table lists pages by file offset, which the section table does not have to follow
+        sections.Sort(static (a, b) => a.Offset.CompareTo(b.Offset));
+
         int pages = 1 + sections.Sum(x => (x.Size + pageSize - 1) / pageSize) + 1;
         byte[] table = new byte[checked(pages * entrySize)];
         byte[] zeroes = new byte[pageSize];
@@ -120,7 +123,7 @@ internal static class PageHashes
                 WriteEntry(offset + pos);
             }
 
-            end = offset + size;
+            end = Math.Max(end, offset + size);
         }
 
         // The last entry marks the end of the last section, with an empty hash

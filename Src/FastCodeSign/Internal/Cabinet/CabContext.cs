@@ -60,6 +60,9 @@ internal sealed class CabContext : IContext
         if (cabinetSize > (uint)data.Length)
             throw new InvalidFileException("The cabinet size is larger than the file.");
 
+        if (cabinetSize < HeaderSize)
+            throw new InvalidFileException("The cabinet size is smaller than its header.");
+
         int offset = HeaderSize;
         ushort headerReserve = 0;
         byte folderReserve = 0;
@@ -78,7 +81,8 @@ internal sealed class CabContext : IContext
             dataReserve = data[HeaderSize + 3];
             offset += 4 + headerReserve;
 
-            if (offset > data.Length)
+            // The reserved area is part of the cabinet data, which may be followed by a signature
+            if (offset > cabinetSize)
                 throw new InvalidFileException("The cabinet reserved area is truncated.");
 
             // The Authenticode record: two reserved bytes, the length of the rest (16), the signature offset and size, and 8 reserved bytes
