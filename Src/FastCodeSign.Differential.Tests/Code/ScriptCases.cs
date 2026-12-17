@@ -100,7 +100,7 @@ internal static class ScriptCases
             yield return new SigningCase($"ps1/keys/{key}-{hash.Name}", ".ps1", () => [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(keyText)], key, hash);
 
         foreach (KeyKind key in SigningKeys.UnusualCertificates)
-            yield return new SigningCase($"ps1/certificates/{key}", ".ps1", () => [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(keyText)], key, HashAlgorithmName.SHA256);
+            yield return new SigningCase($"ps1/certificates/{key}", ".ps1", () => [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(keyText)], key, HashAlgorithmName.SHA256) { BothRefuse = SigningKeys.IsExpired(key) };
 
         // RFC 3161 timestamps from the local authority, in UTF-8, UTF-16 and XML signature blocks
         foreach ((KeyKind key, HashAlgorithmName hash, HashAlgorithmName timestampHash) in SigningCase.TimestampMatrix)

@@ -60,26 +60,13 @@ internal static class DifferentialRunner
             if (windowsError == null)
                 failures.Add("The case expects Windows to refuse this input, but it signed it.");
 
-            if (oursError is not InvalidDataException)
-                failures.Add($"FastCodeSign was expected to refuse this input with InvalidDataException, but {(oursError == null ? "it signed it" : "threw " + oursError.GetType().Name + ": " + oursError.Message)}.");
+            // An expired certificate is not a fault of the input
+            Type refusal = SigningKeys.IsExpired(tc.Key) ? typeof(InvalidOperationException) : typeof(InvalidDataException);
+            if (oursError?.GetType() != refusal)
+                failures.Add($"FastCodeSign was expected to refuse this input with {refusal.Name}, but {(oursError == null ? "it signed it" : "threw " + oursError.GetType().Name + ": " + oursError.Message)}.");
         }
         else if (windowsError != null && oursError != null)
             failures.Add($"Both signers refused the input, so nothing was compared. Windows: {windowsError.Message} FastCodeSign threw {oursError.GetType().Name}: {oursError.Message}");
-        else if (windowsError != null && SigningKeys.IsExpired(tc.Key))
-        {
-            observed |= KnownDifference.SignsWithExpiredCertificate;
-
-            if (!KnownDifferences.IsTolerated(KnownDifference.SignsWithExpiredCertificate))
-                failures.Add($"Windows refused to sign with the expired certificate, but FastCodeSign signed it. Windows: {windowsError.Message}");
-
-            // With nothing to compare, FastCodeSign's signature must still be intact and its certificate expired to both verifiers
-            if (!Signers.WindowsAcceptsIntegrity(ours!, tc.Extension, out WinVerifyTrustResult result) && result != WinVerifyTrustResult.CERT_E_EXPIRED)
-                failures.Add($"WinVerifyTrust returns {result} for the FastCodeSign signature with the expired certificate; expected CERT_E_EXPIRED.");
-
-            CodeSignVerificationResult own = Signers.VerifyWithFastCodeSign(ours!, tc.Extension, certificate);
-            if (own.IntegrityStatus != SignatureIntegrityStatus.Valid || own.TrustStatus != CertificateTrustStatus.Untrusted)
-                failures.Add($"FastCodeSign verifies its signature with the expired certificate as integrity {own.IntegrityStatus}, trust {own.TrustStatus}; expected Valid and Untrusted.");
-        }
         else if (windowsError != null)
             failures.Add($"Windows refused to sign, but FastCodeSign signed it. Windows: {windowsError.Message}");
         else if (oursError != null)

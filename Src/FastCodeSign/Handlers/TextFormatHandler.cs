@@ -140,6 +140,8 @@ public abstract class TextFormatHandler(string commentStart, string commentEnd, 
 
     Signature IFormatHandler.CreateSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, IFormatOptions? formatOptions, Action<CmsSigner>? configureSigner)
     {
+        SigningCertificate.ThrowIfNotValidNow(signOptions.Certificate);
+
         CmsSigner signer = new CmsSigner(SubjectIdentifierType.IssuerAndSerialNumber, signOptions.Certificate, signOptions.PrivateKey)
         {
             DigestAlgorithm = signOptions.HashAlgorithm.ToOid()

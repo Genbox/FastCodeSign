@@ -155,6 +155,8 @@ public sealed class PeFormatHandler : IFormatHandler
 
     Signature IFormatHandler.CreateSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, IFormatOptions? formatOptions, Action<CmsSigner>? configureSigner)
     {
+        SigningCertificate.ThrowIfNotValidNow(signOptions.Certificate);
+
         CmsSigner signer = new CmsSigner(SubjectIdentifierType.IssuerAndSerialNumber, signOptions.Certificate, signOptions.PrivateKey)
         {
             DigestAlgorithm = signOptions.HashAlgorithm.ToOid()

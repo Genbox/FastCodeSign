@@ -19,12 +19,9 @@ internal static class MachCmsSigner
         HashAlgorithmName hashAlgo = signOptions.HashAlgorithm;
         X509Certificate2 cert = signOptions.Certificate;
 
-        // codesign finds no valid identity for a certificate outside its validity period, so it does not sign with it
-        DateTime now = DateTime.UtcNow;
-        if (now < cert.NotBefore.ToUniversalTime() || now > cert.NotAfter.ToUniversalTime())
-            throw new InvalidOperationException($"The signing certificate is valid from {cert.NotBefore:O} to {cert.NotAfter:O}, so it cannot sign now.");
+        // codesign finds no valid identity for a certificate outside its validity period, or without the code signing EKU, even one without an EKU extension
+        SigningCertificate.ThrowIfNotValidNow(cert);
 
-        // Nor for a certificate without the code signing EKU, even one without an EKU extension
         if (!cert.HasExtendedKeyUsage(CodeSigningEkuOid))
             throw new InvalidOperationException("The signing certificate does not have the code signing extended key usage, which Apple requires.");
 

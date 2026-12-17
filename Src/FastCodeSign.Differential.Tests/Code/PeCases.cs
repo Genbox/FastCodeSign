@@ -63,10 +63,10 @@ internal static class PeCases
 
             // Certificates issued by an intermediate CA, or with an unusual serial number, subject or EKU, or expired
             foreach (KeyKind key in SigningKeys.UnusualCertificates)
-                yield return new SigningCase($"{prefix}/certificates/{key}", ext, () => Fixture(kind), key, HashAlgorithmName.SHA256);
+                yield return new SigningCase($"{prefix}/certificates/{key}", ext, () => Fixture(kind), key, HashAlgorithmName.SHA256) { BothRefuse = SigningKeys.IsExpired(key) };
 
             // An expired certificate with a timestamp from after it expired is still expired
-            yield return new SigningCase($"{prefix}/certificates/RsaExpired-ts", ext, () => Fixture(kind), KeyKind.RsaExpired, HashAlgorithmName.SHA256, TimestampHash: HashAlgorithmName.SHA256);
+            yield return new SigningCase($"{prefix}/certificates/RsaExpired-ts", ext, () => Fixture(kind), KeyKind.RsaExpired, HashAlgorithmName.SHA256, TimestampHash: HashAlgorithmName.SHA256) { BothRefuse = true };
         }
 
         // 3) Other kinds of PE file: 32-bit executables, a .NET assembly, UEFI applications, other machine types, and optional headers with few data directories

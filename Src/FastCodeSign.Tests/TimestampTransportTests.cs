@@ -105,7 +105,10 @@ public class TimestampTransportTests
         DateTime signingTime = DateTime.UtcNow.AddDays(-7);
 
         CodeSignProvider provider = CreateProvider();
-        Signature signature = provider.CreateSignature(new SignOptions { Certificate = certificate });
+
+        // No certificate signs outside its validity period, so the signature is made with a valid one and the callback puts in the expired one, as if it were old
+        using X509Certificate2 current = CreateCertificate();
+        Signature signature = provider.CreateSignature(new SignOptions { Certificate = current }, null, signer => signer.Certificate = certificate);
         CmsSigner counterSigner = new CmsSigner(SubjectIdentifierType.IssuerAndSerialNumber, tsaCertificate);
         counterSigner.SignedAttributes.Add(new Pkcs9SigningTime(signingTime));
         signature.SignedCms.SignerInfos[0].ComputeCounterSignature(counterSigner);

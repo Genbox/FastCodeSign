@@ -32,10 +32,5 @@ internal enum KnownDifference
     /// without an EKU extension, or with other EKUs, it leaves it out. FastCodeSign always writes it. The attribute is optional (Authenticode PE specification,
     /// "Authenticode-Specific SignerInfo Authenticated Attributes"), so verifiers accept both.
     /// </summary>
-    StatementTypeWithoutCodeSigningEku = 128,
-
-    /// <summary>
-    /// Windows (SignerSignEx3) refuses to sign with an expired certificate. FastCodeSign signs, and the signature is valid but its certificate untrusted.
-    /// </summary>
-    SignsWithExpiredCertificate = 256
+    StatementTypeWithoutCodeSigningEku = 128
 }
