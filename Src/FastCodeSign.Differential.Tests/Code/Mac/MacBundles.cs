@@ -267,15 +267,14 @@ internal static class MacBundles
         }
     }
 
-    /// <summary>Signs the case with both signers and returns the known differences. Fails the test on any other difference.</summary>
-    internal static MacKnownDifference Run(BundleCase tc)
+    /// <summary>Signs the case with both signers and fails the test on any difference.</summary>
+    internal static void Run(BundleCase tc)
     {
         (string root, string source) = BuildNew(tc);
         string codesign = Copy(source, Path.Combine(root, "codesign"));
         string ours = Copy(source, Path.Combine(root, "fastcodesign"));
 
         List<string> failures = [];
-        MacKnownDifference observed = MacKnownDifference.None;
 
         try
         {
@@ -326,7 +325,6 @@ internal static class MacBundles
         }
 
         Workspace.Delete(Path.Combine(root, "x"));
-        return observed;
     }
 
     private static void Compare(List<string> failures, BundleCase tc, string codesign, string ours)

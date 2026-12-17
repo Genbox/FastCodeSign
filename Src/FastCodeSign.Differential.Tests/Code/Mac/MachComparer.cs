@@ -8,7 +8,7 @@ namespace Genbox.FastCodeSign.Differential.Tests.Code.Mac;
 
 /// <summary>
 /// Compares a file that codesign signed with the same file FastCodeSign signed. Everything must be equal byte for byte, except the signing time in the CMS,
-/// and with it the signature value, which each side's own key must verify, and the differences in <see cref="MacKnownDifference" />, each in its exact form.
+/// and with it the signature value, which each side's own key must verify.
 /// codesign writes the CMS in BER with indefinite lengths, so the CMS is compared by value.
 /// </summary>
 [System.Runtime.Versioning.SupportedOSPlatform("macos")]

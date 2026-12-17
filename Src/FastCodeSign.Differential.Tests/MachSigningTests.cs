@@ -13,5 +13,5 @@ public class MachSigningTests
 
     [Theory(Skip = "macOS with the Command Line Tools and passwordless sudo only", SkipUnless = nameof(IsMac))]
     [MemberData(nameof(Cases))]
-    public void SignaturesMatchCodesign(string id) => _ = MacDifferentialRunner.Run(MachCases.Get(id));
+    public void SignaturesMatchCodesign(string id) => MacDifferentialRunner.Run(MachCases.Get(id));
 }

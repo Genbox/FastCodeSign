@@ -10,8 +10,8 @@ namespace Genbox.FastCodeSign.Differential.Tests.Code.Mac;
 [SupportedOSPlatform("macos")]
 internal static class MacDifferentialRunner
 {
-    /// <summary>Runs the case and fails the test on any difference that is not tolerated. Returns the known differences it saw.</summary>
-    internal static MacKnownDifference Run(MachCase tc)
+    /// <summary>Runs the case and fails the test on any difference.</summary>
+    internal static void Run(MachCase tc)
     {
         X509Certificate2 certificate = SigningKeys.Get(tc.Key);
         byte[] input = tc.Input();
@@ -40,7 +40,6 @@ internal static class MacDifferentialRunner
         }
 
         List<string> failures = [];
-        MacKnownDifference observed = MacKnownDifference.None;
 
         if (tc.FastCodeSignRefuses != null)
         {
@@ -72,8 +71,6 @@ internal static class MacDifferentialRunner
             string artifacts = Workspace.SaveArtifacts($"mac/{tc.Id}", "", ("input", input), ("codesign", codesign), ("fastcodesign", ours));
             Assert.Fail($"{tc.Id}:\n  - {string.Join("\n  - ", failures)}\nFiles: {artifacts}");
         }
-
-        return observed;
     }
 
     private static void CrossVerify(List<string> failures, byte[] codesign, byte[] ours, X509Certificate2 certificate, MachCase tc)

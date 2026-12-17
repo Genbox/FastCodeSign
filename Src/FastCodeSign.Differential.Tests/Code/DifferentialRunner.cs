@@ -15,8 +15,8 @@ namespace Genbox.FastCodeSign.Differential.Tests.Code;
 [SupportedOSPlatform("windows")]
 internal static class DifferentialRunner
 {
-    /// <summary>Runs the case and fails the test on any difference that is not tolerated. Returns the known differences it saw.</summary>
-    internal static KnownDifference Run(SigningCase tc, FileFormat format)
+    /// <summary>Runs the case and fails the test on any difference.</summary>
+    internal static void Run(SigningCase tc, FileFormat format)
     {
         X509Certificate2 certificate = SigningKeys.Get(tc.Key);
         byte[] input = tc.Input();
@@ -45,7 +45,6 @@ internal static class DifferentialRunner
         }
 
         List<string> failures = [];
-        KnownDifference observed = KnownDifference.None;
 
         if (tc.FastCodeSignRefuses != null)
         {
@@ -85,15 +84,11 @@ internal static class DifferentialRunner
             CrossVerify(windows!, ours!, tc, certificate, failures);
         }
 
-        if (observed != KnownDifference.None)
-            TestContext.Current.TestOutputHelper?.WriteLine($"Tolerated known differences: {observed}");
-
         if (failures.Count == 0)
-            return observed;
+            return;
 
         string artifacts = Workspace.SaveArtifacts(tc.Id, tc.Extension, ("input", input), ("windows", windows), ("fastcodesign", ours));
         Assert.Fail($"{tc.Id}:{Environment.NewLine}- {string.Join(Environment.NewLine + "- ", failures)}{Environment.NewLine}Files: {artifacts}");
-        return observed;
     }
 
     private static void CompareOutputs(byte[] windows, byte[] ours, SigningCase tc, FileFormat format, List<string> failures)
@@ -178,7 +173,7 @@ internal static class DifferentialRunner
     }
 
     /// <summary>
-    /// The marker lines, the comment decoration of every line and the wrapping must match Windows. The CMS lengths differ while known differences remain,
+    /// The marker lines, the comment decoration of every line and the wrapping must match Windows. The CMS lengths can differ, as ECDSA signatures and timestamp tokens vary in length,
     /// so runs of identical full-length lines are collapsed into one, and the last Base64 line, whose length follows from the CMS length, is described without it.
     /// </summary>
     private static void CompareBlockLayout(byte[] windows, int windowsStart, byte[] ours, int oursStart, List<string> failures)

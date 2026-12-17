@@ -71,12 +71,6 @@ public class MachTamperTests
             _ => false
         };
 
-        if (!ok && !codesign && ours && change.Known != MacKnownDifference.None && MacKnownDifferences.IsTolerated(change.Known))
-        {
-            TestContext.Current.TestOutputHelper?.WriteLine($"Tolerated known difference: {change.Known}");
-            return;
-        }
-
         if (!ok)
         {
             string artifacts = Workspace.SaveArtifacts($"mac-tamper/{input}/{mutation}", "", ("signed", signed.Signed), ("tampered", tampered));

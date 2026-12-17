@@ -16,7 +16,7 @@ public class MacBundleTests
 
     [Theory(Skip = "macOS with the Command Line Tools and passwordless sudo only", SkipUnless = nameof(IsMac))]
     [MemberData(nameof(Cases))]
-    public void BundlesMatchCodesign(string id) => _ = MacBundles.Run(MacBundles.Get(id));
+    public void BundlesMatchCodesign(string id) => MacBundles.Run(MacBundles.Get(id));
 
     /// <summary>Signs the bundle with FastCodeSign and with codesign, changes each copy, and requires both verifiers to reach the verdict the mutation expects on both copies.</summary>
     [Theory(Skip = "macOS with the Command Line Tools and passwordless sudo only", SkipUnless = nameof(IsMac))]
