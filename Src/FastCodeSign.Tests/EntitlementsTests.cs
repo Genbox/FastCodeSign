@@ -12,6 +12,21 @@ public class EntitlementsTests
         Assert.Equal((uint)blob.Length, BinaryPrimitives.ReadUInt32BigEndian(blob.AsSpan(4)));
     }
 
+    /// <summary>codesign embeds the entitlements file as given, so the XML keeps the keys in the order they were added, also after one is removed.</summary>
+    [Fact]
+    public void EncodeAsXml_KeepsInsertionOrder()
+    {
+        Entitlements entitlements = new Entitlements();
+        entitlements.Add("z.last", true);
+        entitlements.Add("b.removed", true);
+        entitlements.Add("a.first", "value");
+        entitlements.Remove("b.removed");
+        entitlements.Add("m.added", true);
+
+        string xml = System.Text.Encoding.UTF8.GetString(entitlements.EncodeAsXml().AsSpan(8));
+        Assert.Equal("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>z.last</key>\n\t<true/>\n\t<key>a.first</key>\n\t<string>value</string>\n\t<key>m.added</key>\n\t<true/>\n</dict>\n</plist>\n", xml);
+    }
+
     [Fact]
     public void EncodeAsDer_WritesBlobLength()
     {

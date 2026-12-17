@@ -7,7 +7,7 @@ namespace Genbox.FastCodeSign.Internal.MachObject;
 
 internal static class PListSerializer
 {
-    internal static byte[] Serialize(Dictionary<string, object> values)
+    internal static byte[] Serialize(IDictionary<string, object> values)
     {
         using MemoryStream stream = new MemoryStream();
         Serialize(values, stream);
@@ -24,9 +24,10 @@ internal static class PListSerializer
     /// Writes the property list exactly as CoreFoundation's XML writer does (_CFGenerateXMLPropertyListToData in CFPropertyList.c), which codesign uses for the
     /// resource seal: tab indents, dictionary keys sorted in code unit order, "&lt;true/&gt;", empty containers as "&lt;dict/&gt;", base64 data on lines of its
     /// own, and only &amp;, &lt; and &gt; escaped. The seal is hashed into the CodeDirectory, so the bytes, not only the values, decide whether a bundle signed by
-    /// FastCodeSign is identical to one signed by codesign.
+    /// FastCodeSign is identical to one signed by codesign. An <see cref="OrderedDictionary{TKey,TValue}" /> keeps its own order, for a file that codesign embeds
+    /// as it is given, such as the entitlements.
     /// </summary>
-    internal static void Serialize(Dictionary<string, object> dict, Stream stream)
+    internal static void Serialize(IDictionary<string, object> dict, Stream stream)
     {
         StringBuilder sb = new StringBuilder();
         sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
@@ -218,8 +219,13 @@ internal static class PListSerializer
                 WriteArray(sb, objArrVal, indent);
                 break;
 
+            case OrderedDictionary<string, object> orderedVal:
+                WriteDictionary(sb, orderedVal, indent);
+                break;
+
             case Dictionary<string, object> dictVal:
-                WriteDictionary(sb, dictVal, indent);
+                // CFStringCompare without options orders by UTF-16 code unit
+                WriteDictionary(sb, dictVal.OrderBy(x => x.Key, StringComparer.Ordinal).ToArray(), indent);
                 break;
 
             case double doubleVal:
@@ -235,9 +241,9 @@ internal static class PListSerializer
         }
     }
 
-    private static void WriteDictionary(StringBuilder sb, Dictionary<string, object> dict, int indent)
+    private static void WriteDictionary(StringBuilder sb, IReadOnlyCollection<KeyValuePair<string, object>> pairs, int indent)
     {
-        if (dict.Count == 0)
+        if (pairs.Count == 0)
         {
             sb.Append("<dict/>\n");
             return;
@@ -245,8 +251,7 @@ internal static class PListSerializer
 
         sb.Append("<dict>\n");
 
-        // CFStringCompare without options orders by UTF-16 code unit
-        foreach (KeyValuePair<string, object> pair in dict.OrderBy(x => x.Key, StringComparer.Ordinal))
+        foreach (KeyValuePair<string, object> pair in pairs)
         {
             sb.Append('\t', indent + 1).Append("<key>");
             AppendEscaped(sb, pair.Key);

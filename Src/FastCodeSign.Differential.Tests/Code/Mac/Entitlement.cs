@@ -16,14 +16,4 @@ internal sealed record Entitlement(string Key, object Value)
         string[] a => $"<array>\n\t\t{string.Join("\n\t\t", a.Select(x => $"<string>{System.Security.SecurityElement.Escape(x)}</string>"))}\n\t</array>",
         _ => throw new NotSupportedException(Value.GetType().Name)
     };
-
-    /// <summary>A canonical form of the value, to compare values read back from a plist.</summary>
-    internal string Canonical() => Value switch
-    {
-        bool b => b ? "true" : "false",
-        string s => "string:" + s,
-        int i => "integer:" + i.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        string[] a => "array:[" + string.Join('|', a) + "]",
-        _ => throw new NotSupportedException(Value.GetType().Name)
-    };
 }

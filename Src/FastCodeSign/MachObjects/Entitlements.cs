@@ -7,12 +7,14 @@ namespace Genbox.FastCodeSign.MachObjects;
 
 public class Entitlements
 {
-    private readonly Dictionary<string, object> _values = new Dictionary<string, object>(StringComparer.Ordinal);
+    // codesign embeds the entitlements file as it is given, so the XML keeps the keys in the order they were added
+    private readonly OrderedDictionary<string, object> _values = new OrderedDictionary<string, object>(StringComparer.Ordinal);
 
     public bool Contains(string identifier) => _values.ContainsKey(identifier);
 
     internal bool IsEnabled(string identifier) => _values.TryGetValue(identifier, out object? value) && value is true;
 
+    /// <summary>Adds an entitlement. The XML entitlements list the keys in the order they were added, as codesign embeds an entitlements file as it is given.</summary>
     public void Add(string identifier, object value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(identifier);

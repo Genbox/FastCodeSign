@@ -2,7 +2,6 @@ using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
-using System.Xml.Linq;
 using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace Genbox.FastCodeSign.Differential.Tests.Code.Mac;
@@ -20,7 +19,6 @@ internal static class MachComparer
     private const string ContentTypeOid = "1.2.840.113549.1.9.3";
     private const string CdHashesPlistOid = "1.2.840.113635.100.9.1";
     private const string CdHashesOid = "1.2.840.113635.100.9.2";
-    private const uint EntitlementsSlot = 5;
     private const int CmsSizeEstimate = 18000;
 
     private static readonly byte[] DerNull = [0x05, 0x00];
@@ -228,20 +226,16 @@ internal static class MachComparer
         if (cSlots != oSlots)
             diffs.Add($"{name} blobs: codesign [{cSlots}], FastCodeSign [{oSlots}]");
 
-        bool entitlementsFormat = false;
         foreach (MachLayout.Blob cb in cs.Blobs.Where(x => x.Magic != MachLayout.CodeDirectoryMagic && x.Slot != MachLayout.CmsSlot))
         {
             MachLayout.Blob? ob = os.Blobs.FirstOrDefault(x => x.Slot == cb.Slot);
             if (ob == null || cb.Data.AsSpan().SequenceEqual(ob.Data))
                 continue;
 
-            if (cb.Slot == EntitlementsSlot && IsSameEntitlements(tc, cb.Data, ob.Data) && Tolerate(MacKnownDifference.EntitlementsXmlFormat, ref observed))
-                entitlementsFormat = true;
-            else
-                CheckBytes(diffs, $"{name} {SlotName(cb.Slot)}", cb.Data, ob.Data);
+            CheckBytes(diffs, $"{name} {SlotName(cb.Slot)}", cb.Data, ob.Data);
         }
 
-        CodeDirectoryContext context = new CodeDirectoryContext(patchedOffsets, entitlementsFormat);
+        CodeDirectoryContext context = new CodeDirectoryContext(patchedOffsets);
         bool directoriesEqual = true;
 
         foreach (MachLayout.Blob cb in cs.Blobs.Where(x => x.Magic == MachLayout.CodeDirectoryMagic))
@@ -357,46 +351,7 @@ internal static class MachComparer
             diffs.Add($"{name} signature space is not zero after the SuperBlob");
     }
 
-    /// <summary>
-    /// The entitlements XML differs only in format when codesign's blob is the file the harness gave it, FastCodeSign's is a property list with the same keys,
-    /// each set to true, and the DER entitlements are equal (checked as a blob of its own).
-    /// </summary>
-    private static bool IsSameEntitlements(MachCase tc, byte[] codesign, byte[] ours)
-    {
-        if (tc.Entitlements == null || !codesign.AsSpan(8).SequenceEqual(System.Text.Encoding.UTF8.GetBytes(MacSigners.EntitlementsPlist(tc.Entitlements))))
-            return false;
-
-        try
-        {
-            XElement dict = XDocument.Parse(System.Text.Encoding.UTF8.GetString(ours, 8, ours.Length - 8)).Root?.Element("dict") ?? throw new InvalidDataException("No dict.");
-            XElement[] items = [.. dict.Elements()];
-            if (items.Length % 2 != 0)
-                return false;
-
-            string[] keys = [.. items.Where((_, i) => i % 2 == 0).Select(x => x.Name.LocalName == "key" ? x.Value : "")];
-            string?[] values = [.. items.Where((_, i) => i % 2 == 1).Select(Canonical)];
-            // FastCodeSign writes the keys sorted, as CoreFoundation does
-            Entitlement[] sorted = [.. tc.Entitlements.OrderBy(x => x.Key, StringComparer.Ordinal)];
-            return keys.SequenceEqual(sorted.Select(x => x.Key)) && values.SequenceEqual(sorted.Select(x => x.Canonical()));
-        }
-        catch (System.Xml.XmlException)
-        {
-            return false;
-        }
-
-        // The same canonical form as Entitlement.Canonical, or null for anything else
-        static string? Canonical(XElement e) => e.Name.LocalName switch
-        {
-            "true" when !e.HasElements => "true",
-            "false" when !e.HasElements => "false",
-            "string" => "string:" + e.Value,
-            "integer" => "integer:" + e.Value,
-            "array" when e.Elements().All(x => x.Name.LocalName == "string") => "array:[" + string.Join('|', e.Elements().Select(x => x.Value)) + "]",
-            _ => null
-        };
-    }
-
-    private sealed record CodeDirectoryContext(HashSet<int> PatchedOffsets, bool EntitlementsFormat);
+    private sealed record CodeDirectoryContext(HashSet<int> PatchedOffsets);
 
     private static void CompareCodeDirectory(List<string> diffs, string name, byte[] c, byte[] o, CodeDirectoryContext ctx)
     {
@@ -423,16 +378,7 @@ internal static class MachComparer
         {
             byte[]? ch = slot <= cd.SpecialSlots.Length ? cd.SpecialSlots[slot - 1] : null;
             byte[]? oh = slot <= od.SpecialSlots.Length ? od.SpecialSlots[slot - 1] : null;
-            if (ch.AsSpan().SequenceEqual(oh))
-                continue;
-
-            bool known = slot switch
-            {
-                (int)EntitlementsSlot => ctx.EntitlementsFormat && ch != null && oh != null,
-                _ => false
-            };
-
-            if (!known)
+            if (!ch.AsSpan().SequenceEqual(oh))
                 fields.Add($"special slot {slot} ({SpecialSlotName(slot)}) codesign {Hex(ch)}, FastCodeSign {Hex(oh)}");
         }
 
