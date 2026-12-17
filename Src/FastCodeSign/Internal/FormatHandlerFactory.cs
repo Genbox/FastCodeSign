@@ -15,7 +15,9 @@ internal static class FormatHandlerFactory
         new PowerShellXmlFormatHandler(), //Before the manifest handler, as XML files can contain '@{' in script blocks
         new PowerShellManifestFormatHandler(),
         new PowerShellScriptFormatHandler(), //This is here because it matches everything
-        new PowerShellModuleFormatHandler()
+        new PowerShellModuleFormatHandler(),
+        new VbScriptFormatHandler(), //Text files without a header to tell them apart, so only their extension selects them
+        new JScriptFormatHandler()
     ];
 
     public static IFormatHandler? Get(ReadOnlySpan<byte> span, string? ext, bool skipExtCheck)

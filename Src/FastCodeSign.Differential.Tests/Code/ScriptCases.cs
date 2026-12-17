@@ -139,5 +139,76 @@ internal static class ScriptCases
         yield return new SigningCase("ps1/remove/unsigned", ".ps1", KeyScript, KeyKind.Rsa2048, HashAlgorithmName.SHA256, typeof(InvalidOperationException), true, RemoveParts: SignatureParts.UnsignedAttributes);
 
         yield return new SigningCase("ps1/timestamp/resign-over-timestamped-windows-signature", ".ps1", () => Signers.SignWithWindows([.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(keyText)], ".ps1", SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384, HashAlgorithmName.SHA384), KeyKind.Rsa2048, HashAlgorithmName.SHA256, TimestampHash: HashAlgorithmName.SHA256);
+
+        foreach (SigningCase wsh in BuildWsh())
+            yield return wsh;
+    }
+
+    /// <summary>Windows Script Host scripts, which the WSH SIP (wshext.dll) signs: VBScript and JScript, in the encodings Windows recognizes.</summary>
+    private static IEnumerable<SigningCase> BuildWsh()
+    {
+        Dictionary<string, (string[] Lines, string Comment)> templates = new Dictionary<string, (string[] Lines, string Comment)>(StringComparer.Ordinal)
+        {
+            [".vbs"] = (["Option Explicit", "Dim name", "name = \"World\"", "WScript.Echo \"Hello \" & name"], "' "),
+            [".js"] = (["var name = 'World';", "WScript.Echo('Hello ' + name);"], "// ")
+        };
+
+        (string Name, Func<string, byte[]> Encode, bool NonAscii, Type? Refuses)[] encodings =
+        [
+            ("utf8-bom", s => [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(s)], false, null),
+            ("utf8-bom-nonascii", s => [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(s)], true, null),
+            ("ascii", Encoding.ASCII.GetBytes, false, null),
+            ("utf16le-bom", s => [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes(s)], false, null),
+            ("utf16le-bom-nonascii", s => [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes(s)], true, null),
+            ("utf16be-bom", s => [.. Encoding.BigEndianUnicode.GetPreamble(), .. Encoding.BigEndianUnicode.GetBytes(s)], false, null),
+            // Without a BOM, Windows decodes the file with the system ANSI code page. FastCodeSign refuses non-ASCII text in it rather than guess the code page.
+            ("utf8-nobom-nonascii", Encoding.UTF8.GetBytes, true, typeof(InvalidDataException)),
+            ("ansi-nonascii", s => Encoding.Latin1.GetBytes(s.Replace('✓', 'x')), true, typeof(InvalidDataException))
+        ];
+
+        foreach ((string ext, (string[] lines, string comment)) in templates)
+        {
+            string Text(bool nonAscii, string newline, bool finalNewline)
+            {
+                string text = string.Join(newline, nonAscii ? [comment + NonAscii, .. lines] : lines);
+                return finalNewline ? text + newline : text;
+            }
+
+            foreach ((string name, Func<string, byte[]> encode, bool nonAscii, Type? refuses) in encodings)
+            {
+                foreach ((string nlName, string newline) in new[] { ("crlf", "\r\n"), ("lf", "\n") })
+                {
+                    foreach (bool finalNewline in new[] { true, false })
+                    {
+                        string text = Text(nonAscii, newline, finalNewline);
+                        yield return new SigningCase($"{ext[1..]}/{name}/{nlName}{(finalNewline ? "" : "-no-final-newline")}", ext, () => encode(text), KeyKind.Rsa2048, HashAlgorithmName.SHA256, refuses);
+                    }
+                }
+            }
+
+            string plain = Text(false, "\r\n", true);
+            byte[] Plain() => Encoding.ASCII.GetBytes(plain);
+            static byte[] WindowsSigned(byte[] input, string extension, HashAlgorithmName? timestampHash = null) => Signers.SignWithWindows(input, extension, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384, timestampHash);
+
+            foreach ((KeyKind key, HashAlgorithmName hash) in SigningCase.KeyMatrix)
+                yield return new SigningCase($"{ext[1..]}/keys/{key}-{hash.Name}", ext, Plain, key, hash);
+
+            yield return new SigningCase($"{ext[1..]}/certificates/{nameof(KeyKind.RsaChain)}", ext, Plain, KeyKind.RsaChain, HashAlgorithmName.SHA256);
+            yield return new SigningCase($"{ext[1..]}/timestamp/Rsa2048-SHA256-ts-SHA384", ext, Plain, KeyKind.Rsa2048, HashAlgorithmName.SHA256, TimestampHash: HashAlgorithmName.SHA384);
+            yield return new SigningCase($"{ext[1..]}/timestamp/EcdsaP256-SHA256-ts-SHA256", ext, Plain, KeyKind.EcdsaP256, HashAlgorithmName.SHA256, TimestampHash: HashAlgorithmName.SHA256);
+            yield return new SigningCase($"{ext[1..]}/description/both", ext, Plain, KeyKind.Rsa2048, HashAlgorithmName.SHA256, Description: "FastCodeSign test script", DescriptionUrl: new Uri("https://example.com/info"));
+            yield return new SigningCase($"{ext[1..]}/resign-over-windows-signature", ext, () => WindowsSigned(Plain(), ext), KeyKind.Rsa2048, HashAlgorithmName.SHA256);
+            yield return new SigningCase($"{ext[1..]}/resign-over-windows-signature-utf16le", ext, () => WindowsSigned([.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes(plain)], ext), KeyKind.Rsa2048, HashAlgorithmName.SHA256);
+            // The WSH SIP cannot nest signatures: Windows refuses signtool /as with E_NOINTERFACE
+            yield return new SigningCase($"{ext[1..]}/append/over-windows-signature", ext, () => WindowsSigned(Plain(), ext), KeyKind.Rsa2048, HashAlgorithmName.SHA256, BothRefuse: true, Append: true);
+            yield return new SigningCase($"{ext[1..]}/timestamp-signed/primary", ext, () => WindowsSigned(Plain(), ext), KeyKind.Rsa3072, HashAlgorithmName.SHA384, TimestampHash: HashAlgorithmName.SHA256, TimestampIndex: 0);
+            yield return new SigningCase($"{ext[1..]}/remove/u/timestamp", ext, () => WindowsSigned(Plain(), ext, HashAlgorithmName.SHA256), KeyKind.Rsa3072, HashAlgorithmName.SHA384, RemoveParts: SignatureParts.UnsignedAttributes);
+            // Windows refuses an empty script ("The parameter is incorrect"), and FastCodeSign has no handler for it
+            yield return new SigningCase($"{ext[1..]}/empty", ext, () => [], KeyKind.Rsa2048, HashAlgorithmName.SHA256, typeof(InvalidOperationException), true);
+
+            // The description changes the CMS length 2 bytes at a time, so the last Base64 line takes every length, including those Windows appends to the line before it
+            for (int length = 1; length <= 24; length++)
+                yield return new SigningCase($"{ext[1..]}/description/length-{length}", ext, Plain, KeyKind.Rsa2048, HashAlgorithmName.SHA256, Description: new string('d', length));
+        }
     }
 }

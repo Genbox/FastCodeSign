@@ -219,14 +219,14 @@ internal static class DifferentialRunner
                 string line = lines[i];
                 string described;
 
-                if (line.Contains("SIG #", StringComparison.Ordinal) || line.Length == 0)
+                if (line.Contains("signature block", StringComparison.Ordinal) || line.Length == 0)
                     described = line.Replace("\r", "\\r", StringComparison.Ordinal);
                 else
                 {
-                    // The comment decoration around the Base64: "# " for scripts, "<!-- " and " -->" for XML
-                    int first = line.AsSpan().IndexOfAnyExcept(" #<!-");
+                    // The comment decoration around the Base64: "# " for PowerShell scripts, "<!-- " and " -->" for XML, and "'' SIG '' " and "// SIG // " for WSH
+                    int first = CommentPrefix(line).Length;
                     int last = line.TrimEnd('\r').TrimEnd(" ->".ToCharArray()).Length;
-                    bool lastBase64Line = i + 1 < lines.Length && lines[i + 1].Contains("SIG # End", StringComparison.Ordinal);
+                    bool lastBase64Line = i + 1 < lines.Length && lines[i + 1].Contains("End signature block", StringComparison.Ordinal);
                     string length = lastBase64Line ? "the rest" : (last - first).ToString(CultureInfo.InvariantCulture);
                     described = $"'{line[..first]}' + {length} Base64 chars + '{line[last..].Replace("\r", "\\r", StringComparison.Ordinal)}'";
                 }
@@ -309,12 +309,12 @@ internal static class DifferentialRunner
         static string Chains(CodeSignVerificationResult result) => string.Join("; ", result.Signers.Select(x => $"[{string.Join(", ", x.ChainStatuses.Select(s => s.Status))}]"));
     }
 
-    /// <summary>Finds the start of the line holding the "SIG # Begin signature block" marker, in the script's own encoding.</summary>
+    /// <summary>Finds the start of the line holding the "Begin signature block" marker, in the script's own encoding.</summary>
     private static int FindSignatureBlock(byte[] data, string extension)
     {
         Encoding encoding = DetectEncoding(data);
         string text = encoding.GetString(data);
-        int marker = text.IndexOf("SIG # Begin signature block", StringComparison.Ordinal);
+        int marker = text.IndexOf("Begin signature block", StringComparison.Ordinal);
 
         if (marker < 0)
             throw new InvalidDataException($"No signature block found in the {extension} output.");
@@ -329,19 +329,21 @@ internal static class DifferentialRunner
     private static byte[] ExtractScriptCms(byte[] data, string extension)
     {
         string text = DetectEncoding(data).GetString(data);
-        int begin = text.IndexOf("SIG # Begin signature block", StringComparison.Ordinal);
-        int end = text.IndexOf("SIG # End signature block", begin + 1, StringComparison.Ordinal);
+        int begin = text.IndexOf("Begin signature block", StringComparison.Ordinal);
+        int end = text.IndexOf("End signature block", begin + 1, StringComparison.Ordinal);
 
         if (begin < 0 || end < 0)
             throw new InvalidDataException($"No signature block found in the {extension} output.");
 
-        // Script lines are "# <base64>", XML lines are "<!-- <base64> -->"
+        // Script lines are "# <base64>", XML lines are "<!-- <base64> -->", WSH lines "'' SIG '' <base64>" and "// SIG // <base64>"
         StringBuilder base64 = new StringBuilder();
         foreach (string line in text[(text.IndexOf('\n', begin) + 1)..text.LastIndexOf('\n', end)].Split('\n'))
-            base64.Append(line.Trim().TrimStart('#', '<', '!', '-').TrimEnd('>', '-').Trim());
+            base64.Append(line[CommentPrefix(line).Length..].Trim().TrimEnd('>', '-').Trim());
 
         return Convert.FromBase64String(base64.ToString());
     }
+
+    private static string CommentPrefix(string line) => Array.Find(["'' SIG '' ", "// SIG // ", "<!-- ", "# "], x => line.StartsWith(x, StringComparison.Ordinal)) ?? "";
 
     private static Encoding DetectEncoding(byte[] data)
     {

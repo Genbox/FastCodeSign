@@ -1,7 +1,9 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Genbox.FastCodeSign.Internal.Native;
 using Genbox.FastCodeSign.Internal.Native.Structs;
+using Microsoft.Win32.SafeHandles;
 
 namespace Genbox.FastCodeSign.Native.Authenticode;
 
@@ -10,6 +12,7 @@ namespace Genbox.FastCodeSign.Native.Authenticode;
 /// with CryptMsgGetParam and writes it back through the SIP.
 /// </summary>
 [SupportedOSPlatform("windows")]
+[SuppressMessage("Blocker Bug", "S3869:\"SafeHandle.DangerousGetHandle\" should not be called", Justification = "The handle outlives every call that uses it")]
 public static class AuthenticodeEditor
 {
     /// <summary>Removes parts of the primary signature of a signed file.</summary>
@@ -20,8 +23,9 @@ public static class AuthenticodeEditor
     {
         ArgumentNullException.ThrowIfNull(path);
 
-        // Without a handle, the SIP opens the file by name
-        IntPtr handle = IntPtr.Zero;
+        // The WSH SIP reads and writes only through the handle
+        using SafeFileHandle file = File.OpenHandle(path, FileMode.Open, FileAccess.ReadWrite);
+        IntPtr handle = file.DangerousGetHandle();
 
         if (!Win32Native.CryptSIPRetrieveSubjectGuid(path, handle, out Guid subject))
             throw new InvalidOperationException($"CryptSIPRetrieveSubjectGuid failed: {Marshal.GetLastPInvokeErrorMessage()}");
@@ -43,8 +47,10 @@ public static class AuthenticodeEditor
 
             uint encoding = 0;
             uint size = 0;
+
+            // The WSH SIP does not report the size without a buffer, so it gets one large enough for any signature
             if (dispatch.pfGet(&info, &encoding, 0, &size, null) == 0)
-                throw new InvalidOperationException($"The SIP cannot read the signature: {Marshal.GetLastPInvokeErrorMessage()}");
+                size = 1 << 20;
 
             byte[] signature = new byte[size];
             fixed (byte* pSignature = signature)

@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Buffers.Text;
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
@@ -17,16 +18,30 @@ using Genbox.FastCodeSign.Models;
 namespace Genbox.FastCodeSign.Handlers;
 
 [SuppressMessage("Design", "CA1033:Interface methods should be callable by child types")]
-public abstract class TextFormatHandler(string commentStart, string commentEnd, Encoding? encoding) : IFormatHandler
+public abstract class TextFormatHandler : IFormatHandler
 {
-    private const int PerLineChars = 64;
     private static readonly SearchValues<byte> Base64Chars = SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/="u8);
+
+    private readonly string _commentStart;
+    private readonly string _commentEnd;
+    private readonly Encoding? _encoding;
+    private readonly TextSignatureLayout _layout;
+
+    protected TextFormatHandler(string commentStart, string commentEnd, Encoding? encoding) : this(commentStart, commentEnd, encoding, TextSignatureLayout.PowerShell) {}
+
+    private protected TextFormatHandler(string commentStart, string commentEnd, Encoding? encoding, TextSignatureLayout layout)
+    {
+        _commentStart = commentStart;
+        _commentEnd = commentEnd;
+        _encoding = encoding;
+        _layout = layout;
+    }
 
     public abstract int MinValidSize { get; }
     public abstract string[] ValidExt { get; }
     public abstract bool IsValidHeader(ReadOnlySpan<byte> data);
 
-    IContext IFormatHandler.GetContext(ReadOnlySpan<byte> data) => TextContext.Create(data, commentStart, commentEnd, encoding);
+    IContext IFormatHandler.GetContext(ReadOnlySpan<byte> data) => TextContext.Create(data, _commentStart, _commentEnd, _encoding, _layout);
 
     public ReadOnlySpan<byte> ExtractSignature(IContext context, ReadOnlySpan<byte> data)
     {
@@ -54,7 +69,7 @@ public abstract class TextFormatHandler(string commentStart, string commentEnd, 
         TextContext obj = (TextContext)context;
 
         //The PowerShell SIP refuses to sign UTF-16 big-endian files ("The data is invalid") and WinVerifyTrust reports them as unsigned
-        if (obj.Encoding.CodePage == 1201)
+        if (obj.Encoding.CodePage == 1201 && !_layout.SupportsUtf16BigEndian)
             throw new InvalidDataException("Windows does not support Authenticode signatures in UTF-16 big-endian files. Save the file as UTF-16 little-endian or UTF-8.");
 
         //If the data is signed, we omit the signature
@@ -63,10 +78,12 @@ public abstract class TextFormatHandler(string commentStart, string commentEnd, 
 
         //Windows decodes such files with the system ANSI code page. It is only the same on all systems when the data is ASCII.
         if (obj.UsesAnsiCodePage && data.ContainsAnyExceptInRange((byte)0, (byte)0x7F))
-            throw new InvalidDataException("The file has no BOM and does not start with UTF-8 text, so Windows decodes it with the system ANSI code page. Specify the encoding or save the file with a BOM.");
+            throw new InvalidDataException(_layout.DetectsUtf8WithoutBom
+                ? "The file has no BOM and does not start with UTF-8 text, so Windows decodes it with the system ANSI code page. Specify the encoding or save the file with a BOM."
+                : "The file has no BOM, so Windows decodes it with the system ANSI code page. Specify the encoding or save the file with a BOM.");
 
-        //If the input data is not UTF-16, we need to convert it to UTF-16.
-        if (obj.Encoding.CodePage is not (1200 or 1201))
+        //The digest covers UTF-16 little-endian text, so convert anything else
+        if (obj.Encoding.CodePage != 1200)
         {
             try
             {
@@ -78,8 +95,20 @@ public abstract class TextFormatHandler(string commentStart, string commentEnd, 
             }
         }
 
+        //The WSH SIP hashes the decoded text, without the BOM
+        if (!_layout.HashesBom && data.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xFE]))
+            data = data[2..];
+
         using IncrementalHash hasher = IncrementalHash.CreateHash(hashAlgorithm);
         hasher.AppendData(data);
+
+        if (_layout.HashesCharCount)
+        {
+            Span<byte> charCount = stackalloc byte[4];
+            BinaryPrimitives.WriteInt32LittleEndian(charCount, data.Length / 2);
+            hasher.AppendData(charCount);
+        }
+
         return hasher.GetHashAndReset();
     }
 
@@ -98,8 +127,8 @@ public abstract class TextFormatHandler(string commentStart, string commentEnd, 
     void IFormatHandler.WriteSignature(IContext context, IAllocation allocation, Signature signature)
     {
         TextContext obj = (TextContext)context;
-        Span<byte> startComment = obj.Encoding.GetBytes(commentStart);
-        Span<byte> endComment = obj.Encoding.GetBytes(commentEnd);
+        Span<byte> startComment = obj.Encoding.GetBytes(_commentStart);
+        Span<byte> endComment = obj.Encoding.GetBytes(_commentEnd);
         Span<byte> newLine = obj.Encoding.GetBytes(TextContext.NewLine);
 
         byte[] encoded = signature.SignedCms.Encode();
@@ -166,7 +195,7 @@ public abstract class TextFormatHandler(string commentStart, string commentEnd, 
 
         configureSigner?.Invoke(signer);
 
-        SpcIndirectDataContent dataContent = new SpcIndirectDataContent(new SpcSipInfo(65536, SpcSipInfo.SecurityProviderGuid).Encode(),
+        SpcIndirectDataContent dataContent = new SpcIndirectDataContent(_layout.SipInfo.Encode(),
             SpcSipInfo.ObjectIdentifier,
             signer.DigestAlgorithm,
             hash,
@@ -175,7 +204,16 @@ public abstract class TextFormatHandler(string commentStart, string commentEnd, 
         return new Signature(AuthenticodeCms.Sign(dataContent, signer, signOptions.Silent), null);
     }
 
-    private static void WriteUtf8(TextContext obj, IAllocation allocation, ReadOnlySpan<byte> startComment, ReadOnlySpan<byte> endComment, ReadOnlySpan<byte> newLine, byte[] encoded)
+    //A last line of a few characters is appended to the line before it, as the WSH SIP writes it
+    private int LineLength(int remaining) => remaining <= _layout.LineLength + _layout.LastLineMerge ? remaining : _layout.LineLength;
+
+    private int LineCount(int base64Length)
+    {
+        int lineCount = ((base64Length + _layout.LineLength) - 1) / _layout.LineLength;
+        return lineCount > 1 && base64Length - ((lineCount - 1) * _layout.LineLength) <= _layout.LastLineMerge ? lineCount - 1 : lineCount;
+    }
+
+    private void WriteUtf8(TextContext obj, IAllocation allocation, ReadOnlySpan<byte> startComment, ReadOnlySpan<byte> endComment, ReadOnlySpan<byte> newLine, byte[] encoded)
     {
         Span<byte> data = allocation.GetSpan();
 
@@ -187,7 +225,7 @@ public abstract class TextFormatHandler(string commentStart, string commentEnd, 
 
         base64 = base64[..written];
 
-        int lineCount = ((base64.Length + PerLineChars) - 1) / PerLineChars;
+        int lineCount = LineCount(base64.Length);
 
         int headersLen = obj.HeaderSig.Length + obj.FooterSig.Length;
         int commentLen = ((startComment.Length + endComment.Length + newLine.Length) * lineCount) - newLine.Length; // no trailing newline after last line
@@ -211,7 +249,7 @@ public abstract class TextFormatHandler(string commentStart, string commentEnd, 
             startComment.CopyTo(data[idx..]);
             idx += startComment.Length;
 
-            int toWrite = Math.Min(base64Rem, PerLineChars);
+            int toWrite = LineLength(base64Rem);
             base64.Slice(base64Offset, toWrite).CopyTo(data[idx..]);
             idx += toWrite;
 
@@ -236,7 +274,7 @@ public abstract class TextFormatHandler(string commentStart, string commentEnd, 
         obj.FooterSig.CopyTo(data[idx..]);
     }
 
-    private static void WriteUtf16(TextContext obj, IAllocation allocation, ReadOnlySpan<byte> startComment, ReadOnlySpan<byte> endComment, ReadOnlySpan<byte> newLine, byte[] encoded)
+    private void WriteUtf16(TextContext obj, IAllocation allocation, ReadOnlySpan<byte> startComment, ReadOnlySpan<byte> endComment, ReadOnlySpan<byte> newLine, byte[] encoded)
     {
         Span<byte> data = allocation.GetSpan();
 
@@ -248,7 +286,7 @@ public abstract class TextFormatHandler(string commentStart, string commentEnd, 
 
         base64Chars = base64Chars[..charsWritten];
 
-        int lineCount = ((charsWritten + PerLineChars) - 1) / PerLineChars;
+        int lineCount = LineCount(charsWritten);
 
         // We will write the Base64 chars encoded as UTF-16 bytes. Compute the total byte count for the Base64 payload up front.
         int b64ByteLen = obj.Encoding.GetByteCount(base64Chars);
@@ -275,7 +313,7 @@ public abstract class TextFormatHandler(string commentStart, string commentEnd, 
             startComment.CopyTo(data[idx..]);
             idx += startComment.Length;
 
-            int toWrite = Math.Min(base64Rem, PerLineChars);
+            int toWrite = LineLength(base64Rem);
 
             // Encode this 64-char (or tail) chunk into UTF-16 bytes directly into output
             ReadOnlySpan<char> chunk = base64Chars.Slice(base64Offset, toWrite);
@@ -315,8 +353,8 @@ public abstract class TextFormatHandler(string commentStart, string commentEnd, 
         Span<byte> decoded = new byte[size];
 
         //We convert the comments to UTF-8 because we need to check them
-        Span<byte> startComment = Encoding.UTF8.GetBytes(commentStart);
-        Span<byte> endComment = Encoding.UTF8.GetBytes(commentEnd);
+        Span<byte> startComment = Encoding.UTF8.GetBytes(_commentStart);
+        Span<byte> endComment = Encoding.UTF8.GetBytes(_commentEnd);
         Span<byte> newLine = Encoding.UTF8.GetBytes(TextContext.NewLine);
 
         int totalWritten = 0;
@@ -332,7 +370,7 @@ public abstract class TextFormatHandler(string commentStart, string commentEnd, 
             idx += segment.Length;
 
             //Read 64 bytes of base64
-            int toRead = Math.Min(span.Length - idx - endComment.Length, PerLineChars);
+            int toRead = LineLength(span.Length - idx - endComment.Length);
             if (toRead <= 0)
                 throw new InvalidDataException("Invalid Base64 data.");
 

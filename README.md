@@ -82,6 +82,11 @@ PowerShell files:
 * psc1: PowerShell Console files
 * cdxml: PowerShell cmdlet definition XML files
 
+Windows Script Host files:
+
+* vbs: VBScript files
+* js: JScript files
+
 #### macOS code sign
 
 * Mach-O files
@@ -97,6 +102,7 @@ PowerShell files:
 * xap: Silverlight Application file
 * msi: Windows Installer file
 * cab: Windows Cabinet file
+* wsf, vbe, jse: Windows Script Host job and encoded script files
 
 ### Mach Object signatures
 This library does not support signing applications for platforms older than OS X Maverick (10.9, released in 2013) and iOS 15 (released in 2021).

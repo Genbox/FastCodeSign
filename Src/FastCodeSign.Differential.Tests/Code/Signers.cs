@@ -30,7 +30,7 @@ internal static class Signers
         try
         {
             TimeStampConfiguration? timestamp = timestampHash is HashAlgorithmName th ? new TimeStampConfiguration(TimestampAuthority.Instance.Url, th, timestampType) : null;
-            AuthenticodeSigner.SignFile(path, certificate, key, hash, timestamp, intermediates is { Count: > 0 } ? intermediates : null, append, description, descriptionUrl, pageHashes);
+            ScriptHost.Run(extension, () => { AuthenticodeSigner.SignFile(path, certificate, key, hash, timestamp, intermediates is { Count: > 0 } ? intermediates : null, append, description, descriptionUrl, pageHashes); return 0; });
             return File.ReadAllBytes(path);
         }
         finally
@@ -75,7 +75,7 @@ internal static class Signers
         try
         {
             byte[][]? keep = (parts & SignatureParts.Certificates) != SignatureParts.None ? [.. cms.SignerInfos.Cast<SignerInfo>().Select(x => x.Certificate!.RawData)] : null;
-            AuthenticodeEditor.RemoveSignatureParts(path, (parts & SignatureParts.UnsignedAttributes) != SignatureParts.None, keep);
+            ScriptHost.Run(extension, () => { AuthenticodeEditor.RemoveSignatureParts(path, (parts & SignatureParts.UnsignedAttributes) != SignatureParts.None, keep); return 0; });
             return File.ReadAllBytes(path);
         }
         finally
@@ -92,7 +92,7 @@ internal static class Signers
 
         try
         {
-            AuthenticodeSigner.TimestampFile(path, new TimeStampConfiguration(TimestampAuthority.Instance.Url, timestampHash, TimeStampType.Rfc3161), (uint)index);
+            ScriptHost.Run(extension, () => { AuthenticodeSigner.TimestampFile(path, new TimeStampConfiguration(TimestampAuthority.Instance.Url, timestampHash, TimeStampType.Rfc3161), (uint)index); return 0; });
             return File.ReadAllBytes(path);
         }
         finally
@@ -113,7 +113,7 @@ internal static class Signers
 
         try
         {
-            result = AuthenticodeVerifier.VerifyFile(path);
+            result = ScriptHost.Run(extension, () => AuthenticodeVerifier.VerifyFile(path));
         }
         finally
         {
