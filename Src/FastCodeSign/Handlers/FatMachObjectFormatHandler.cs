@@ -15,6 +15,8 @@ internal sealed class FatMachObjectFormatHandler : IFormatHandler
     private static readonly IFormatHandler SliceHandler = new MachObjectFormatHandler();
 
     public int MinValidSize => 12;
+
+    bool IFormatHandler.RequiresExplicitExtendedKeyUsage => true;
     public string[] ValidExt => [];
 
     public bool IsValidHeader(ReadOnlySpan<byte> data)

@@ -15,6 +15,12 @@ public interface IFormatHandler
     string[] ValidExt { get; }
     bool IsValidHeader(ReadOnlySpan<byte> data);
 
+    /// <summary>
+    /// True when a signer certificate must list the required extended key usages itself, as Apple's code signing policy requires. Otherwise a certificate without
+    /// an extended key usage extension is valid for every usage, as on Windows.
+    /// </summary>
+    bool RequiresExplicitExtendedKeyUsage => false;
+
     IContext GetContext(ReadOnlySpan<byte> data);
 
     /// <summary>Extracts the range of bytes that represent the CMS blob</summary>

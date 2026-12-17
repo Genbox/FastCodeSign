@@ -5,12 +5,15 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using Genbox.FastCodeSign.Extensions;
 using Genbox.FastCodeSign.Internal.Extensions;
 
 namespace Genbox.FastCodeSign.Internal.MachObject;
 
 internal static class MachCmsSigner
 {
+    private const string CodeSigningEkuOid = "1.3.6.1.5.5.7.3.3";
+
     internal static SignedCms Sign(SignOptions signOptions, byte[] directory, byte[] cdHash, Action<CmsSigner>? configureSigner)
     {
         HashAlgorithmName hashAlgo = signOptions.HashAlgorithm;
@@ -20,6 +23,10 @@ internal static class MachCmsSigner
         DateTime now = DateTime.UtcNow;
         if (now < cert.NotBefore.ToUniversalTime() || now > cert.NotAfter.ToUniversalTime())
             throw new InvalidOperationException($"The signing certificate is valid from {cert.NotBefore:O} to {cert.NotAfter:O}, so it cannot sign now.");
+
+        // Nor for a certificate without the code signing EKU, even one without an EKU extension
+        if (!cert.HasExtendedKeyUsage(CodeSigningEkuOid))
+            throw new InvalidOperationException("The signing certificate does not have the code signing extended key usage, which Apple requires.");
 
         // codesign signs the CMS with SHA-256 whatever the CodeDirectory hash is, even for a SHA-1 CodeDirectory: the CodeDirectory hash attribute carries that hash
         CmsSigner signer = new CmsSigner(SubjectIdentifierType.IssuerAndSerialNumber, cert, signOptions.PrivateKey)

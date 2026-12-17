@@ -2,6 +2,7 @@ using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
+using Genbox.FastCodeSign.Extensions;
 using Genbox.FastCodeSign.Abstracts;
 using Genbox.FastCodeSign.Enums;
 using Genbox.FastCodeSign.Models;
@@ -88,7 +89,16 @@ internal sealed class SignatureVerification(IFormatHandler handler, IContext con
             try
             {
                 bool trusted = BuildChain(certificate, certificates, options, verificationTime, options.ApplicationPolicyOids, out X509ChainStatus[] statuses);
-                Results.Add(new SignerVerificationResult(certificate, trusted ? CertificateTrustStatus.Trusted : CertificateTrustStatus.Untrusted, statuses, timestamps, trusted ? null : "The signer certificate chain is not trusted."));
+                string? error = trusted ? null : "The signer certificate chain is not trusted.";
+
+                // X509Chain takes a certificate without an EKU extension as valid for every usage
+                if (trusted && handler.RequiresExplicitExtendedKeyUsage && !options.ApplicationPolicyOids.All(certificate.HasExtendedKeyUsage))
+                {
+                    trusted = false;
+                    error = "The signer certificate does not list the required extended key usages.";
+                }
+
+                Results.Add(new SignerVerificationResult(certificate, trusted ? CertificateTrustStatus.Trusted : CertificateTrustStatus.Untrusted, statuses, timestamps, error));
             }
             catch (Exception ex) when (ex is CryptographicException or ArgumentException)
             {

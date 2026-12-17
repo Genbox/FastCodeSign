@@ -30,6 +30,9 @@ public sealed class MachObjectFormatHandler : IFormatHandler
     // - It adds null parameters to digests (Legacy)
 
     public int MinValidSize => CodeDirectoryBuilder.PageSize; // Since Yosemite 10.10.5 it must be at least PageSize. See https://github.com/apple-oss-distributions/xnu/blob/e3723e1f17661b24996789d8afc084c0c3303b26/bsd/kern/kern_exec.c#L873
+
+    // Apple's code signing policy rejects a certificate without the code signing EKU, even one without an EKU extension ("Invalid Extended Key Usage for policy")
+    bool IFormatHandler.RequiresExplicitExtendedKeyUsage => true;
     public string[] ValidExt => []; // Mach Objects usually don't have extensions
 
     public bool IsValidHeader(ReadOnlySpan<byte> data)

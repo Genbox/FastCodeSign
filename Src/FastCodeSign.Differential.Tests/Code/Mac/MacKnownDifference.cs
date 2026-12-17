@@ -29,13 +29,6 @@ internal enum MacKnownDifference
     CertificateExpiry = 128,
 
     /// <summary>
-    /// codesign finds no signing identity for a certificate without the code signing EKU, so it refuses to sign, and codesign --verify rejects such a signature
-    /// ("Invalid Extended Key Usage for policy"), even when the certificate has no EKU extension at all. FastCodeSign signs with it, and trusts a certificate without
-    /// an EKU extension, as Windows does.
-    /// </summary>
-    SignsWithNonCodeSigningCertificate = 512,
-
-    /// <summary>
     /// Without --digest-algorithm, codesign signs a file whose deployment target is older than macOS 10.11.4 with a SHA-1 CodeDirectory and an alternate SHA-256
     /// CodeDirectory, so that older systems, which know only SHA-1, can verify it. FastCodeSign signs with its default digest, SHA-256, alone.
     /// </summary>

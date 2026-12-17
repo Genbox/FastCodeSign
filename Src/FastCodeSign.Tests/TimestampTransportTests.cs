@@ -216,6 +216,7 @@ public class TimestampTransportTests
     {
         using RSA key = RSA.Create(2048);
         CertificateRequest request = new CertificateRequest("CN=Timestamp Transport Test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.3")], false));
         return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(validFromDays), DateTimeOffset.UtcNow.AddDays(validToDays));
     }
 
