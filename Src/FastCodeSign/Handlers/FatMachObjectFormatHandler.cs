@@ -115,6 +115,12 @@ internal sealed class FatMachObjectFormatHandler : IFormatHandler
         SliceHandler.CheckSignature(fat.SliceContexts[index], fat.Slices[index].GetSpan(data), signedCms);
     }
 
+    bool IFormatHandler.ForcesExpirationCheck(IContext context, ReadOnlySpan<byte> data, int signatureIndex)
+    {
+        FatMachObjectContext fat = (FatMachObjectContext)context;
+        return SliceHandler.ForcesExpirationCheck(fat.SliceContexts[signatureIndex], fat.Slices[signatureIndex].GetSpan(data), 0);
+    }
+
     public void CheckSignature(IContext context, ReadOnlySpan<byte> data, SignedCms signedCms)
     {
         int index = SignatureVerification.FindSignatureIndex(ExtractSignatures(context, data), signedCms);

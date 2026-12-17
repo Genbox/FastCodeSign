@@ -87,7 +87,8 @@ internal static class CodeDirectoryBuilder
         // SDK version, whose runtime field tells the system which hardened runtime rules apply, 0x20400 for an executable segment, 0x20200 for a team, and
         // 0x20100 otherwise, which a 32-bit file without a deployment target gets. (0x20300 is for code over 4 GiB, which a Mach-O file here cannot be.)
         Supports version;
-        if (inputs.DirectoryFlags.HasFlag(CdFlags.Runtime) && context.SdkVersion != 0)
+        uint runtimeVersion = inputs.RuntimeVersion != 0 ? inputs.RuntimeVersion : context.SdkVersion;
+        if (inputs.DirectoryFlags.HasFlag(CdFlags.Runtime) && runtimeVersion != 0)
             version = Supports.SupportsPreEncrypt;
         else if (execSegment.Limit > 0)
             version = Supports.SupportsExecSegment;
@@ -140,7 +141,7 @@ internal static class CodeDirectoryBuilder
             byte[] cdBlob = cdBlobs[i];
             int cdSize = GetCodeDirectorySize(version, hashAlgo, identifier, teamId, codeLimit, maxSlot, out int idOffset, out int teamIdOffset, out int hashesOffset);
             Span<byte> cdSpan = cdBlob.AsSpan();
-            WriteCodeDirectoryHeader(ref cdSpan, version, context.SdkVersion, identifier, teamId, hashAlgo, maxSlot, codeLimit, execSegment, inputs.DirectoryFlags, segFlags, cdSize, idOffset, teamIdOffset, hashesOffset);
+            WriteCodeDirectoryHeader(ref cdSpan, version, runtimeVersion, identifier, teamId, hashAlgo, maxSlot, codeLimit, execSegment, inputs.DirectoryFlags, segFlags, cdSize, idOffset, teamIdOffset, hashesOffset);
 
             using IncrementalHash hasher = IncrementalHash.CreateHash(hashAlgo);
             byte hashSize = hashAlgo.GetSize();
@@ -209,7 +210,7 @@ internal static class CodeDirectoryBuilder
         }
     }
 
-    private static void WriteCodeDirectoryHeader(ref Span<byte> span, Supports version, uint sdkVersion, string identifier, string? teamId, HashAlgorithmName hashAlgorithm, int maxSlot, ulong codeLimit, (ulong Base, ulong Limit) execSegment, CdFlags codeDirectoryFlags, ExecSegFlags segmentFlags, int cdSize, int idOffset, int teamIdOffset, int hashesOffset)
+    private static void WriteCodeDirectoryHeader(ref Span<byte> span, Supports version, uint runtimeVersion, string identifier, string? teamId, HashAlgorithmName hashAlgorithm, int maxSlot, ulong codeLimit, (ulong Base, ulong Limit) execSegment, CdFlags codeDirectoryFlags, ExecSegFlags segmentFlags, int cdSize, int idOffset, int teamIdOffset, int hashesOffset)
     {
         //The first header is the code directory header. It contains the size of the rest of the header.
         CodeDirectoryHeader header = new CodeDirectoryHeader
@@ -264,7 +265,7 @@ internal static class CodeDirectoryBuilder
 
         if (version >= Supports.SupportsPreEncrypt)
         {
-            RuntimeHeader runtimeHeader = new RuntimeHeader { Runtime = sdkVersion, PreEncryptOffset = 0 };
+            RuntimeHeader runtimeHeader = new RuntimeHeader { Runtime = runtimeVersion, PreEncryptOffset = 0 };
             runtimeHeader.Write(span);
             span = span[RuntimeHeader.StructSize..];
         }

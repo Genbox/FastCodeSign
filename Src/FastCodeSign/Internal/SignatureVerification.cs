@@ -91,7 +91,7 @@ internal sealed class SignatureVerification(IFormatHandler handler, IContext con
 
             try
             {
-                bool considerExpiration = options.ConsiderExpiration ?? handler.ConsidersExpirationByDefault;
+                bool considerExpiration = (options.ConsiderExpiration ?? handler.ConsidersExpirationByDefault) || handler.ForcesExpirationCheck(context, data, signatureIndex);
                 bool trusted = BuildChain(certificate, certificates, options, verificationTime, options.ApplicationPolicyOids, considerExpiration, out X509ChainStatus[] statuses);
                 string? error = trusted ? null : "The signer certificate chain is not trusted.";
 

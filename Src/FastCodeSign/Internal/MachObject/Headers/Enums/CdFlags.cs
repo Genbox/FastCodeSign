@@ -5,7 +5,7 @@ namespace Genbox.FastCodeSign.Internal.MachObject.Headers.Enums;
 internal enum CdFlags : uint
 {
     None = 0,
-    Valid = 0x00000001, // dynamically valid
+    Valid = 0x00000001, // dynamically valid; in a signature, codesign -o host (kSecCodeSignatureHost)
     Adhoc = 0x00000002, // ad hoc signed
     GetTaskAllow = 0x00000004, // has get-task-allow entitlement
     Installer = 0x00000008, // has installer entitlement

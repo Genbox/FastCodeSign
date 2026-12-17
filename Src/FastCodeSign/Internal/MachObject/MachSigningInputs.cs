@@ -29,6 +29,9 @@ internal sealed record MachSigningInputs
     internal ReadOnlyMemory<byte> Resources { get; init; }
     internal ReadOnlyMemory<byte> Info { get; init; }
 
+    /// <summary>The hardened runtime version (--runtime-version), encoded. Zero takes the SDK version of each file.</summary>
+    internal uint RuntimeVersion { get; init; }
+
     internal static Requirements DefaultRequirements(string identifier, SignOptions signOptions) => signOptions.Certificate.IsAppleDeveloperCertificate()
         ? Requirements.CreateAppleDevDefault(identifier, signOptions.Certificate)
         : Requirements.CreateDefault(identifier, signOptions.Certificate, signOptions.AdditionalCertificates);
@@ -49,10 +52,30 @@ internal sealed record MachSigningInputs
         return flags;
     }
 
-    private static CdFlags GetCodeDirectoryFlags(MachObjectSigningFlags flags) => flags switch
+    private const MachObjectSigningFlags AllFlags = MachObjectSigningFlags.HardenedRuntime | MachObjectSigningFlags.Kill | MachObjectSigningFlags.Hard | MachObjectSigningFlags.Host | MachObjectSigningFlags.Expires | MachObjectSigningFlags.LibraryValidation;
+
+    private static CdFlags GetCodeDirectoryFlags(MachObjectSigningFlags flags)
     {
-        MachObjectSigningFlags.None => CdFlags.None,
-        MachObjectSigningFlags.HardenedRuntime => CdFlags.Runtime,
-        _ => throw new ArgumentOutOfRangeException(nameof(flags))
-    };
+        if ((flags & ~AllFlags) != MachObjectSigningFlags.None)
+            throw new ArgumentOutOfRangeException(nameof(flags), flags, "Unknown signing flags.");
+
+        CdFlags result = CdFlags.None;
+        if (flags.HasFlag(MachObjectSigningFlags.Host)) result |= CdFlags.Valid; // kSecCodeSignatureHost
+        if (flags.HasFlag(MachObjectSigningFlags.Hard)) result |= CdFlags.Hard;
+        if (flags.HasFlag(MachObjectSigningFlags.Kill)) result |= CdFlags.Kill;
+        if (flags.HasFlag(MachObjectSigningFlags.Expires)) result |= CdFlags.CheckExpiration;
+        if (flags.HasFlag(MachObjectSigningFlags.LibraryValidation)) result |= CdFlags.RequireLibraryValidation;
+        if (flags.HasFlag(MachObjectSigningFlags.HardenedRuntime)) result |= CdFlags.Runtime;
+        return result;
+    }
+
+    /// <summary>codesign's --runtime-version: one byte for each of the major, minor and patch numbers, and not 0.0.0.</summary>
+    internal static uint EncodeRuntimeVersion(Version version)
+    {
+        int patch = Math.Max(version.Build, 0);
+        if (version.Major > 255 || version.Minor > 255 || patch > 255 || version.Revision > 0 || (version is { Major: 0, Minor: 0 } && patch == 0))
+            throw new ArgumentOutOfRangeException(nameof(version), version, "The runtime version must be from 0.0.1 to 255.255.255.");
+
+        return (uint)((version.Major << 16) | (version.Minor << 8) | patch);
+    }
 }

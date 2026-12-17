@@ -32,8 +32,12 @@ internal static class MacSigners
             if (tc.Requirement != null)
                 args.Add("-r=" + tc.Requirement.Text);
 
-            if (tc.Runtime)
-                args.Add("--options=runtime");
+            string options = OptionNames(tc.Runtime ? tc.Flags | MachObjectSigningFlags.HardenedRuntime : tc.Flags);
+            if (options.Length != 0)
+                args.Add("--options=" + options);
+
+            if (tc.RuntimeVersion != null)
+                args.Add("--runtime-version=" + tc.RuntimeVersion);
 
             if (tc.Entitlements != null)
             {
@@ -79,7 +83,8 @@ internal static class MacSigners
         MachObjectFormatOptions format = new MachObjectFormatOptions
         {
             Identifier = tc.Identifier,
-            SigningFlags = tc.Runtime ? MachObjectSigningFlags.HardenedRuntime : MachObjectSigningFlags.None,
+            SigningFlags = tc.Runtime ? tc.Flags | MachObjectSigningFlags.HardenedRuntime : tc.Flags,
+            RuntimeVersion = ParseRuntimeVersion(tc.RuntimeVersion),
             Entitlements = entitlements,
             Requirements = tc.Requirement?.Build()
         };
@@ -116,6 +121,28 @@ internal static class MacSigners
         };
 
         return CodeSignProvider.FromData(data.ToArray(), null, "file", true).VerifySignature(options);
+    }
+
+    /// <summary>codesign takes a version of one part, which <see cref="Version" /> does not.</summary>
+    private static Version? ParseRuntimeVersion(string? text)
+    {
+        if (text == null)
+            return null;
+
+        return Version.Parse(text.Contains('.', StringComparison.Ordinal) ? text : text + ".0");
+    }
+
+    /// <summary>The flags as codesign's -o names them.</summary>
+    internal static string OptionNames(MachObjectSigningFlags flags)
+    {
+        List<string> names = [];
+        if (flags.HasFlag(MachObjectSigningFlags.Kill)) names.Add("kill");
+        if (flags.HasFlag(MachObjectSigningFlags.Hard)) names.Add("hard");
+        if (flags.HasFlag(MachObjectSigningFlags.Host)) names.Add("host");
+        if (flags.HasFlag(MachObjectSigningFlags.Expires)) names.Add("expires");
+        if (flags.HasFlag(MachObjectSigningFlags.LibraryValidation)) names.Add("library");
+        if (flags.HasFlag(MachObjectSigningFlags.HardenedRuntime)) names.Add("runtime");
+        return string.Join(',', names);
     }
 
     internal static string DigestName(HashAlgorithmName hash) => hash.Name switch

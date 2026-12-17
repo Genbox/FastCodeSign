@@ -39,4 +39,10 @@ public class AppBundleOptions : IBundleOptions
     /// Controls macOS code-signing behavior for the bundle executable and nested code.
     /// </summary>
     public MachObjectSigningFlags SigningFlags { get; set; }
+
+    /// <summary>
+    /// The hardened runtime version, as codesign --runtime-version takes it: from 0.0.1 to 255.255.255. It is written only with <see cref="MachObjectSigningFlags.HardenedRuntime" />.
+    /// Unset, the SDK version of each Mach-O file is used.
+    /// </summary>
+    public Version? RuntimeVersion { get; set; }
 }

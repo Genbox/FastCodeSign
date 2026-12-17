@@ -42,12 +42,12 @@ public sealed class AppBundleHandler : IBundleHandler
         if (!obj.HasValidRoot())
             throw new InvalidDataException($"Unsealed contents are present in the root directory of the bundle '{obj.BundlePath}'.");
 
-        MachSigningInputs inputs = new MachSigningInputs(signOptions, obj.Identifier, opt.TeamId, opt.SigningFlags, opt.Requirements, opt.Entitlements);
+        MachSigningInputs inputs = new MachSigningInputs(signOptions, obj.Identifier, opt.TeamId, opt.SigningFlags, opt.Requirements, opt.Entitlements) { RuntimeVersion = EncodeRuntimeVersion(opt.RuntimeVersion) };
         Dictionary<string, object> signingRules2 = opt.ResourcesPropertyList?.TryGetValue("rules2", out object? customRules) == true && customRules is Dictionary<string, object> customRules2 ? customRules2 : ResourceRules.BuildRules2(obj.IsShallow);
         SealEntry[] entries = BundleContents.Scan(obj, new ResourceRules(signingRules2)).ToArray();
 
         // FCS-002: Nested code is signed before the parent envelope captures its CodeDirectory hash.
-        Dictionary<string, SigningPlan> children = PrepareNestedCode(obj, signOptions, entries, inputs.TeamId, opt.SigningFlags);
+        Dictionary<string, SigningPlan> children = PrepareNestedCode(obj, signOptions, entries, inputs.TeamId, opt.SigningFlags, opt.RuntimeVersion);
 
         // The seal hashes every file with each of the main executable's CodeDirectory hashes, as codesign does
         Dictionary<string, object> pList = opt.ResourcesPropertyList ?? BuildPList(obj, signOptions, GetHashAlgorithms(obj.BundleExecutablePath, signOptions), children, entries, signingRules2);
@@ -299,7 +299,7 @@ public sealed class AppBundleHandler : IBundleHandler
         };
     }
 
-    private static Dictionary<string, SigningPlan> PrepareNestedCode(AppBundleContext context, SignOptions signOptions, SealEntry[] entries, string? teamId, MachObjectSigningFlags signingFlags)
+    private static Dictionary<string, SigningPlan> PrepareNestedCode(AppBundleContext context, SignOptions signOptions, SealEntry[] entries, string? teamId, MachObjectSigningFlags signingFlags, Version? runtimeVersion)
     {
         Dictionary<string, SigningPlan> children = new Dictionary<string, SigningPlan>(StringComparer.Ordinal);
         foreach (SealEntry entry in entries)
@@ -312,18 +312,20 @@ public sealed class AppBundleHandler : IBundleHandler
 
             if (nested.IsBundle)
             {
-                AppBundleOptions options = new AppBundleOptions { TeamId = teamId, SigningFlags = signingFlags };
+                AppBundleOptions options = new AppBundleOptions { TeamId = teamId, SigningFlags = signingFlags, RuntimeVersion = runtimeVersion };
                 children.Add(entry.RelativePath, PrepareBundle(AppBundleContext.Create(nested.SealPath), signOptions, options));
             }
             else
             {
-                MachSigningInputs inputs = new MachSigningInputs(signOptions, nested.Identifier, teamId, signingFlags);
+                MachSigningInputs inputs = new MachSigningInputs(signOptions, nested.Identifier, teamId, signingFlags) { RuntimeVersion = EncodeRuntimeVersion(runtimeVersion) };
                 children.Add(entry.RelativePath, new SigningPlan(PrepareSlices(nested.ExecutablePath, signOptions, inputs)));
             }
         }
 
         return children;
     }
+
+    private static uint EncodeRuntimeVersion(Version? version) => version == null ? 0 : MachSigningInputs.EncodeRuntimeVersion(version);
 
     private static HashAlgorithmName[] GetHashAlgorithms(string path, SignOptions options)
     {

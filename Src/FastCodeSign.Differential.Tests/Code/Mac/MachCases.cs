@@ -166,6 +166,17 @@ internal static class MachCases
         // The hardened runtime on a binary that records no SDK version, which leaves nothing for a version 0x20500 CodeDirectory to hold
         yield return Rsa("options/x86_64/runtime-without-sdk", () => Compile(SmallSource, "exe", "x86_64", "11.0", "-Wl,-platform_version,macos,11.0,0.0")) with { Runtime = true };
 
+        // Option flags (-o) and the hardened runtime version (--runtime-version), which replaces the SDK version, also in a binary without one
+        const MachObjectSigningFlags allFlags = MachObjectSigningFlags.Kill | MachObjectSigningFlags.Hard | MachObjectSigningFlags.Host | MachObjectSigningFlags.Expires | MachObjectSigningFlags.LibraryValidation;
+        yield return Rsa("flags/x86_64/all", exe) with { Flags = allFlags };
+        yield return Rsa("flags/arm64/kill-hard-runtime", () => Compile(SmallSource, "exe", "arm64", "11.0")) with { Flags = MachObjectSigningFlags.Kill | MachObjectSigningFlags.Hard, Runtime = true };
+        yield return Rsa("flags/fat/library", () => Lipo(Compile(SmallSource, "exe", "x86_64", "11.0"), Compile(SmallSource, "exe", "arm64", "11.0"))) with { Flags = MachObjectSigningFlags.LibraryValidation };
+        yield return Rsa("flags/dylib/expires", () => Compile(SmallSource, "dylib", "x86_64", "11.0")) with { Flags = MachObjectSigningFlags.Expires };
+        yield return Rsa("runtime-version/x86_64/three-parts", exe) with { Runtime = true, RuntimeVersion = "12.3.4" };
+        yield return Rsa("runtime-version/x86_64/one-part", exe) with { Runtime = true, RuntimeVersion = "255" };
+        yield return Rsa("runtime-version/x86_64/without-runtime", exe) with { RuntimeVersion = "12.3.4" };
+        yield return Rsa("runtime-version/x86_64/without-sdk", () => Compile(SmallSource, "exe", "x86_64", "11.0", "-Wl,-platform_version,macos,11.0,0.0")) with { Runtime = true, RuntimeVersion = "10.14" };
+
         // Without --digest-algorithm, codesign picks the CodeDirectories from the deployment target: SHA-1 and SHA-256 before macOS 10.11.4, SHA-256 alone after
         yield return Rsa("digest/x86_64/default-macos10.9", () => Compile(SmallSource, "exe", "x86_64", "10.9")) with { DefaultDigest = true };
         yield return Rsa("digest/x86_64/default-macos11", exe) with { DefaultDigest = true };

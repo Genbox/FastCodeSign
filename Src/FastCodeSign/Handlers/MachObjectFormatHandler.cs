@@ -366,7 +366,8 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         MachSigningInputs inputs = new MachSigningInputs(signOptions, identifier, opt.TeamId, opt.SigningFlags, opt.Requirements, opt.Entitlements)
         {
             Resources = opt.ResourcesPropertyList == null ? default : PListSerializer.Serialize(opt.ResourcesPropertyList),
-            Info = opt.InfoPropertyList == null ? GetEmbeddedInfoPlist(obj, data) : PListSerializer.Serialize(opt.InfoPropertyList)
+            Info = opt.InfoPropertyList == null ? GetEmbeddedInfoPlist(obj, data) : PListSerializer.Serialize(opt.InfoPropertyList),
+            RuntimeVersion = opt.RuntimeVersion == null ? 0 : MachSigningInputs.EncodeRuntimeVersion(opt.RuntimeVersion)
         };
         return CreateSignature(obj, data, signOptions, inputs, configureSigner, hashAlgorithms);
     }
@@ -591,6 +592,14 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         }
 
         return hashes;
+    }
+
+    bool IFormatHandler.ForcesExpirationCheck(IContext context, ReadOnlySpan<byte> data, int signatureIndex) => ForcesExpirationCheck((MachOContext)context, data);
+
+    internal static bool ForcesExpirationCheck(MachOContext context, ReadOnlySpan<byte> data)
+    {
+        ReadOnlySpan<byte> codeDirectory = GetCodeDirectory(context, data);
+        return codeDirectory.Length >= CodeDirectoryHeader.StructSize && ((CdFlags)ReadUInt32BigEndian(codeDirectory[12..])).HasFlag(CdFlags.CheckExpiration);
     }
 
     internal static bool TryExtractSpecialSlot(MachOContext context, ReadOnlySpan<byte> data, CsSlot slot, out ReadOnlySpan<byte> blob)
