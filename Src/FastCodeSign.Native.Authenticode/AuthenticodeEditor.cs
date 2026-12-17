@@ -133,13 +133,13 @@ public static class AuthenticodeEditor
                     throw new InvalidOperationException($"CryptMsgGetParam failed: {Marshal.GetLastPInvokeErrorMessage()}");
 
                 // Delete from the end, so the indices of the certificates still to be checked do not move
-                for (uint i = count; i-- > 0;)
+                for (long i = (long)count - 1; i >= 0; i--)
                 {
-                    byte[] certificate = GetParam(message, Win32Native.CMSG_CERT_PARAM, i);
+                    uint index = (uint)i;
+                    byte[] certificate = GetParam(message, Win32Native.CMSG_CERT_PARAM, index);
                     if (keepCertificates.Any(x => x.AsSpan().SequenceEqual(certificate)))
                         continue;
 
-                    uint index = i;
                     if (!Win32Native.CryptMsgControl(message, 0, Win32Native.CMSG_CTRL_DEL_CERT, &index))
                         throw new InvalidOperationException($"CryptMsgControl failed: {Marshal.GetLastPInvokeErrorMessage()}");
                 }

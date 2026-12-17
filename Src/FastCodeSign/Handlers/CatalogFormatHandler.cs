@@ -95,7 +95,7 @@ public sealed class CatalogFormatHandler : IFormatHandler
             if (!signedCms.ContentInfo.Content.AsSpan().SequenceEqual(data.Slice(obj.CtlOffset, obj.CtlLength)))
                 throw new CryptographicException("The CMS does not sign the certificate trust list of the catalog.");
 
-            signedCms.CheckSignature(true);
+            CmsHelper.CheckSigners(signedCms);
             return;
         }
 
@@ -105,7 +105,7 @@ public sealed class CatalogFormatHandler : IFormatHandler
 
         SignedCms detached = new SignedCms(new ContentInfo(data.Slice(obj.CtlOffset, obj.CtlLength).ToArray()), true);
         detached.Decode(signedCms.Encode());
-        detached.CheckSignature(true);
+        CmsHelper.CheckSigners(detached);
     }
 
     bool IFormatHandler.ExtractHashFromSignedCms(SignedCms signedCms, [NotNullWhen(true)]out byte[]? digest, out HashAlgorithmName algo)

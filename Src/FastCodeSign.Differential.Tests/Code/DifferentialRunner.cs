@@ -365,17 +365,24 @@ internal static class DifferentialRunner
         uint last = (uint)(((data.Length - headerSpace) / sectorSize) - 1);
         int fatSectors = (int)Math.Min(109, ReadUInt32LittleEndian(data.AsSpan(0x2C)));
 
+        bool successor = false;
+        uint lastEntry = 0;
+
         for (int i = 0; i < fatSectors; i++)
         {
             int offset = headerSpace + ((int)ReadUInt32LittleEndian(data.AsSpan(0x4C + (i * 4))) * sectorSize);
             for (int j = 0; j < sectorSize; j += 4)
             {
-                if (ReadUInt32LittleEndian(data.AsSpan(offset + j)) == last)
-                    return false;
+                uint entry = ReadUInt32LittleEndian(data.AsSpan(offset + j));
+                successor |= entry == last;
+
+                if ((i * (sectorSize / 4)) + (j / 4) == last)
+                    lastEntry = entry;
             }
         }
 
-        return true;
+        // FAT and DIFAT sectors are not chained through the FAT, and Windows accepts a file that ends with one
+        return !successor && lastEntry is not (0xFFFF_FFFD or 0xFFFF_FFFC);
     }
 
     private static bool HasNestedSignature(byte[] data)

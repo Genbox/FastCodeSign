@@ -130,8 +130,8 @@ internal sealed class SignatureVerification(IFormatHandler handler, IContext con
 
         // Docs/authenticode_pe.pdf, "Authenticode Timestamp" and "Timestamp Processing": a PKCS#9 countersignature is a legacy
         // timestamp. Its certificate must chain with the time stamping EKU, and it is checked at the time it asserts.
-        foreach (SignerInfo counterSigner in signerInfo.CounterSignerInfos)
-            results.Add(VerifyCounterSignature(counterSigner, certificates, options));
+        for (int i = 0; i < signerInfo.CounterSignerInfos.Count; i++)
+            results.Add(VerifyCounterSignature(signerInfo, i, signerInfo.CounterSignerInfos[i], certificates, options));
 
         foreach (CryptographicAttributeObject attribute in signerInfo.UnsignedAttributes)
         {
@@ -140,31 +140,45 @@ internal sealed class SignatureVerification(IFormatHandler handler, IContext con
 
             foreach (AsnEncodedData value in attribute.Values)
             {
-                if (!Rfc3161TimestampToken.TryDecode(value.RawData, out Rfc3161TimestampToken? token, out _))
-                {
-                    results.Add(new TimestampVerificationResult(TimestampVerificationStatus.Invalid, null, null, [], "The RFC3161 timestamp token is invalid."));
-                    continue;
-                }
-
                 try
                 {
-                    SignedCms timestampCms = token.AsSignedCms();
-                    bool valid = token.VerifySignatureForSignerInfo(signerInfo, out X509Certificate2? certificate, timestampCms.Certificates);
+                    SignedCms timestampCms;
+                    DateTimeOffset timestamp;
+                    X509Certificate2? certificate;
 
-                    if (!valid || certificate == null)
+                    if (Rfc3161TimestampToken.TryDecode(value.RawData, out Rfc3161TimestampToken? token, out _))
                     {
-                        results.Add(new TimestampVerificationResult(TimestampVerificationStatus.Invalid, token.TokenInfo.Timestamp, certificate, [], "The RFC3161 timestamp does not match the signer."));
+                        timestampCms = token.AsSignedCms();
+                        timestamp = token.TokenInfo.Timestamp;
+
+                        if (!token.VerifySignatureForSignerInfo(signerInfo, out certificate, timestampCms.Certificates) || certificate == null)
+                        {
+                            results.Add(new TimestampVerificationResult(TimestampVerificationStatus.Invalid, timestamp, certificate, [], "The RFC3161 timestamp does not match the signer."));
+                            continue;
+                        }
+                    }
+                    else
+                    {
+                        // .NET also refuses tokens that Windows accepts, such as those whose authority certificate has a non-critical timestamping EKU
+                        string? error = WindowsTimestamps.CheckRfc3161Token(value.RawData, signerInfo, out SignedCms? cms, out DateTimeOffset? time, out certificate);
+                        if (error != null || cms == null || time is not DateTimeOffset checkedTime || certificate == null)
+                        {
+                            results.Add(new TimestampVerificationResult(TimestampVerificationStatus.Invalid, time, certificate, [], error ?? "The RFC3161 timestamp token is invalid."));
+                            continue;
+                        }
+
+                        timestampCms = cms;
+                        timestamp = checkedTime;
+                    }
+
+                    if (!HasTimestampingUsage(certificate))
+                    {
+                        results.Add(new TimestampVerificationResult(TimestampVerificationStatus.Invalid, timestamp, certificate, [], "The timestamp authority certificate does not have the required RFC3161 extended key usage profile."));
                         continue;
                     }
 
-                    if (!HasRfc3161CertificateProfile(certificate))
-                    {
-                        results.Add(new TimestampVerificationResult(TimestampVerificationStatus.Invalid, token.TokenInfo.Timestamp, certificate, [], "The timestamp authority certificate does not have the required RFC3161 extended key usage profile."));
-                        continue;
-                    }
-
-                    bool trusted = BuildChain(certificate, timestampCms.Certificates, options, token.TokenInfo.Timestamp.UtcDateTime, [TimeStampingEkuOid], true, out X509ChainStatus[] statuses);
-                    results.Add(new TimestampVerificationResult(trusted ? TimestampVerificationStatus.Trusted : TimestampVerificationStatus.Untrusted, token.TokenInfo.Timestamp, certificate, statuses, trusted ? null : "The timestamp authority certificate chain is not trusted."));
+                    bool trusted = BuildChain(certificate, timestampCms.Certificates, options, timestamp.UtcDateTime, [TimeStampingEkuOid], true, out X509ChainStatus[] statuses);
+                    results.Add(new TimestampVerificationResult(trusted ? TimestampVerificationStatus.Trusted : TimestampVerificationStatus.Untrusted, timestamp, certificate, statuses, trusted ? null : "The timestamp authority certificate chain is not trusted."));
                 }
                 catch (Exception ex) when (ex is CryptographicException or ArgumentException)
                 {
@@ -176,7 +190,7 @@ internal sealed class SignatureVerification(IFormatHandler handler, IContext con
         return results;
     }
 
-    private static TimestampVerificationResult VerifyCounterSignature(SignerInfo counterSigner, X509Certificate2Collection certificates, CodeSignVerificationOptions options)
+    private static TimestampVerificationResult VerifyCounterSignature(SignerInfo parent, int index, SignerInfo counterSigner, X509Certificate2Collection certificates, CodeSignVerificationOptions options)
     {
         X509Certificate2? certificate = counterSigner.Certificate;
 
@@ -187,7 +201,9 @@ internal sealed class SignatureVerification(IFormatHandler handler, IContext con
         }
         catch (CryptographicException ex)
         {
-            return new TimestampVerificationResult(TimestampVerificationStatus.Invalid, null, certificate, [], ex.Message);
+            // Windows also accepts an RSA signature over the bare hash, without its DigestInfo
+            if (!WindowsTimestamps.IsValidBareHashCounterSignature(parent, index, counterSigner))
+                return new TimestampVerificationResult(TimestampVerificationStatus.Invalid, null, certificate, [], ex.Message);
         }
 
         DateTimeOffset? signingTime = null;
@@ -238,10 +254,11 @@ internal sealed class SignatureVerification(IFormatHandler handler, IContext con
         return nestedCms;
     }
 
-    private static bool HasRfc3161CertificateProfile(X509Certificate2 certificate)
+    // RFC 3161 requires the timestamping EKU alone and critical, but Windows also accepts it non-critical, as Microsoft's timestamp authority issued it
+    private static bool HasTimestampingUsage(X509Certificate2 certificate)
     {
         X509EnhancedKeyUsageExtension[] ekuExtensions = certificate.Extensions.OfType<X509EnhancedKeyUsageExtension>().ToArray();
-        return ekuExtensions.Length == 1 && ekuExtensions[0].Critical && ekuExtensions[0].EnhancedKeyUsages.Count == 1 && ekuExtensions[0].EnhancedKeyUsages[0].Value == TimeStampingEkuOid;
+        return ekuExtensions.Length == 1 && ekuExtensions[0].EnhancedKeyUsages.Count == 1 && ekuExtensions[0].EnhancedKeyUsages[0].Value == TimeStampingEkuOid;
     }
 
     private static bool BuildChain(X509Certificate2 certificate, X509Certificate2Collection extraCertificates, CodeSignVerificationOptions options, DateTime? verificationTime, IEnumerable<string> applicationPolicyOids, bool considerExpiration, out X509ChainStatus[] statuses)

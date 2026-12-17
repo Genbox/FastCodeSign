@@ -245,12 +245,31 @@ public class TimestampTransportTests
         return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(validFromDays), DateTimeOffset.UtcNow.AddDays(validToDays));
     }
 
-    internal static X509Certificate2 CreateTimestampCertificate(int validFromDays = -1, int validToDays = 1)
+    internal static X509Certificate2 CreateTimestampCertificate(int validFromDays = -1, int validToDays = 1, bool criticalEku = true)
     {
         using RSA key = RSA.Create(2048);
         CertificateRequest request = new CertificateRequest("CN=Timestamp Authority Test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.8")], true));
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.8")], criticalEku));
         return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(validFromDays), DateTimeOffset.UtcNow.AddDays(validToDays));
+    }
+
+    // An RFC 3161 timestamp token over the message hash, signed by the certificate with an ESS signing-certificate-v2 (RFC 5035) of the default SHA-256
+    internal static byte[] CreateTimestampToken(X509Certificate2 certificate, Oid hashAlgorithm, ReadOnlyMemory<byte> messageHash, ReadOnlyMemory<byte>? nonce = null)
+    {
+        Rfc3161TimestampTokenInfo tokenInfo = new Rfc3161TimestampTokenInfo(new Oid("1.2.3.4"), hashAlgorithm, messageHash, new byte[] { 1 }, DateTimeOffset.UtcNow, nonce: nonce);
+
+        AsnWriter essWriter = new AsnWriter(AsnEncodingRules.DER);
+        using (essWriter.PushSequence())
+        using (essWriter.PushSequence())
+        using (essWriter.PushSequence())
+            essWriter.WriteOctetString(SHA256.HashData(certificate.RawData));
+
+        CmsSigner signer = new CmsSigner(SubjectIdentifierType.IssuerAndSerialNumber, certificate);
+        signer.SignedAttributes.Add(new AsnEncodedData("1.2.840.113549.1.9.16.2.47", essWriter.Encode()));
+
+        SignedCms token = new SignedCms(new ContentInfo(new Oid("1.2.840.113549.1.9.16.1.4"), tokenInfo.Encode()));
+        token.ComputeSignature(signer);
+        return token.Encode();
     }
 
     /// <summary>A minimal RFC3161 timestamp authority</summary>
@@ -261,28 +280,13 @@ public class TimestampTransportTests
             byte[] encodedRequest = await request.Content!.ReadAsByteArrayAsync(cancellationToken);
             Assert.True(Rfc3161TimestampRequest.TryDecode(encodedRequest, out Rfc3161TimestampRequest? timestampRequest, out _));
 
-            Rfc3161TimestampTokenInfo tokenInfo = new Rfc3161TimestampTokenInfo(new Oid("1.2.3.4"), timestampRequest.HashAlgorithmId, timestampRequest.GetMessageHash(), new byte[] { 1 }, DateTimeOffset.UtcNow, nonce: timestampRequest.GetNonce());
-
-            // ESS signing-certificate-v2 (RFC 5035) with the default SHA-256 hash algorithm
-            AsnWriter essWriter = new AsnWriter(AsnEncodingRules.DER);
-            using (essWriter.PushSequence())
-            using (essWriter.PushSequence())
-            using (essWriter.PushSequence())
-                essWriter.WriteOctetString(SHA256.HashData(certificate.RawData));
-
-            CmsSigner signer = new CmsSigner(SubjectIdentifierType.IssuerAndSerialNumber, certificate);
-            signer.SignedAttributes.Add(new AsnEncodedData("1.2.840.113549.1.9.16.2.47", essWriter.Encode()));
-
-            SignedCms token = new SignedCms(new ContentInfo(new Oid("1.2.840.113549.1.9.16.1.4"), tokenInfo.Encode()));
-            token.ComputeSignature(signer);
-
             AsnWriter writer = new AsnWriter(AsnEncodingRules.DER);
             using (writer.PushSequence())
             {
                 using (writer.PushSequence())
                     writer.WriteInteger(0); // granted
 
-                writer.WriteEncodedValue(token.Encode());
+                writer.WriteEncodedValue(CreateTimestampToken(certificate, timestampRequest.HashAlgorithmId, timestampRequest.GetMessageHash(), timestampRequest.GetNonce()));
             }
 
             ByteArrayContent content = new ByteArrayContent(writer.Encode());

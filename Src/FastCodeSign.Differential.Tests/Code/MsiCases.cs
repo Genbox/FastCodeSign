@@ -37,7 +37,7 @@ internal static class MsiCases
             foreach ((string name, int size) in streams)
             {
                 string file = Path.Combine(dir, name + ".bin");
-                File.WriteAllBytes(file, [.. Enumerable.Range(0, size).Select(i => (byte)((i * 7) + name.Length))]);
+                File.WriteAllBytes(file, [.. Enumerable.Range(0, size).Select(i => unchecked((byte)((i * 7) + name.Length)))]);
                 streamFiles.Add((name, file));
             }
 

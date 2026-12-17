@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using Genbox.FastCodeSign.Enums;
+using Genbox.FastCodeSign.Internal.Helpers;
 using Genbox.FastCodeSign.Models;
 
 namespace Genbox.FastCodeSign.Abstracts;
@@ -97,7 +98,7 @@ public interface IFormatHandler
         if (signedCms.SignerInfos.Count == 0)
             throw new CryptographicException("The CMS does not contain a signer.");
 
-        signedCms.CheckSignature(true);
+        CmsHelper.CheckSigners(signedCms);
     }
 
     // Checks what the signed content says about the file beyond its digest, such as PE page hashes. Called once the digest matches.
