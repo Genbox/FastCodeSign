@@ -11,6 +11,7 @@ internal static class FormatHandlerFactory
         new FatMachObjectFormatHandler(),
         new MachObjectFormatHandler(),
         new CatalogFormatHandler(),
+        new CabFormatHandler(),
         new PowerShellCmdletDefinitionXmlFormatHandler(),
         new PowerShellConsoleFormatHandler(),
         new PowerShellXmlFormatHandler(), //Before the manifest handler, as XML files can contain '@{' in script blocks

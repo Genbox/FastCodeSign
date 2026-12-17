@@ -91,6 +91,10 @@ Windows catalog files:
 
 * cat: Catalog Security files
 
+Windows cabinet files:
+
+* cab: Cabinet files
+
 #### macOS code sign
 
 * Mach-O files
@@ -104,7 +108,6 @@ Windows catalog files:
 * application: ClickOnce deployment manifest file
 * xap: Silverlight Application file
 * msi: Windows Installer file
-* cab: Windows Cabinet file
 * wsf, vbe, jse: Windows Script Host job and encoded script files
 
 ### Mach Object signatures

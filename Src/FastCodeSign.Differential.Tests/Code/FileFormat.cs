@@ -5,5 +5,6 @@ internal enum FileFormat
 {
     Pe,
     Script,
-    Catalog
+    Catalog,
+    Cab
 }

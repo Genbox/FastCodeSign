@@ -16,6 +16,8 @@ namespace Genbox.FastCodeSign.Native.Authenticode;
 public static class AuthenticodeEditor
 {
     private static readonly Guid CatalogSubject = new Guid("DE351A43-8E59-11D0-8C47-00C04FC295EE"); // CRYPT_SUBJTYPE_CATALOG_IMAGE
+    private static readonly Guid CabinetSubject = new Guid("C689AABA-8E78-11D0-8C47-00C04FC295EE"); // CRYPT_SUBJTYPE_CABINET_IMAGE
+
 
     /// <summary>Removes parts of the primary signature of a signed file.</summary>
     /// <param name="path">The signed file.</param>
@@ -71,8 +73,8 @@ public static class AuthenticodeEditor
                 return;
             }
 
-            // The PE SIP adds a signature as another certificate table entry, so the old one goes first
-            if (dispatch.pfRemove(&info, 0) == 0)
+            // The PE SIP adds a signature as another certificate table entry, so the old one goes first. The cabinet SIP cannot remove a signature, but replaces it.
+            if (dispatch.pfRemove(&info, 0) == 0 && subject != CabinetSubject)
                 throw new InvalidOperationException($"The SIP cannot remove the signature: {Marshal.GetLastPInvokeErrorMessage()}");
 
             uint index = 0;

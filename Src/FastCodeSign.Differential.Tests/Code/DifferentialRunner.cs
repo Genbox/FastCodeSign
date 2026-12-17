@@ -157,6 +157,33 @@ internal static class DifferentialRunner
 
             ComparePeCertificateTable(windows, wl, windowsCms.Length, ours, ol, oursCms.Length, failures);
         }
+        else if (format == FileFormat.Cab)
+        {
+            // The cabinet data up to the signature must be identical, and the signature is padded to eight bytes with zeros
+            (int windowsOffset, int windowsSize) = CabCases.GetSignature(windows);
+            (int oursOffset, int oursSize) = CabCases.GetSignature(ours);
+            windowsCms = windows.AsSpan(windowsOffset, windowsSize).ToArray();
+            oursCms = ours.AsSpan(oursOffset, oursSize).ToArray();
+            windowsCms = windowsCms[..Asn1Length(windowsCms)];
+            oursCms = oursCms[..Asn1Length(oursCms)];
+
+            byte[] w = windows[..windowsOffset];
+            byte[] o = ours[..oursOffset];
+            if (!windowsCms.AsSpan().SequenceEqual(oursCms))
+            {
+                Blank(w, 48, 4);
+                Blank(o, 48, 4);
+            }
+
+            if (!w.AsSpan().SequenceEqual(o))
+                failures.Add($"The cabinet differs before the signature at 0x{w.AsSpan().CommonPrefixLength(o):X}.");
+
+            if (oursOffset + oursSize != ours.Length || oursSize - oursCms.Length != (8 - (oursCms.Length % 8)) % 8 || ours.AsSpan(oursOffset + oursCms.Length).ContainsAnyExcept((byte)0))
+                failures.Add($"FastCodeSign pads the signature differently: {oursSize} bytes for a {oursCms.Length}-byte CMS, in a {ours.Length}-byte file.");
+
+            if (windowsSize - windowsCms.Length != (8 - (windowsCms.Length % 8)) % 8)
+                failures.Add($"Windows pads the signature unexpectedly: {windowsSize} bytes for a {windowsCms.Length}-byte CMS.");
+        }
         else if (format == FileFormat.Catalog)
         {
             // The whole catalog is the CMS
@@ -380,4 +407,10 @@ internal static class DifferentialRunner
     }
 
     private static void Blank(byte[] data, int offset, int length) => data.AsSpan(offset, length).Clear();
+
+    private static int Asn1Length(byte[] data)
+    {
+        AsnDecoder.ReadEncodedValue(data, AsnEncodingRules.BER, out _, out _, out int consumed);
+        return consumed;
+    }
 }
