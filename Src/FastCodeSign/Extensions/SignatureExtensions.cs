@@ -25,7 +25,7 @@ public static class SignatureExtensions
         await ApplyTimestampAsync(signature.Signatures.SelectMany(static item => item.SignedCmsSignatures), timestampOptions, cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task ApplyTimestampAsync(IEnumerable<SignedCms> signedCmsSignatures, TimestampOptions timestampOptions, CancellationToken cancellationToken)
+    internal static async Task ApplyTimestampAsync(IEnumerable<SignedCms> signedCmsSignatures, TimestampOptions timestampOptions, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(timestampOptions.TimestampAuthorityUri, nameof(timestampOptions));
         ValidateTimeout(timestampOptions.Timeout);

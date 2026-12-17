@@ -245,7 +245,7 @@ public class TimestampTransportTests
         return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(validFromDays), DateTimeOffset.UtcNow.AddDays(validToDays));
     }
 
-    private static X509Certificate2 CreateTimestampCertificate(int validFromDays = -1, int validToDays = 1)
+    internal static X509Certificate2 CreateTimestampCertificate(int validFromDays = -1, int validToDays = 1)
     {
         using RSA key = RSA.Create(2048);
         CertificateRequest request = new CertificateRequest("CN=Timestamp Authority Test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
@@ -254,7 +254,7 @@ public class TimestampTransportTests
     }
 
     /// <summary>A minimal RFC3161 timestamp authority</summary>
-    private sealed class TimestampAuthorityHandler(X509Certificate2 certificate) : HttpMessageHandler
+    internal sealed class TimestampAuthorityHandler(X509Certificate2 certificate) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {

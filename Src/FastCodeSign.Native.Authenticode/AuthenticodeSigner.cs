@@ -164,6 +164,57 @@ public static class AuthenticodeSigner
         }
     }
 
+    /// <summary>Timestamps the signature of a signed file with SignerTimeStampEx3, as signtool timestamp does.</summary>
+    /// <param name="signatureIndex">The signature to timestamp, as signtool timestamp /tp takes it: 0 is the primary signature, and 1 and up its nested signatures.</param>
+    [SupportedOSPlatform("windows")]
+    public static unsafe void TimestampFile(string path, TimeStampConfiguration timeStampConfig, uint signatureIndex = 0)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(timeStampConfig);
+
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("Authenticode native timestamping is only supported on Windows.");
+
+        if (!File.Exists(path))
+            throw new FileNotFoundException(path);
+
+        SIGNER_TIMESTAMP flags;
+        ReadOnlySpan<byte> algorithmOid = default;
+
+        switch (timeStampConfig.Type)
+        {
+            case TimeStampType.Authenticode:
+                flags = SIGNER_TIMESTAMP.SIGNER_TIMESTAMP_AUTHENTICODE;
+                break;
+            case TimeStampType.Rfc3161:
+                flags = SIGNER_TIMESTAMP.SIGNER_TIMESTAMP_RFC3161;
+                algorithmOid = OidHelper.HashAlgorithmToOidAsciiTerminated(timeStampConfig.DigestAlgorithm);
+                break;
+            default:
+                throw new InvalidOperationException("Invalid timestamp type.");
+        }
+
+        string url = timeStampConfig.Url.OriginalString;
+
+        fixed (char* pUrl = url)
+        fixed (char* pPath = path + "\0")
+        fixed (byte* pAlgorithmOid = algorithmOid)
+        {
+            SIGNER_FILE_INFO fileInfo = new SIGNER_FILE_INFO(pPath, 0);
+            uint subjectIndex = 0u;
+            SIGNER_SUBJECT_INFO subjectInfo = new SIGNER_SUBJECT_INFO(&subjectIndex, SIGNER_SUBJECT.SIGNER_SUBJECT_FILE, new SIGNER_SUBJECT_INFO_UNION(&fileInfo));
+            IntPtr context = IntPtr.Zero;
+
+            int result = Win32Native.SignerTimeStampEx3(flags, signatureIndex, &subjectInfo, pUrl, pAlgorithmOid, IntPtr.Zero, null, &context, IntPtr.Zero, IntPtr.Zero);
+
+            if (context != IntPtr.Zero && Win32Native.SignerFreeSignerContext(context) != 0 && result == 0)
+                throw new InvalidOperationException("Error happened while freeing signer context");
+
+            if (result != 0)
+                throw new InvalidOperationException($"Timestamping failed with code 0x{result:X8}: {Marshal.GetPInvokeErrorMessage(result)}");
+        }
+    }
+
     private static X509Certificate2 WithPrivateKey(X509Certificate2 certificate, AsymmetricAlgorithm key) => key switch
     {
         RSA rsa => certificate.CopyWithPrivateKey(rsa),

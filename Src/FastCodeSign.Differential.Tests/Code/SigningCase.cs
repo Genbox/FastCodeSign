@@ -12,7 +12,11 @@ namespace Genbox.FastCodeSign.Differential.Tests.Code;
 /// <param name="BothRefuse">Set when Windows and FastCodeSign must both refuse the input, such as UTF-16 big-endian scripts.</param>
 /// <param name="TimestampHash">When set, both signers request an RFC 3161 timestamp with this digest from <see cref="TimestampAuthority" />.</param>
 /// <param name="Append">Both signers add the signature as a nested signature of the existing one, as signtool /as does, instead of replacing it.</param>
-internal sealed record SigningCase(string Id, string Extension, Func<byte[]> Input, KeyKind Key, HashAlgorithmName Hash, Type? FastCodeSignRefuses = null, bool BothRefuse = false, HashAlgorithmName? TimestampHash = null, bool Append = false)
+/// <param name="TimestampIndex">
+/// When set, the input is already signed and both sides only timestamp the signature at this index with <paramref name="TimestampHash" />, as signtool timestamp /tp does
+/// (SignerTimeStampEx3). With <paramref name="BothRefuse" />, <paramref name="FastCodeSignRefuses" /> is the exception FastCodeSign must refuse it with.
+/// </param>
+internal sealed record SigningCase(string Id, string Extension, Func<byte[]> Input, KeyKind Key, HashAlgorithmName Hash, Type? FastCodeSignRefuses = null, bool BothRefuse = false, HashAlgorithmName? TimestampHash = null, bool Append = false, int? TimestampIndex = null)
 {
     /// <summary>File digest and timestamp digest pairs: equal, weaker and stronger timestamp digests, with RSA and ECDSA signers.</summary>
     internal static readonly (KeyKind Key, HashAlgorithmName Hash, HashAlgorithmName TimestampHash)[] TimestampMatrix =

@@ -28,7 +28,9 @@ internal static class DifferentialRunner
 
         try
         {
-            windows = Signers.SignWithWindows(input, tc.Extension, certificate, tc.Hash, tc.TimestampHash, SigningKeys.GetAdditionalCertificates(tc.Key), append: tc.Append);
+            windows = tc.TimestampIndex is int windowsIndex
+                ? Signers.TimestampWithWindows(input, tc.Extension, tc.TimestampHash!.Value, windowsIndex)
+                : Signers.SignWithWindows(input, tc.Extension, certificate, tc.Hash, tc.TimestampHash, SigningKeys.GetAdditionalCertificates(tc.Key), append: tc.Append);
         }
         catch (InvalidOperationException ex)
         {
@@ -37,7 +39,9 @@ internal static class DifferentialRunner
 
         try
         {
-            ours = Signers.SignWithFastCodeSign(input, tc.Extension, certificate, tc.Hash, tc.TimestampHash, SigningKeys.GetAdditionalCertificates(tc.Key), tc.Append);
+            ours = tc.TimestampIndex is int oursIndex
+                ? Signers.TimestampWithFastCodeSign(input, tc.Extension, tc.TimestampHash!.Value, oursIndex)
+                : Signers.SignWithFastCodeSign(input, tc.Extension, certificate, tc.Hash, tc.TimestampHash, SigningKeys.GetAdditionalCertificates(tc.Key), tc.Append);
         }
         catch (Exception ex) when (ex is InvalidDataException or InvalidFileException or CryptographicException or ArgumentException or NotSupportedException or InvalidOperationException)
         {
@@ -46,7 +50,7 @@ internal static class DifferentialRunner
 
         List<string> failures = [];
 
-        if (tc.FastCodeSignRefuses != null)
+        if (tc.FastCodeSignRefuses != null && !tc.BothRefuse)
         {
             if (oursError?.GetType() != tc.FastCodeSignRefuses)
                 failures.Add($"FastCodeSign was expected to refuse this input with {tc.FastCodeSignRefuses.Name}, but {(oursError == null ? "it signed it" : "threw " + oursError.GetType().Name + ": " + oursError.Message)}.");
@@ -61,7 +65,9 @@ internal static class DifferentialRunner
 
             // An expired certificate is not a fault of the input, nor is a format that cannot hold a nested signature
             Type refusal = typeof(InvalidDataException);
-            if (SigningKeys.IsExpired(tc.Key))
+            if (tc.FastCodeSignRefuses != null)
+                refusal = tc.FastCodeSignRefuses;
+            else if (SigningKeys.IsExpired(tc.Key))
                 refusal = typeof(InvalidOperationException);
             else if (tc.Append)
                 refusal = typeof(NotSupportedException);
@@ -101,6 +107,17 @@ internal static class DifferentialRunner
 
         if (deterministic && windows.AsSpan().SequenceEqual(ours))
             return;
+
+        // Timestamping signs nothing, and the timestamp authority answers equal requests with equal tokens, so the files must be identical
+        if (tc.TimestampIndex != null)
+        {
+            if (windows.AsSpan().SequenceEqual(ours))
+                return;
+
+            int offset = windows.AsSpan().CommonPrefixLength(ours);
+            failures.Add($"The timestamped files differ at 0x{offset:X} (lengths: Windows {windows.Length}, FastCodeSign {ours.Length}){(format == FileFormat.Pe ? ", in " + PeLayout.Read(windows).Describe(offset) : "")}.");
+            return;
+        }
 
         byte[] windowsCms;
         byte[] oursCms;
@@ -235,7 +252,7 @@ internal static class DifferentialRunner
         CheckWindows(windows, "its own signature");
 
         // An appended signature is nested in an existing one by another key, whose root must be trusted too, and only the appended signature is timestamped
-        X509Certificate2[] otherRoots = tc.Append ? [.. SigningCase.KeyMatrix.Select(x => SigningKeys.GetRoot(x.Key)).Distinct()] : [];
+        X509Certificate2[] otherRoots = tc.Append || tc.TimestampIndex != null ? [.. SigningCase.KeyMatrix.Select(x => SigningKeys.GetRoot(x.Key)).Distinct()] : [];
 
         try
         {
@@ -268,7 +285,13 @@ internal static class DifferentialRunner
                 failures.Add($"WinVerifyTrust returns {result} for {what}; expected {(expectedWindows?.ToString() ?? "SUCCESS or CERT_E_UNTRUSTEDROOT")}.");
         }
 
-        bool HasTrustedTimestamp(CodeSignVerificationResult result) => tc.Append ? result.Signers is [.., { TimestampStatus: TimestampVerificationStatus.Trusted }] : result.Signers is [{ TimestampStatus: TimestampVerificationStatus.Trusted }];
+        bool HasTrustedTimestamp(CodeSignVerificationResult result)
+        {
+            if (tc.TimestampIndex is int index)
+                return index == 0 ? result.Signers is [{ TimestampStatus: TimestampVerificationStatus.Trusted }, ..] : result.Signers.Skip(1).Any(static x => x.TimestampStatus == TimestampVerificationStatus.Trusted);
+
+            return tc.Append ? result.Signers is [.., { TimestampStatus: TimestampVerificationStatus.Trusted }] : result.Signers is [{ TimestampStatus: TimestampVerificationStatus.Trusted }];
+        }
 
         static string Chains(CodeSignVerificationResult result) => string.Join("; ", result.Signers.Select(x => $"[{string.Join(", ", x.ChainStatuses.Select(s => s.Status))}]"));
     }

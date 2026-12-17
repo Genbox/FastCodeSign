@@ -56,6 +56,27 @@ internal static class Signers
         return CodeSign.SignData(input.ToArray(), options, "file" + extension).ToArray();
     }
 
+    /// <summary>Timestamps the signature at <paramref name="index" /> of a signed file with SignerTimeStampEx3, as signtool timestamp /tr /td /tp does.</summary>
+    internal static byte[] TimestampWithWindows(byte[] input, string extension, HashAlgorithmName timestampHash, int index)
+    {
+        string path = Workspace.NewFile(extension);
+        File.WriteAllBytes(path, input);
+
+        try
+        {
+            AuthenticodeSigner.TimestampFile(path, new TimeStampConfiguration(TimestampAuthority.Instance.Url, timestampHash, TimeStampType.Rfc3161), (uint)index);
+            return File.ReadAllBytes(path);
+        }
+        finally
+        {
+            Workspace.Delete(path);
+        }
+    }
+
+    /// <summary>Timestamps the signature at <paramref name="index" /> of a signed file with <see cref="CodeSign.TimestampData" />, without a nonce, as Windows asks.</summary>
+    internal static byte[] TimestampWithFastCodeSign(byte[] input, string extension, HashAlgorithmName timestampHash, int index)
+        => CodeSign.TimestampData(input.ToArray(), new TimestampOptions { TimestampAuthorityUri = TimestampAuthority.Instance.Url, HashAlgorithm = timestampHash, UseNonce = false }, index, "file" + extension).ToArray();
+
     /// <summary>True when WinVerifyTrust accepts the signature and digest. The test certificates are self-signed, so an untrusted root is expected.</summary>
     internal static bool WindowsAcceptsIntegrity(byte[] data, string extension, out WinVerifyTrustResult result)
     {

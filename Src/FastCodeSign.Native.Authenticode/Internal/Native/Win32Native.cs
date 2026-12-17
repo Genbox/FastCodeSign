@@ -89,6 +89,21 @@ internal static partial class Win32Native
         IntPtr pReserved
     );
 
+    // https://learn.microsoft.com/en-us/windows/win32/seccrypto/signertimestampex3
+    [LibraryImport(Mssign32)]
+    internal static unsafe partial int SignerTimeStampEx3(
+        SIGNER_TIMESTAMP dwFlags,
+        uint dwIndex,
+        SIGNER_SUBJECT_INFO* pSubjectInfo,
+        char* pwszHttpTimeStamp,
+        byte* pszAlgorithmOid,
+        IntPtr psRequest,
+        void* pSipData,
+        IntPtr* ppSignerContext,
+        IntPtr pCryptoPolicy,
+        IntPtr pReserved
+    );
+
     [StructLayoutAttribute(LayoutKind.Sequential)]
     private struct SIGNER_CONTEXT
     {

@@ -8,6 +8,7 @@ using Genbox.FastCodeSign.Extensions;
 using Genbox.FastCodeSign.Handlers;
 using Genbox.FastCodeSign.Internal;
 using Genbox.FastCodeSign.Internal.Helpers;
+using Genbox.FastCodeSign.Internal.WinPe;
 using Genbox.FastCodeSign.Models;
 
 namespace Genbox.FastCodeSign;
@@ -248,12 +249,30 @@ public class CodeSignProvider
     public async Task SignAsync(SignOptions signOptions, IFormatOptions? formatOptions = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(signOptions);
+        await ModifyStagedAsync(provider => provider.SignStagedAsync(signOptions, formatOptions, cancellationToken), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Timestamps the signature of a signed file, as signtool timestamp does: the timestamp the signature has, RFC 3161 or legacy Authenticode, is replaced. The
+    /// change is staged in memory, as <see cref="SignAsync" /> stages it. Only Authenticode signatures (PE files and scripts) can be timestamped after signing.
+    /// </summary>
+    /// <param name="timestampOptions">The timestamp authority to ask.</param>
+    /// <param name="signatureIndex">The signature to timestamp, as signtool timestamp /tp takes it: 0 is the primary signature, and 1 and up its nested signatures, the most recently appended first.</param>
+    /// <param name="cancellationToken">Cancels the timestamp request.</param>
+    public async Task TimestampAsync(TimestampOptions timestampOptions, int signatureIndex = 0, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(timestampOptions);
+        await ModifyStagedAsync(provider => provider.TimestampStagedAsync(timestampOptions, signatureIndex, cancellationToken), cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task ModifyStagedAsync(Func<CodeSignProvider, Task> modify, CancellationToken cancellationToken)
+    {
         cancellationToken.ThrowIfCancellationRequested();
 
         MemoryAllocation stagedAllocation = new MemoryAllocation(Allocation.GetSpan().ToArray());
         CodeSignProvider stagedProvider = new CodeSignProvider(_handler, stagedAllocation, _fileName);
 
-        await stagedProvider.SignStagedAsync(signOptions, formatOptions, cancellationToken).ConfigureAwait(false);
+        await modify(stagedProvider).ConfigureAwait(false);
 
         if (Allocation is MemoryAllocation memory)
         {
@@ -309,6 +328,56 @@ public class CodeSignProvider
         }
 
         WriteSignature(signature);
+    }
+
+    internal async Task TimestampStagedAsync(TimestampOptions timestampOptions, int signatureIndex, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(signatureIndex);
+
+        SignedCms signedCms = GetSignature() ?? throw new InvalidOperationException("The file is not signed.");
+
+        // A Mach-O signature reserves its space when the file is signed, so a timestamp can only be added then
+        if (signedCms.ContentInfo.ContentType.Value != OidConstants.SpcIndirectData)
+            throw new NotSupportedException("Only Authenticode signatures can be timestamped after signing.");
+
+        // Like SignerTimeStampEx3, index 0 is the primary signature and 1 and up its nested signatures, the most recently appended first
+        SignerInfo primary = signedCms.SignerInfos[0];
+        AsnEncodedData[] nested = NestedSignatures.GetInIndexOrder(primary);
+
+        if (signatureIndex > nested.Length)
+            throw new ArgumentOutOfRangeException(nameof(signatureIndex), signatureIndex, $"The file has {nested.Length + 1} signatures.");
+
+        SignedCms target = signedCms;
+        if (signatureIndex > 0)
+        {
+            target = new SignedCms();
+            target.Decode(nested[signatureIndex - 1].RawData);
+        }
+
+        // Windows replaces the timestamp a signature has, whether RFC 3161 or a legacy PKCS #9 countersignature
+        for (int i = 0; i < target.SignerInfos.Count; i++)
+        {
+            foreach (CryptographicAttributeObject attribute in target.SignerInfos[i].UnsignedAttributes.Cast<CryptographicAttributeObject>().ToArray())
+            {
+                if (attribute.Oid.Value is not (OidConstants.MsCounterSign or OidConstants.CounterSignature))
+                    continue;
+
+                foreach (AsnEncodedData value in attribute.Values)
+                    target.SignerInfos[i].RemoveUnsignedAttribute(value);
+            }
+        }
+
+        await SignatureExtensions.ApplyTimestampAsync([target], timestampOptions, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (signatureIndex > 0)
+        {
+            primary.RemoveUnsignedAttribute(nested[signatureIndex - 1]);
+            signedCms.SignerInfos[0].AddUnsignedAttribute(new AsnEncodedData(OidConstants.MsNestedSignature, target.Encode()));
+        }
+
+        TryRemoveSignature(true);
+        WriteSignature(new Signature(signedCms, null));
     }
 
     private SignedCms DecodeSignature(IContext context, ReadOnlySpan<byte> data, ReadOnlySpan<byte> signatureBytes, int index)

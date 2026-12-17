@@ -40,8 +40,26 @@ public static class CodeSign
     /// </remarks>
     public static async Task SignFileAsync(string filePath, SignOptions signOptions, IFormatOptions? formatOptions, bool skipExtCheck = false, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(filePath);
         ArgumentNullException.ThrowIfNull(signOptions);
+        await ModifyFileAsync(filePath, skipExtCheck, provider => provider.SignStagedAsync(signOptions, formatOptions, cancellationToken), cancellationToken).ConfigureAwait(false);
+    }
+
+    public static void TimestampFile(string filePath, TimestampOptions timestampOptions, int signatureIndex = 0, bool skipExtCheck = false)
+        => WaitForCompletion(TimestampFileAsync(filePath, timestampOptions, signatureIndex, skipExtCheck, CancellationToken.None));
+
+    /// <summary>
+    /// Timestamps the signature of a signed file, as signtool timestamp does, replacing the timestamp it has. The file is replaced as <see cref="SignFileAsync(string, SignOptions, IFormatOptions?, bool, CancellationToken)" /> replaces it.
+    /// </summary>
+    /// <param name="signatureIndex">The signature to timestamp, as signtool timestamp /tp takes it: 0 is the primary signature, and 1 and up its nested signatures, the most recently appended first.</param>
+    public static async Task TimestampFileAsync(string filePath, TimestampOptions timestampOptions, int signatureIndex = 0, bool skipExtCheck = false, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(timestampOptions);
+        await ModifyFileAsync(filePath, skipExtCheck, provider => provider.TimestampStagedAsync(timestampOptions, signatureIndex, cancellationToken), cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task ModifyFileAsync(string filePath, bool skipExtCheck, Func<CodeSignProvider, Task> modify, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(filePath);
         cancellationToken.ThrowIfCancellationRequested();
 
         string fullPath = Path.GetFullPath(filePath);
@@ -76,7 +94,7 @@ public static class CodeSign
             {
                 CodeSignProvider provider = CodeSignProvider.FromAllocation(allocation, null, Path.GetFileName(fullPath), skipExtCheck);
 
-                await provider.SignStagedAsync(signOptions, formatOptions, cancellationToken).ConfigureAwait(false);
+                await modify(provider).ConfigureAwait(false);
             }
 
             File.SetCreationTimeUtc(temporaryPath, creationTimeUtc);
@@ -144,6 +162,18 @@ public static class CodeSign
         MemoryAllocation allocation = new MemoryAllocation(data);
         CodeSignProvider provider = CodeSignProvider.FromAllocation(allocation, null, fileName, skipExtCheck);
         await provider.SignAsync(signOptions, formatOptions, cancellationToken).ConfigureAwait(false);
+        return allocation.Data;
+    }
+
+    public static Span<byte> TimestampData(byte[] data, TimestampOptions timestampOptions, int signatureIndex = 0, string? fileName = null, bool skipExtCheck = false)
+        => WaitForCompletion(TimestampDataAsync(data, timestampOptions, signatureIndex, fileName, skipExtCheck, CancellationToken.None)).Span;
+
+    /// <summary>Timestamps the signature of signed data, as signtool timestamp does. See <see cref="CodeSignProvider.TimestampAsync" />.</summary>
+    public static async Task<Memory<byte>> TimestampDataAsync(byte[] data, TimestampOptions timestampOptions, int signatureIndex = 0, string? fileName = null, bool skipExtCheck = false, CancellationToken cancellationToken = default)
+    {
+        MemoryAllocation allocation = new MemoryAllocation(data);
+        CodeSignProvider provider = CodeSignProvider.FromAllocation(allocation, null, fileName, skipExtCheck);
+        await provider.TimestampAsync(timestampOptions, signatureIndex, cancellationToken).ConfigureAwait(false);
         return allocation.Data;
     }
 

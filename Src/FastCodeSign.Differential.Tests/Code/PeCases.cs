@@ -2,6 +2,7 @@ using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
 using Genbox.FastCodeSign.Misc;
+using Genbox.FastCodeSign.Native.Authenticode.Internal.Enums;
 using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace Genbox.FastCodeSign.Differential.Tests.Code;
@@ -65,6 +66,35 @@ internal static class PeCases
             yield return new SigningCase($"{prefix}/append/timestamped", ext, () => WindowsSigned(KeyKind.Rsa3072, HashAlgorithmName.SHA384), KeyKind.Rsa2048, HashAlgorithmName.SHA256, TimestampHash: HashAlgorithmName.SHA256, Append: true);
             yield return new SigningCase($"{prefix}/append/over-timestamped-signature", ext, () => WindowsSigned(KeyKind.Rsa3072, HashAlgorithmName.SHA384, HashAlgorithmName.SHA384), KeyKind.Rsa2048, HashAlgorithmName.SHA256, TimestampHash: HashAlgorithmName.SHA256, Append: true);
             yield return new SigningCase($"{prefix}/append/unsigned", ext, () => Fixture(kind), KeyKind.Rsa2048, HashAlgorithmName.SHA256, Append: true);
+
+            // Timestamping a signed file, as signtool timestamp /tr /td /tp does (SignerTimeStampEx3): the timestamp replaces the one the signature has
+            byte[] Nested(int count)
+            {
+                byte[] data = WindowsSigned(KeyKind.Rsa2048, HashAlgorithmName.SHA256);
+                for (int i = 0; i < count; i++)
+                    data = Signers.SignWithWindows(data, ext, SigningKeys.Get(i == 0 ? KeyKind.Rsa3072 : KeyKind.EcdsaP256), i == 0 ? HashAlgorithmName.SHA384 : HashAlgorithmName.SHA256, append: true);
+                return data;
+            }
+
+            SigningCase Timestamp(string name, Func<byte[]> input, int index = 0, HashAlgorithmName? timestampHash = null, KeyKind key = KeyKind.Rsa2048, Type? refuses = null)
+                => new SigningCase($"{prefix}/timestamp-signed/{name}", ext, input, key, HashAlgorithmName.SHA256, refuses, refuses != null, timestampHash ?? HashAlgorithmName.SHA256, TimestampIndex: index);
+
+            foreach (HashAlgorithmName timestampHash in (HashAlgorithmName[])[HashAlgorithmName.SHA1, HashAlgorithmName.SHA256, HashAlgorithmName.SHA384, HashAlgorithmName.SHA512])
+                yield return Timestamp($"windows-signature-ts-{timestampHash.Name}", () => WindowsSigned(KeyKind.Rsa2048, HashAlgorithmName.SHA256), timestampHash: timestampHash);
+
+            yield return Timestamp("fastcodesign-signature", () => Signers.SignWithFastCodeSign(Fixture(kind), ext, SigningKeys.Get(KeyKind.Rsa2048), HashAlgorithmName.SHA256));
+            yield return Timestamp("ecdsa-signature", () => WindowsSigned(KeyKind.EcdsaP384, HashAlgorithmName.SHA384), key: KeyKind.EcdsaP384);
+            yield return Timestamp("replace-rfc3161-timestamp", () => WindowsSigned(KeyKind.Rsa2048, HashAlgorithmName.SHA256, HashAlgorithmName.SHA1), timestampHash: HashAlgorithmName.SHA384);
+            yield return Timestamp("replace-authenticode-timestamp", () => Signers.SignWithWindows(Fixture(kind), ext, SigningKeys.Get(KeyKind.Rsa2048), HashAlgorithmName.SHA256, HashAlgorithmName.SHA256, timestampType: TimeStampType.Authenticode));
+            yield return Timestamp("nested/primary", () => Nested(1));
+            yield return Timestamp("nested/first", () => Nested(1), 1);
+            yield return Timestamp("nested/second-of-two", () => Nested(2), 2);
+            yield return Timestamp("nested/first-of-two", () => Nested(2), 1);
+            yield return Timestamp("nested/retimestamp", () => Signers.TimestampWithWindows(Nested(2), ext, HashAlgorithmName.SHA1, 1), 1);
+            yield return Timestamp("nested/third-of-three", () => Signers.SignWithWindows(Nested(2), ext, SigningKeys.Get(KeyKind.Rsa4096), HashAlgorithmName.SHA256, append: true), 3);
+            yield return Timestamp("nested/second-of-three", () => Signers.SignWithWindows(Nested(2), ext, SigningKeys.Get(KeyKind.Rsa4096), HashAlgorithmName.SHA256, append: true), 2);
+            yield return Timestamp("nested/index-out-of-range", () => Nested(1), 2, refuses: typeof(ArgumentOutOfRangeException));
+            yield return Timestamp("unsigned", () => Fixture(kind), refuses: typeof(InvalidOperationException));
 
             // RFC 3161 timestamps from the local authority, and re-signing over a timestamped signature
             foreach ((KeyKind key, HashAlgorithmName hash, HashAlgorithmName timestampHash) in SigningCase.TimestampMatrix)
