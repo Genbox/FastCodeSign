@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Genbox.FastCodeSign.Allocations;
 using Genbox.FastCodeSign.Handlers;
 using Genbox.FastCodeSign.Internal.MachObject;
 using Genbox.FastCodeSign.Models;
@@ -101,6 +102,25 @@ public class AdHocSigningTests
         Assert.Equal("tool", CodeIdentifier.Implicit("tool", null, false, data));
         Assert.Equal("com.example.tool", CodeIdentifier.Implicit("tool", "com.example.", true, data));
         Assert.Equal("com.example.tool", CodeIdentifier.Implicit("com.example.tool", null, true, data));
+    }
+
+    /// <summary>codesign --remove-signature shrinks the __LINKEDIT file size, but leaves its vmsize and the padding before the signature as signing made them.</summary>
+    [Fact]
+    public void RemovalLeavesLinkEditVmSize()
+    {
+        byte[] signed = SignedAdHoc();
+        int linkEdit = IndexOf(signed, "__LINKEDIT"u8.ToArray()) - 8; // segname follows cmd and cmdsize
+        ulong vmSize = BinaryPrimitives.ReadUInt64LittleEndian(signed.AsSpan(linkEdit + 32));
+        ulong fileSize = BinaryPrimitives.ReadUInt64LittleEndian(signed.AsSpan(linkEdit + 48));
+        uint signatureSize = BinaryPrimitives.ReadUInt32LittleEndian(signed.AsSpan(IndexOf(signed, [0x1d, 0, 0, 0, 0x10, 0, 0, 0]) + 12)); // LC_CODE_SIGNATURE datasize
+
+        MemoryAllocation allocation = new MemoryAllocation(signed);
+        Assert.True(CodeSignProvider.FromAllocation(allocation, null, "macho_unsigned", true).TryRemoveSignature(true));
+        byte[] removed = allocation.GetSpan().ToArray();
+
+        Assert.Equal(vmSize, BinaryPrimitives.ReadUInt64LittleEndian(removed.AsSpan(linkEdit + 32)));
+        Assert.Equal(fileSize - signatureSize, BinaryPrimitives.ReadUInt64LittleEndian(removed.AsSpan(linkEdit + 48)));
+        Assert.Equal(signed.Length - (int)signatureSize, removed.Length);
     }
 
     private static int IndexOf(byte[] data, byte[] value) => data.AsSpan().IndexOf(value);

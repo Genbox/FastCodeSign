@@ -244,19 +244,13 @@ public sealed class MachObjectFormatHandler : IFormatHandler
 
         //Note: This leaves a 16-byte gap at the end of the load commands, but that's fine.
 
-        //Shrink __LINKEDIT.filesize
+        // Shrink __LINKEDIT.filesize. Like codesign --remove-signature, the vmsize stays as signing made it, and the padding before the signature stays
         ulong newFileSize = obj.LinkEdit.FileSize - obj.CodeSignature.DataSize;
 
         if (obj.Is64Bit)
-        {
-            WriteU64(data[(obj.LinkEdit.Offset + 32)..], Align(newFileSize, 16384), le); // vmsize
             WriteU64(data[(obj.LinkEdit.Offset + 48)..], newFileSize, le); // filesize
-        }
         else
-        {
-            WriteU32(data[(obj.LinkEdit.Offset + 28)..], (uint)Align(newFileSize, 16384), le); // vmsize
             WriteU32(data[(obj.LinkEdit.Offset + 36)..], (uint)newFileSize, le); // filesize
-        }
 
         return obj.CodeSignature.DataSize;
     }

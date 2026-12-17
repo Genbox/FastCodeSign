@@ -20,7 +20,7 @@ internal static class MachCases
                                        """;
 
     // Constant data lands in __TEXT, so the CodeDirectory has hundreds of code slots
-    private const string LargeSource = """
+    internal const string LargeSource = """
                                        #include <stdio.h>
                                        static const unsigned char blob[3 * 1024 * 1024 + 123] = { 1, 2, 3 };
                                        int main(int argc, char **argv) { printf("%d\n", blob[argc * 4096]); return 0; }
