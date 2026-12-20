@@ -103,7 +103,7 @@ public class PListSerializerTests
     [Fact]
     public async Task SerializeLikeCoreFoundation()
     {
-        byte[] bytes = Enumerable.Range(0, 100).Select(x => (byte)(x * 7)).ToArray();
+        byte[] bytes = Enumerable.Range(0, 100).Select(x => unchecked((byte)(x * 7))).ToArray();
         Dictionary<string, object> nested = new Dictionary<string, object>(StringComparer.Ordinal) { { "data", bytes } };
 
         for (int depth = 0; depth < 10; depth++)
