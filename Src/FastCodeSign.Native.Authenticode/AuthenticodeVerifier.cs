@@ -62,6 +62,7 @@ public static class AuthenticodeVerifier
             secondarySignatures = settings.cSecondarySigs;
 
             CERT_CONTEXT? context = GetSignerCertContext(trustData.hWVTStateData);
+
             if (context != null)
             {
                 certificate = new byte[context.Value.cbCertEncoded];
@@ -82,13 +83,11 @@ public static class AuthenticodeVerifier
 
     public static WinVerifyTrustResult VerifyFileWithCab(string fileName, out byte[] hash) => VerifyFileWithCab(fileName, false, out hash);
 
-    public static WinVerifyTrustResult VerifyFileWithCab(string fileName, bool enableRevocation, out byte[] hash)
-        => VerifyCatalog(fileName, enableRevocation, false, out _, out _, out hash);
+    public static WinVerifyTrustResult VerifyFileWithCab(string fileName, bool enableRevocation, out byte[] hash) => VerifyCatalog(fileName, enableRevocation, false, out _, out _, out hash);
 
     public static WinVerifyTrustResult VerifyFileWithCabExt(string fileName, out string? signer, out byte[]? certificate, out byte[]? hash) => VerifyFileWithCabExt(fileName, false, out signer, out certificate, out hash);
 
-    public static WinVerifyTrustResult VerifyFileWithCabExt(string fileName, bool enableRevocation, out string? signer, out byte[]? certificate, out byte[]? hash)
-        => VerifyCatalog(fileName, enableRevocation, true, out signer, out certificate, out hash);
+    public static WinVerifyTrustResult VerifyFileWithCabExt(string fileName, bool enableRevocation, out string? signer, out byte[]? certificate, out byte[]? hash) => VerifyCatalog(fileName, enableRevocation, true, out signer, out certificate, out hash);
 
     private static WinVerifyTrustResult VerifyCatalog(string fileName, bool enableRevocation, bool extractSigner, out string? signer, out byte[]? certificate, out byte[] hash)
     {
@@ -309,8 +308,8 @@ public static class AuthenticodeVerifier
         {
             if (CryptCATAdminAcquireContext2(out SafeContextHandle handle1, DRIVER_ACTION_VERIFY, hashAlgorithm?.Name, IntPtr.Zero, 0))
                 return handle1;
-            else
-                throw new InvalidOperationException("Unable to obtain context");
+
+            throw new InvalidOperationException("Unable to obtain context");
         }
 
         //We fall back to the older variant

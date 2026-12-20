@@ -9,6 +9,21 @@ namespace Genbox.FastCodeSign.Tests;
 
 public class VectorTests
 {
+    internal static TheoryData<TestCase> GetPowerShellTestVectors()
+    {
+        TheoryData<TestCase> data = new TheoryData<TestCase>();
+        string[] files = Directory.GetFiles(Path.Combine(Constants.FilesDir, "TestVectors/PowerShell"));
+
+        foreach (string file in files)
+        {
+            Encoding enc = file.Contains("utf16", StringComparison.Ordinal) ? Encoding.Unicode : Encoding.UTF8;
+
+            data.Add(TestCase.Create(new PowerShellScriptFormatHandler(enc), Path.Combine("TestVectors/PowerShell", Path.GetFileName(file)), "", ""));
+        }
+
+        return data;
+    }
+
     [Theory][MemberData(nameof(GetPowerShellTestVectors))]
     internal void PowerShellTestVectors(TestCase tc)
     {
@@ -43,20 +58,5 @@ public class VectorTests
             Assert.Throws<CryptographicException>(() => provider.GetSignature());
         else
             Assert.Fail($"There was a test vector type that was not handled: {filename}");
-    }
-
-    internal static TheoryData<TestCase> GetPowerShellTestVectors()
-    {
-        TheoryData<TestCase> data = new TheoryData<TestCase>();
-        string[] files = Directory.GetFiles(Path.Combine(Constants.FilesDir, "TestVectors/PowerShell"));
-
-        foreach (string file in files)
-        {
-            Encoding enc = file.Contains("utf16", StringComparison.Ordinal) ? Encoding.Unicode : Encoding.UTF8;
-
-            data.Add(TestCase.Create(new PowerShellScriptFormatHandler(enc), Path.Combine("TestVectors/PowerShell", Path.GetFileName(file)), "", ""));
-        }
-
-        return data;
     }
 }

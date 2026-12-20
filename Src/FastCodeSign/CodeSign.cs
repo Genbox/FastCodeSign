@@ -6,7 +6,6 @@ using Genbox.FastCodeSign.Abstracts;
 using Genbox.FastCodeSign.Allocations;
 using Genbox.FastCodeSign.BundleHandlers;
 using Genbox.FastCodeSign.Enums;
-using Genbox.FastCodeSign.Models;
 
 namespace Genbox.FastCodeSign;
 
@@ -17,20 +16,15 @@ public static class CodeSign
         Certificate = cert
     }, skipExtCheck);
 
-    public static void SignFile(string filePath, SignOptions signOptions, bool skipExtCheck = false)
-        => WaitForCompletion(SignFileAsync(filePath, signOptions, null, skipExtCheck, CancellationToken.None));
+    public static void SignFile(string filePath, SignOptions signOptions, bool skipExtCheck = false) => WaitForCompletion(SignFileAsync(filePath, signOptions, null, skipExtCheck, CancellationToken.None));
 
-    public static void SignFile(string filePath, SignOptions signOptions, IFormatOptions formatOptions, bool skipExtCheck = false)
-        => WaitForCompletion(SignFileAsync(filePath, signOptions, formatOptions, skipExtCheck, CancellationToken.None));
+    public static void SignFile(string filePath, SignOptions signOptions, IFormatOptions formatOptions, bool skipExtCheck = false) => WaitForCompletion(SignFileAsync(filePath, signOptions, formatOptions, skipExtCheck, CancellationToken.None));
 
-    public static void SignFile(string filePath, X509Certificate2 cert, IFormatOptions formatOptions, bool skipExtCheck = false)
-        => SignFile(filePath, new SignOptions { Certificate = cert }, formatOptions, skipExtCheck);
+    public static void SignFile(string filePath, X509Certificate2 cert, IFormatOptions formatOptions, bool skipExtCheck = false) => SignFile(filePath, new SignOptions { Certificate = cert }, formatOptions, skipExtCheck);
 
-    public static async Task SignFileAsync(string filePath, X509Certificate2 cert, bool skipExtCheck = false, CancellationToken cancellationToken = default)
-        => await SignFileAsync(filePath, new SignOptions { Certificate = cert }, null, skipExtCheck, cancellationToken).ConfigureAwait(false);
+    public static async Task SignFileAsync(string filePath, X509Certificate2 cert, bool skipExtCheck = false, CancellationToken cancellationToken = default) => await SignFileAsync(filePath, new SignOptions { Certificate = cert }, null, skipExtCheck, cancellationToken).ConfigureAwait(false);
 
-    public static async Task SignFileAsync(string filePath, SignOptions signOptions, bool skipExtCheck = false, CancellationToken cancellationToken = default)
-        => await SignFileAsync(filePath, signOptions, null, skipExtCheck, cancellationToken).ConfigureAwait(false);
+    public static async Task SignFileAsync(string filePath, SignOptions signOptions, bool skipExtCheck = false, CancellationToken cancellationToken = default) => await SignFileAsync(filePath, signOptions, null, skipExtCheck, cancellationToken).ConfigureAwait(false);
 
     /// <summary>
     /// Signs a regular file by replacing it with a completed, same-directory staging file. The destination is unchanged if signing or cancellation fails before replacement.
@@ -45,8 +39,7 @@ public static class CodeSign
         await ModifyFileAsync(filePath, skipExtCheck, provider => provider.SignStagedAsync(signOptions, formatOptions, cancellationToken), cancellationToken).ConfigureAwait(false);
     }
 
-    public static void TimestampFile(string filePath, TimestampOptions timestampOptions, int signatureIndex = 0, bool skipExtCheck = false)
-        => WaitForCompletion(TimestampFileAsync(filePath, timestampOptions, signatureIndex, skipExtCheck, CancellationToken.None));
+    public static void TimestampFile(string filePath, TimestampOptions timestampOptions, int signatureIndex = 0, bool skipExtCheck = false) => WaitForCompletion(TimestampFileAsync(filePath, timestampOptions, signatureIndex, skipExtCheck, CancellationToken.None));
 
     /// <summary>
     /// Timestamps the signature of a signed file, as signtool timestamp does, replacing the timestamp it has. The file is replaced as <see cref="SignFileAsync(string, SignOptions, IFormatOptions?, bool, CancellationToken)" /> replaces it.
@@ -62,12 +55,11 @@ public static class CodeSign
     /// Removes parts of the signature of a signed file, as signtool remove /u and /c do. The file is replaced as
     /// <see cref="SignFileAsync(string, SignOptions, IFormatOptions?, bool, CancellationToken)" /> replaces it. See <see cref="CodeSignProvider.RemoveSignatureParts" />.
     /// </summary>
-    public static void RemoveSignatureParts(string filePath, SignatureParts parts, bool skipExtCheck = false)
-        => WaitForCompletion(ModifyFileAsync(filePath, skipExtCheck, provider =>
-        {
-            provider.RemoveSignaturePartsStaged(parts);
-            return Task.CompletedTask;
-        }, CancellationToken.None));
+    public static void RemoveSignatureParts(string filePath, SignatureParts parts, bool skipExtCheck = false) => WaitForCompletion(ModifyFileAsync(filePath, skipExtCheck, provider =>
+    {
+        provider.RemoveSignaturePartsStaged(parts);
+        return Task.CompletedTask;
+    }, CancellationToken.None));
 
     /// <summary>Removes parts of the signature of signed data, as signtool remove /u and /c do. See <see cref="CodeSignProvider.RemoveSignatureParts" />.</summary>
     public static Span<byte> RemoveSignatureParts(byte[] data, SignatureParts parts, string? fileName = null, bool skipExtCheck = false)
@@ -93,6 +85,7 @@ public static class CodeSign
         UnixFileMode? unixFileMode = null;
         if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
             unixFileMode = File.GetUnixFileMode(fullPath);
+
         string directory = Path.GetDirectoryName(fullPath)!;
         string temporaryPath = Path.Combine(directory, $".{Path.GetFileNameWithoutExtension(fullPath)}.{Guid.NewGuid():N}.fastcodesign{Path.GetExtension(fullPath)}");
 
@@ -162,20 +155,15 @@ public static class CodeSign
         Certificate = cert
     }, fileName, skipExtCheck);
 
-    public static Span<byte> SignData(byte[] data, SignOptions signOptions, string? fileName = null, bool skipExtCheck = false)
-        => WaitForCompletion(SignDataAsync(data, signOptions, null, fileName, skipExtCheck, CancellationToken.None)).Span;
+    public static Span<byte> SignData(byte[] data, SignOptions signOptions, string? fileName = null, bool skipExtCheck = false) => WaitForCompletion(SignDataAsync(data, signOptions, null, fileName, skipExtCheck, CancellationToken.None)).Span;
 
-    public static Span<byte> SignData(byte[] data, SignOptions signOptions, IFormatOptions formatOptions, string? fileName = null, bool skipExtCheck = false)
-        => WaitForCompletion(SignDataAsync(data, signOptions, formatOptions, fileName, skipExtCheck, CancellationToken.None)).Span;
+    public static Span<byte> SignData(byte[] data, SignOptions signOptions, IFormatOptions formatOptions, string? fileName = null, bool skipExtCheck = false) => WaitForCompletion(SignDataAsync(data, signOptions, formatOptions, fileName, skipExtCheck, CancellationToken.None)).Span;
 
-    public static Span<byte> SignData(byte[] data, X509Certificate2 cert, IFormatOptions formatOptions, string? fileName = null, bool skipExtCheck = false)
-        => SignData(data, new SignOptions { Certificate = cert }, formatOptions, fileName, skipExtCheck);
+    public static Span<byte> SignData(byte[] data, X509Certificate2 cert, IFormatOptions formatOptions, string? fileName = null, bool skipExtCheck = false) => SignData(data, new SignOptions { Certificate = cert }, formatOptions, fileName, skipExtCheck);
 
-    public static async Task<Memory<byte>> SignDataAsync(byte[] data, X509Certificate2 cert, string? fileName = null, bool skipExtCheck = false, CancellationToken cancellationToken = default)
-        => await SignDataAsync(data, new SignOptions { Certificate = cert }, null, fileName, skipExtCheck, cancellationToken).ConfigureAwait(false);
+    public static async Task<Memory<byte>> SignDataAsync(byte[] data, X509Certificate2 cert, string? fileName = null, bool skipExtCheck = false, CancellationToken cancellationToken = default) => await SignDataAsync(data, new SignOptions { Certificate = cert }, null, fileName, skipExtCheck, cancellationToken).ConfigureAwait(false);
 
-    public static async Task<Memory<byte>> SignDataAsync(byte[] data, SignOptions signOptions, string? fileName = null, bool skipExtCheck = false, CancellationToken cancellationToken = default)
-        => await SignDataAsync(data, signOptions, null, fileName, skipExtCheck, cancellationToken).ConfigureAwait(false);
+    public static async Task<Memory<byte>> SignDataAsync(byte[] data, SignOptions signOptions, string? fileName = null, bool skipExtCheck = false, CancellationToken cancellationToken = default) => await SignDataAsync(data, signOptions, null, fileName, skipExtCheck, cancellationToken).ConfigureAwait(false);
 
     public static async Task<Memory<byte>> SignDataAsync(byte[] data, SignOptions signOptions, IFormatOptions? formatOptions, string? fileName = null, bool skipExtCheck = false, CancellationToken cancellationToken = default)
     {
@@ -185,8 +173,7 @@ public static class CodeSign
         return allocation.Data;
     }
 
-    public static Span<byte> TimestampData(byte[] data, TimestampOptions timestampOptions, int signatureIndex = 0, string? fileName = null, bool skipExtCheck = false)
-        => WaitForCompletion(TimestampDataAsync(data, timestampOptions, signatureIndex, fileName, skipExtCheck, CancellationToken.None)).Span;
+    public static Span<byte> TimestampData(byte[] data, TimestampOptions timestampOptions, int signatureIndex = 0, string? fileName = null, bool skipExtCheck = false) => WaitForCompletion(TimestampDataAsync(data, timestampOptions, signatureIndex, fileName, skipExtCheck, CancellationToken.None)).Span;
 
     /// <summary>Timestamps the signature of signed data, as signtool timestamp does. See <see cref="CodeSignProvider.TimestampAsync" />.</summary>
     public static async Task<Memory<byte>> TimestampDataAsync(byte[] data, TimestampOptions timestampOptions, int signatureIndex = 0, string? fileName = null, bool skipExtCheck = false, CancellationToken cancellationToken = default)
@@ -202,20 +189,15 @@ public static class CodeSign
         Certificate = cert
     });
 
-    public static void SignBundle(string path, SignOptions signOptions)
-        => WaitForCompletion(SignBundleAsync(path, signOptions, null, CancellationToken.None));
+    public static void SignBundle(string path, SignOptions signOptions) => WaitForCompletion(SignBundleAsync(path, signOptions, null, CancellationToken.None));
 
-    public static void SignBundle(string path, SignOptions signOptions, IBundleOptions bundleOptions)
-        => WaitForCompletion(SignBundleAsync(path, signOptions, bundleOptions, CancellationToken.None));
+    public static void SignBundle(string path, SignOptions signOptions, IBundleOptions bundleOptions) => WaitForCompletion(SignBundleAsync(path, signOptions, bundleOptions, CancellationToken.None));
 
-    public static void SignBundle(string path, SignOptions signOptions, AppBundleOptions bundleOptions)
-        => WaitForCompletion(SignBundleAsync(path, signOptions, bundleOptions, CancellationToken.None));
+    public static void SignBundle(string path, SignOptions signOptions, AppBundleOptions bundleOptions) => WaitForCompletion(SignBundleAsync(path, signOptions, bundleOptions, CancellationToken.None));
 
-    public static async Task SignBundleAsync(string path, X509Certificate2 cert, CancellationToken cancellationToken = default)
-        => await SignBundleAsync(path, new SignOptions { Certificate = cert }, null, cancellationToken).ConfigureAwait(false);
+    public static async Task SignBundleAsync(string path, X509Certificate2 cert, CancellationToken cancellationToken = default) => await SignBundleAsync(path, new SignOptions { Certificate = cert }, null, cancellationToken).ConfigureAwait(false);
 
-    public static async Task SignBundleAsync(string path, SignOptions signOptions, CancellationToken cancellationToken = default)
-        => await SignBundleAsync(path, signOptions, null, cancellationToken).ConfigureAwait(false);
+    public static async Task SignBundleAsync(string path, SignOptions signOptions, CancellationToken cancellationToken = default) => await SignBundleAsync(path, signOptions, null, cancellationToken).ConfigureAwait(false);
 
     public static async Task SignBundleAsync(string path, SignOptions signOptions, IBundleOptions? bundleOptions, CancellationToken cancellationToken = default)
     {

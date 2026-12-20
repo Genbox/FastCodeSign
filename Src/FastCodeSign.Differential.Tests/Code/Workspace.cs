@@ -6,6 +6,7 @@ internal static class Workspace
     private static readonly Lazy<string> TempRoot = new Lazy<string>(() =>
     {
         string path = Path.Combine(Path.GetTempPath(), $"FastCodeSign-Differential-{Guid.NewGuid():N}");
+
         // Every case creates scratch files before it can fail, so this runs first: failures from earlier runs must not mix with this run's
         TryDelete(ArtifactsDir);
         Directory.CreateDirectory(path);
@@ -24,11 +25,6 @@ internal static class Workspace
         throw new DirectoryNotFoundException("Unable to find the repository root.");
     });
 
-    internal static string FilesDir => Path.Combine(RepoRoot.Value, "Files");
-
-    /// <summary>Failed cases save their input and both outputs here, so the files can be compared with other tools.</summary>
-    internal static string ArtifactsDir => Path.Combine(RepoRoot.Value, "TestResults", "Differential");
-
     private static readonly Lazy<string> RunArtifactsDir = new Lazy<string>(() =>
     {
         Directory.CreateDirectory(ArtifactsDir);
@@ -36,6 +32,11 @@ internal static class Workspace
     });
 
     private static readonly Lock ArtifactsLock = new Lock();
+
+    internal static string FilesDir => Path.Combine(RepoRoot.Value, "Files");
+
+    /// <summary>Failed cases save their input and both outputs here, so the files can be compared with other tools.</summary>
+    internal static string ArtifactsDir => Path.Combine(RepoRoot.Value, "TestResults", "Differential");
 
     internal static string NewFile(string extension)
     {

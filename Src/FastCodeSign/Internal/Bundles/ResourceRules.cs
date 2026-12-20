@@ -11,6 +11,7 @@ internal sealed class ResourceRules
         foreach ((string pattern, object value) in values)
         {
             Regex regex;
+
             try
             {
                 regex = new Regex(pattern, RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(1));
@@ -39,6 +40,7 @@ internal sealed class ResourceRules
 
             RuleDecision decision = new RuleDecision(true, options.GetValueOrDefault("omit") is true,
                 options.GetValueOrDefault("nested") is true, options.GetValueOrDefault("optional") is true);
+
             _rules.Add(new Rule(regex, weight, decision));
         }
     }
@@ -47,6 +49,7 @@ internal sealed class ResourceRules
     internal RuleDecision Evaluate(string relativePath)
     {
         Rule? best = null;
+
         foreach (Rule rule in _rules)
         {
             if ((best == null || rule.Weight > best.Weight) && rule.Pattern.IsMatch(relativePath))

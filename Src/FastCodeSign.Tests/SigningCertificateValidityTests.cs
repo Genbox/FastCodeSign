@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using Genbox.FastCodeSign.Enums;
 using Genbox.FastCodeSign.Models;
 using Genbox.FastCodeSign.Tests.Code;
 

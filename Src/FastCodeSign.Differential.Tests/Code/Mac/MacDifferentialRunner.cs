@@ -76,6 +76,7 @@ internal static class MacDifferentialRunner
     private static void CrossVerify(List<string> failures, byte[] codesign, byte[] ours, X509Certificate2 certificate, MachCase tc)
     {
         KeyKind key = tc.Key;
+
         // A certificate that is not valid for code signing, or has expired, leaves the signature intact but untrusted to FastCodeSign
         CertificateTrustStatus expectedTrust = SigningKeys.IsWrongUsage(key) || SigningKeys.IsExpired(key) ? CertificateTrustStatus.Untrusted : CertificateTrustStatus.Trusted;
         if (tc.AdHoc)

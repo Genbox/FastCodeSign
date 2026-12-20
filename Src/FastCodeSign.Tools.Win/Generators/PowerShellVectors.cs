@@ -114,7 +114,9 @@ internal static class PowerShellVectors
             {
                 List<string> lines = s.Split(NewLineArr, StringSplitOptions.None).ToList();
                 int firstB64 = lines.FindIndex(IsB64);
-                if (firstB64 > 0) lines.Insert(Math.Min(firstB64 + 5, lines.Count - 1), "Write-Host 'oops inside'");
+                if (firstB64 > 0)
+                    lines.Insert(Math.Min(firstB64 + 5, lines.Count - 1), "Write-Host 'oops inside'");
+
                 string broken = string.Join(NewLine, lines);
                 return broken + NewLine + s;
             }),
@@ -122,7 +124,9 @@ internal static class PowerShellVectors
             {
                 List<string> lines = s.Split(NewLineArr, StringSplitOptions.None).ToList();
                 int firstB64 = lines.FindIndex(IsB64);
-                if (firstB64 > 0) lines.Insert(Math.Min(firstB64 + 5, lines.Count - 1), "# not-a-b64");
+                if (firstB64 > 0)
+                    lines.Insert(Math.Min(firstB64 + 5, lines.Count - 1), "# not-a-b64");
+
                 string broken = string.Join(NewLine, lines);
                 return broken + NewLine + s;
             }),
@@ -205,8 +209,10 @@ internal static class PowerShellVectors
             {
                 for (int i = 0; i < lines.Length; i++)
                 {
-                    if (lines[i] == BeginMarker) lines[i] = "#SIG # Begin signature block";
-                    else if (lines[i] == EndMarker) lines[i] = "#SIG # End signature block";
+                    if (lines[i] == BeginMarker)
+                        lines[i] = "#SIG # Begin signature block";
+                    else if (lines[i] == EndMarker)
+                        lines[i] = "#SIG # End signature block";
                 }
 
                 return lines;
@@ -232,7 +238,9 @@ internal static class PowerShellVectors
                 (string beg, string end, string[] b64, string tail) = SplitBlock(s);
                 string payload = string.Concat(b64.Select(l => l[2..]));
                 List<string> rebuilt = new List<string> { beg };
-                foreach (char ch in payload) rebuilt.Add("# " + ch);
+                foreach (char ch in payload)
+                    rebuilt.Add("# " + ch);
+
                 rebuilt.Add(end);
                 return string.Join(NewLine, rebuilt) + tail;
             }),
@@ -276,6 +284,7 @@ internal static class PowerShellVectors
                 List<string> odd = new List<string>();
                 for (int i = 0; i < seq.Count; i++)
                     (i % 2 == 0 ? even : odd).Add(seq[i]);
+
                 return even.Concat(odd).ToList();
             })),
             ("invalid-base64_drop-every-7th-b64-line", s => ReplaceB64Seq(s, seq => seq.Where((_, i) => (i + 1) % 7 != 0).ToList())),
@@ -399,7 +408,8 @@ internal static class PowerShellVectors
                     done = true;
                 }
             }
-            else outLines.Add(l);
+            else
+                outLines.Add(l);
         }
 
         return outLines;
@@ -426,6 +436,7 @@ internal static class PowerShellVectors
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < lines.Length; i++)
             sb.Append(lines[i]).Append(i % 2 == 0 ? NewLine : "\n");
+
         return sb.ToString();
     }
 
@@ -456,6 +467,7 @@ internal static class PowerShellVectors
     {
         if (l.Contains(BeginMarker, StringComparison.Ordinal) || l.Contains(EndMarker, StringComparison.Ordinal))
             return "\u200E" + l + "\u200F";
+
         return l;
     }));
 
@@ -502,6 +514,7 @@ internal static class PowerShellVectors
         int idx = list.FindIndex(l => l.Contains(EndMarker, StringComparison.Ordinal));
         if (idx >= 0)
             list.Insert(idx + 1, EndMarker);
+
         return list;
     });
 
@@ -511,6 +524,7 @@ internal static class PowerShellVectors
         int idx = list.FindIndex(l => l.Contains(EndMarker, StringComparison.Ordinal));
         if (idx >= 0)
             list.Insert(idx + 1, "# AAAAthisShouldNotBeHereAAAA");
+
         return list;
     });
 
@@ -530,7 +544,8 @@ internal static class PowerShellVectors
                 outLines.Add("");
                 outLines.Add(line);
             }
-            else outLines.Add(line);
+            else
+                outLines.Add(line);
         }
 
         return outLines;
@@ -560,10 +575,18 @@ internal static class PowerShellVectors
     // comment prefix variants on base64 lines
     private static string ReplacePrefix(string s, string newPrefix) => MapB64(s, l =>
     {
-        if (l.StartsWith("# ", StringComparison.Ordinal)) return newPrefix + l[2..];
-        if (l.StartsWith("#\t", StringComparison.Ordinal)) return newPrefix + l[2..];
-        if (l.StartsWith("#\u00A0", StringComparison.Ordinal)) return newPrefix + l[2..];
-        if (l.StartsWith('#')) return newPrefix + l[1..];
+        if (l.StartsWith("# ", StringComparison.Ordinal))
+            return newPrefix + l[2..];
+
+        if (l.StartsWith("#\t", StringComparison.Ordinal))
+            return newPrefix + l[2..];
+
+        if (l.StartsWith("#\u00A0", StringComparison.Ordinal))
+            return newPrefix + l[2..];
+
+        if (l.StartsWith('#'))
+            return newPrefix + l[1..];
+
         return l;
     });
 
@@ -769,6 +792,7 @@ internal static class PowerShellVectors
             List<string> list = lines.ToList();
             foreach (int r in idxs.Skip(outSeq.Count).OrderDescending())
                 list.RemoveAt(r);
+
             return string.Join(NewLine, list);
         }
 

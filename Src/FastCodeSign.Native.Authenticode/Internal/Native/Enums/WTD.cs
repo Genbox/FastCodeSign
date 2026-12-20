@@ -19,7 +19,7 @@ internal enum WTD : uint
     WTD_REVOCATION_CHECK_NONE = 0x00000010,
 
     /// <summary>
-    ///	Revocation checking is performed on the end certificate only.
+    /// Revocation checking is performed on the end certificate only.
     /// </summary>
     WTD_REVOCATION_CHECK_END_CERT = 0x00000020,
 

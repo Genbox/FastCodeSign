@@ -54,5 +54,6 @@ public class MacBundleTests
             Workspace.Delete(Path.Combine(root, "x"));
         }
 
-        Assert.True(failures.Count == 0, string.Join('\n', failures));    }
+        Assert.True(failures.Count == 0, string.Join('\n', failures));
+    }
 }

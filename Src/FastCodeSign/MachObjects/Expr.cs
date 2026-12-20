@@ -12,8 +12,6 @@ public abstract class Expr
     private static readonly DateTime Epoc = new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
     public abstract int Size { get; }
-    public abstract void Write(Span<byte> buffer);
-    public new abstract string ToString();
 
     public static Expr False { get; } = new SimpleExpr(ExprOp.False);
     public static Expr True { get; } = new SimpleExpr(ExprOp.True);
@@ -22,7 +20,10 @@ public abstract class Expr
     public static Expr AppleGenericAnchor { get; } = new SimpleExpr(ExprOp.AppleGenericAnchor);
     public static Expr Notarized { get; } = new SimpleExpr(ExprOp.Notarized);
     public static Expr LegacyDevId { get; } = new SimpleExpr(ExprOp.LegacyDevId);
+    public abstract void Write(Span<byte> buffer);
+    public new abstract string ToString();
     public static Expr Ident(string identifier) => new StringExpr(ExprOp.Ident, identifier);
+
     public static Expr AnchorHash(int certificateIndex, byte[] anchorHash)
     {
         ArgumentNullException.ThrowIfNull(anchorHash);
@@ -66,6 +67,7 @@ public abstract class Expr
     public static Expr CertField(int certificateIndex, string certificateField, MatchOperation matchOperation, string? matchValue = null) => new CertExpr(ExprOp.CertField, certificateIndex, Encoding.ASCII.GetBytes(certificateField), matchOperation, matchValue != null ? Encoding.ASCII.GetBytes(matchValue) : null);
     public static Expr TrustedCert(int certificateIndex) => new TrustedCertExpr(certificateIndex);
     public static Expr CertGeneric(int certificateIndex, string certificateFieldOid, MatchOperation matchOperation, string? matchValue = null) => new CertExpr(ExprOp.CertGeneric, certificateIndex, GetOidBytes(certificateFieldOid).ToArray(), matchOperation, matchValue != null ? Encoding.ASCII.GetBytes(matchValue) : null);
+
     public static Expr CertFieldDate(int certificateIndex, string certificateFieldOid, MatchOperation matchOperation, DateTime? timestamp = null)
     {
         if (matchOperation is MatchOperation.Exists or MatchOperation.Absent)

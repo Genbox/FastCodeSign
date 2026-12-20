@@ -54,6 +54,7 @@ public class AppBundleOptions : IBundleOptions
     /// Unset, the SDK version of each Mach-O file is used.
     /// </summary>
     public Version? RuntimeVersion { get; set; }
+
     /// <summary>The constraint on this code when it is launched, as codesign --launch-constraint-self takes it.</summary>
     public LaunchConstraint? LaunchConstraintSelf { get; set; }
 
@@ -65,18 +66,22 @@ public class AppBundleOptions : IBundleOptions
 
     /// <summary>The constraint on the libraries this code loads, as codesign --library-constraint takes it.</summary>
     public LaunchConstraint? LibraryConstraint { get; set; }
+
     /// <summary>
     /// The size of the code pages that are hashed, as codesign --pagesize takes it: a power of two, or 0 for one hash of all of the code. codesign and FastCodeSign
     /// use 4096 by default.
     /// </summary>
     public int PageSize { get; set; } = 4096;
+
     /// <summary>Embeds the entitlements in libraries and other code that is not an executable, as codesign --force-library-entitlements does.</summary>
     public bool ForceLibraryEntitlements { get; set; }
+
     /// <summary>
     /// Signs the nested code with the bundle, as codesign --deep does (the default). When false, nested code must be signed already and is sealed as it is, as
     /// codesign without --deep seals it.
     /// </summary>
     public bool SignNestedCode { get; set; } = true;
+
     /// <summary>What to keep from the signatures that are replaced, in the bundle executable and in nested code, as codesign --preserve-metadata does.</summary>
     public MachObjectPreserveMetadata PreserveMetadata { get; set; }
 }

@@ -17,14 +17,6 @@ public class TamperTests
 
     public static TheoryData<string, string> ScriptCases => Cases(["ps1 utf8-bom", "ps1 utf16le-bom", "ps1xml utf8-bom"], Tampering.ScriptMutations);
 
-    [Theory(Skip = "Windows only", SkipUnless = nameof(IsWindows))]
-    [MemberData(nameof(PeCases))]
-    public void PeVerdictsMatchWindows(string input, string mutation) => Check(input, Tampering.PeMutations.Single(x => x.Name == mutation));
-
-    [Theory(Skip = "Windows only", SkipUnless = nameof(IsWindows))]
-    [MemberData(nameof(ScriptCases))]
-    public void ScriptVerdictsMatchWindows(string input, string mutation) => Check(input, Tampering.ScriptMutations.Single(x => x.Name == mutation));
-
     private static TheoryData<string, string> Cases(IEnumerable<string> inputs, Mutation[] mutations)
     {
         TheoryData<string, string> data = new TheoryData<string, string>();
@@ -50,12 +42,12 @@ public class TamperTests
 
         // The untampered file must pass both, or the mutation proves nothing
         Assert.True(Signers.WindowsAcceptsIntegrity(signed, ext, out WinVerifyTrustResult baseline), $"WinVerifyTrust rejects the untampered file: {baseline}");
-        Assert.True(Signers.FastCodeSignAcceptsIntegrity(signed, ext, Code.SigningKeys.Get(KeyKind.Rsa2048), out string baselineDetail), $"FastCodeSign rejects the untampered file: {baselineDetail}");
+        Assert.True(Signers.FastCodeSignAcceptsIntegrity(signed, ext, SigningKeys.Get(KeyKind.Rsa2048), out string baselineDetail), $"FastCodeSign rejects the untampered file: {baselineDetail}");
 
         byte[] tampered = mutation.Apply(signed.ToArray());
         Assert.False(tampered.AsSpan().SequenceEqual(signed), "The mutation did not change the file.");
         bool windows = Signers.WindowsAcceptsIntegrity(tampered, ext, out WinVerifyTrustResult windowsResult);
-        bool ours = Signers.FastCodeSignAcceptsIntegrity(tampered, ext, Code.SigningKeys.Get(KeyKind.Rsa2048), out string oursDetail);
+        bool ours = Signers.FastCodeSignAcceptsIntegrity(tampered, ext, SigningKeys.Get(KeyKind.Rsa2048), out string oursDetail);
 
         string verdicts = $"Windows {(windows ? "accepts" : "rejects")} ({windowsResult}), FastCodeSign {(ours ? "accepts" : "rejects")} ({oursDetail})";
         TestContext.Current.TestOutputHelper?.WriteLine(verdicts);
@@ -75,4 +67,12 @@ public class TamperTests
             Assert.Fail($"{input}, {mutation.Name}: expected {mutation.Expectation}, but {verdicts}. Files: {artifacts}");
         }
     }
+
+    [Theory(Skip = "Windows only", SkipUnless = nameof(IsWindows))]
+    [MemberData(nameof(PeCases))]
+    public void PeVerdictsMatchWindows(string input, string mutation) => Check(input, Tampering.PeMutations.Single(x => x.Name == mutation));
+
+    [Theory(Skip = "Windows only", SkipUnless = nameof(IsWindows))]
+    [MemberData(nameof(ScriptCases))]
+    public void ScriptVerdictsMatchWindows(string input, string mutation) => Check(input, Tampering.ScriptMutations.Single(x => x.Name == mutation));
 }

@@ -11,9 +11,6 @@ internal static class MsiCases
 {
     private static readonly Lazy<Dictionary<string, SigningCase>> All = new Lazy<Dictionary<string, SigningCase>>(() => Build().ToDictionary(x => x.Id, StringComparer.Ordinal));
 
-    internal static IEnumerable<string> Ids => All.Value.Keys;
-    internal static SigningCase Get(string id) => All.Value[id];
-
     private static readonly string[] PropertyTable =
     [
         "CREATE TABLE `Property` (`Property` CHAR(72) NOT NULL, `Value` LONGCHAR NOT NULL LOCALIZABLE PRIMARY KEY `Property`)",
@@ -21,6 +18,9 @@ internal static class MsiCases
         "INSERT INTO `Property` (`Property`, `Value`) VALUES ('ProductVersion', '1.0.0')",
         "INSERT INTO `Property` (`Property`, `Value`) VALUES ('ProductCode', '{11111111-2222-3333-4444-555555555555}')"
     ];
+
+    internal static IEnumerable<string> Ids => All.Value.Keys;
+    internal static SigningCase Get(string id) => All.Value[id];
 
     /// <summary>Creates a database with msi.dll.</summary>
     /// <param name="queries">SQL statements to run.</param>
@@ -34,6 +34,7 @@ internal static class MsiCases
         try
         {
             List<(string, string)> streamFiles = [];
+
             foreach ((string name, int size) in streams)
             {
                 string file = Path.Combine(dir, name + ".bin");
@@ -42,6 +43,7 @@ internal static class MsiCases
             }
 
             List<(string, string)> storageFiles = [];
+
             for (int i = 0; i < storages; i++)
             {
                 string file = Path.Combine(dir, $"sub{i}.msi");

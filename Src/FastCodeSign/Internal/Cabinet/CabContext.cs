@@ -44,9 +44,9 @@ internal sealed class CabContext : IContext
     internal required uint SignatureOffset { get; init; }
     internal required uint SignatureSize { get; init; }
 
-    public required bool IsSigned { get; init; }
-
     private int FolderSize => 8 + FolderReserve;
+
+    public required bool IsSigned { get; init; }
 
     internal static CabContext Create(ReadOnlySpan<byte> data)
     {
@@ -101,6 +101,7 @@ internal sealed class CabContext : IContext
 
         // szCabinetPrev and szDiskPrev, then szCabinetNext and szDiskNext, each NUL-terminated
         int names = ((flags & PrevCabinet) != 0 ? 2 : 0) + ((flags & NextCabinet) != 0 ? 2 : 0);
+
         for (int i = 0; i < names; i++)
         {
             int end = data[offset..(int)cabinetSize].IndexOf((byte)0);
@@ -113,7 +114,7 @@ internal sealed class CabContext : IContext
         if (!signed && cabinetSize != (uint)data.Length)
             throw new InvalidFileException("The cabinet has data after its end.");
 
-        if ((long)offset + ((long)folderCount * (8 + folderReserve)) > cabinetSize)
+        if (offset + ((long)folderCount * (8 + folderReserve)) > cabinetSize)
             throw new InvalidFileException("The cabinet folders are truncated.");
 
         return new CabContext
@@ -156,6 +157,7 @@ internal sealed class CabContext : IContext
         int reserveSize = 4 + SignatureReserveSize;
         if (!signatureRecord)
             reserveSize = context.FolderReserve != 0 ? 4 : 0;
+
         int newAfterReserve = HeaderSize + reserveSize;
 
         ReadOnlySpan<byte> rest = data[context.AfterReserveOffset..(int)context.CabinetSize];
@@ -181,6 +183,7 @@ internal sealed class CabContext : IContext
 
         // Each CFFOLDER starts with the offset of its first data block
         int folders = context.FoldersOffset + delta;
+
         for (int i = 0; i < context.FolderCount; i++)
         {
             Span<byte> start = result.AsSpan(folders + (i * context.FolderSize));

@@ -21,8 +21,7 @@ internal static class CorpusChecks
         Assert.True(windows == ours, $"{id}: WinVerifyTrust says {windows} ({windowsDetail}), FastCodeSign says {ours} ({oursDetail}).");
     }
 
-    internal static void SignsLikeWindows(Corpus corpus, string id, FileFormat format)
-        => DifferentialRunner.Run(new SigningCase(corpus.Extension.TrimStart('.') + "/corpus/" + id, corpus.Extension, () => corpus.Read(id), KeyKind.Rsa2048, HashAlgorithmName.SHA256), format);
+    internal static void SignsLikeWindows(Corpus corpus, string id, FileFormat format) => DifferentialRunner.Run(new SigningCase(corpus.Extension.TrimStart('.') + "/corpus/" + id, corpus.Extension, () => corpus.Read(id), KeyKind.Rsa2048, HashAlgorithmName.SHA256), format);
 
     // Timestamping writes the existing signature again, whoever made it, so the files must come out the same (as compareFiles decides) and the signature must
     // stay as valid as it was

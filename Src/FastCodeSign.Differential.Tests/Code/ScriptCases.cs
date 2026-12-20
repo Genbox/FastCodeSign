@@ -111,6 +111,7 @@ internal static class ScriptCases
 
         string xmlText = Text(".ps1xml", false, "\r\n", true);
         yield return new SigningCase("ps1xml/timestamp/utf8-bom", ".ps1xml", () => [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(xmlText)], KeyKind.Rsa2048, HashAlgorithmName.SHA256, TimestampHash: HashAlgorithmName.SHA256);
+
         // The PowerShell SIP cannot nest signatures: Windows refuses signtool /as on a script with E_NOINTERFACE, even an unsigned one
         byte[] KeyScript() => [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(keyText)];
         yield return new SigningCase("ps1/append/over-windows-signature", ".ps1", () => Signers.SignWithWindows(KeyScript(), ".ps1", SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384), KeyKind.Rsa2048, HashAlgorithmName.SHA256, BothRefuse: true, Append: true);
@@ -161,6 +162,7 @@ internal static class ScriptCases
             ("utf16le-bom", s => [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes(s)], false, null),
             ("utf16le-bom-nonascii", s => [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes(s)], true, null),
             ("utf16be-bom", s => [.. Encoding.BigEndianUnicode.GetPreamble(), .. Encoding.BigEndianUnicode.GetBytes(s)], false, null),
+
             // Without a BOM, Windows decodes the file with the system ANSI code page. FastCodeSign refuses non-ASCII text in it rather than guess the code page.
             ("utf8-nobom-nonascii", Encoding.UTF8.GetBytes, true, typeof(InvalidDataException)),
             ("ansi-nonascii", s => Encoding.Latin1.GetBytes(s.Replace('✓', 'x')), true, typeof(InvalidDataException))
@@ -199,10 +201,12 @@ internal static class ScriptCases
             yield return new SigningCase($"{ext[1..]}/description/both", ext, Plain, KeyKind.Rsa2048, HashAlgorithmName.SHA256, Description: "FastCodeSign test script", DescriptionUrl: new Uri("https://example.com/info"));
             yield return new SigningCase($"{ext[1..]}/resign-over-windows-signature", ext, () => WindowsSigned(Plain(), ext), KeyKind.Rsa2048, HashAlgorithmName.SHA256);
             yield return new SigningCase($"{ext[1..]}/resign-over-windows-signature-utf16le", ext, () => WindowsSigned([.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes(plain)], ext), KeyKind.Rsa2048, HashAlgorithmName.SHA256);
+
             // The WSH SIP cannot nest signatures: Windows refuses signtool /as with E_NOINTERFACE
             yield return new SigningCase($"{ext[1..]}/append/over-windows-signature", ext, () => WindowsSigned(Plain(), ext), KeyKind.Rsa2048, HashAlgorithmName.SHA256, BothRefuse: true, Append: true);
             yield return new SigningCase($"{ext[1..]}/timestamp-signed/primary", ext, () => WindowsSigned(Plain(), ext), KeyKind.Rsa3072, HashAlgorithmName.SHA384, TimestampHash: HashAlgorithmName.SHA256, TimestampIndex: 0);
             yield return new SigningCase($"{ext[1..]}/remove/u/timestamp", ext, () => WindowsSigned(Plain(), ext, HashAlgorithmName.SHA256), KeyKind.Rsa3072, HashAlgorithmName.SHA384, RemoveParts: SignatureParts.UnsignedAttributes);
+
             // Windows refuses an empty script ("The parameter is incorrect"), and FastCodeSign has no handler for it
             yield return new SigningCase($"{ext[1..]}/empty", ext, () => [], KeyKind.Rsa2048, HashAlgorithmName.SHA256, typeof(InvalidOperationException), true);
 

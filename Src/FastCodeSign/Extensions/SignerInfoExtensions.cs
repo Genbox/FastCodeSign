@@ -212,6 +212,7 @@ public static class SignerInfoExtensions
                         {
                             if (await stream.ReadAsync(readBuffer.AsMemory(0, 1), cancellationToken).ConfigureAwait(false) != 0)
                                 throw new InvalidOperationException("The timestamp authority response exceeds the configured maximum size.");
+
                             break;
                         }
 

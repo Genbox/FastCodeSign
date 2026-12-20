@@ -1,5 +1,5 @@
-using System.Security.Cryptography;
 using System.Formats.Asn1;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using static Genbox.FastCodeSign.Internal.OidConstants;
 
@@ -59,8 +59,7 @@ public static class X509Certificate2Extensions
     }
 
     /// <summary>True when the certificate has an extended key usage extension that lists the usage. A certificate without the extension lists none.</summary>
-    internal static bool HasExtendedKeyUsage(this X509Certificate2 certificate, string oid)
-        => certificate.Extensions.OfType<X509EnhancedKeyUsageExtension>().Any(x => x.EnhancedKeyUsages.Cast<Oid>().Any(usage => usage.Value == oid));
+    internal static bool HasExtendedKeyUsage(this X509Certificate2 certificate, string oid) => certificate.Extensions.OfType<X509EnhancedKeyUsageExtension>().Any(x => x.EnhancedKeyUsages.Cast<Oid>().Any(usage => usage.Value == oid));
 
     internal static string? GetAppleCertificateProfile(this X509Certificate2 certificate)
     {

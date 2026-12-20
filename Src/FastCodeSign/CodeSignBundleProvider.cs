@@ -23,8 +23,7 @@ public class CodeSignBundleProvider
     }
 
     /// <summary>Prepares the bundle and its nested signatures. The app bundle handler defers filesystem changes until WriteSignature.</summary>
-    public BundleSignature CreateSignature(SignOptions options)
-        => CreateSignature(options, (IBundleOptions?)null);
+    public BundleSignature CreateSignature(SignOptions options) => CreateSignature(options, (IBundleOptions?)null);
 
     public BundleSignature CreateSignature(SignOptions options, IBundleOptions? bundleOptions)
     {
@@ -36,8 +35,7 @@ public class CodeSignBundleProvider
         return _handler.CreateSignature(context, options, bundleOptions);
     }
 
-    public BundleSignature CreateSignature(SignOptions options, AppBundleOptions bundleOptions)
-        => CreateSignature(options, (IBundleOptions)bundleOptions);
+    public BundleSignature CreateSignature(SignOptions options, AppBundleOptions bundleOptions) => CreateSignature(options, (IBundleOptions)bundleOptions);
 
     /// <summary>Writes the prepared nested signatures and the enclosing bundle. Use SignAsync for staged replacement.</summary>
     public void WriteSignature(BundleSignature signature)
@@ -117,6 +115,7 @@ public class CodeSignBundleProvider
             BundleSignature signature = preserve ? _handler.CreateSignature(stagedContext, options, bundleOptions) : stagedProvider.CreateSignature(options, bundleOptions);
             if (options.Timestamp != null)
                 await signature.ApplyTimestampAsync(options.Timestamp, cancellationToken).ConfigureAwait(false);
+
             cancellationToken.ThrowIfCancellationRequested();
             if (preserve)
                 _handler.WriteSignature(_handler.GetContext(stagingPath), signature);
@@ -168,8 +167,7 @@ public class CodeSignBundleProvider
         }
     }
 
-    public Task SignAsync(SignOptions options, AppBundleOptions bundleOptions, CancellationToken cancellationToken = default)
-        => SignAsync(options, (IBundleOptions)bundleOptions, cancellationToken);
+    public Task SignAsync(SignOptions options, AppBundleOptions bundleOptions, CancellationToken cancellationToken = default) => SignAsync(options, (IBundleOptions)bundleOptions, cancellationToken);
 
     private static void CopyDirectory(string source, string destination, CancellationToken cancellationToken)
     {
@@ -192,6 +190,7 @@ public class CodeSignBundleProvider
                     Directory.CreateSymbolicLink(target, linkTarget);
                 else
                     File.CreateSymbolicLink(target, linkTarget);
+
                 continue;
             }
 
@@ -260,6 +259,7 @@ public class CodeSignBundleProvider
             string entryType = isLink ? "L" : "F";
             if (isDirectory && !isLink)
                 entryType = "D";
+
             AppendString(hash, entryType);
             AppendString(hash, relative);
 
@@ -289,6 +289,7 @@ public class CodeSignBundleProvider
                     int read = stream.Read(buffer);
                     if (read == 0)
                         break;
+
                     hash.AppendData(buffer.AsSpan(0, read));
                 }
             }

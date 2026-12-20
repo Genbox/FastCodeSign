@@ -41,6 +41,21 @@ public class MachTamperTests
         }
     }
 
+    private static bool FastCodeSignAccepts(byte[] data, X509Certificate2 key, out string detail)
+    {
+        try
+        {
+            CodeSignVerificationResult result = MacSigners.VerifyWithFastCodeSign(data, key);
+            detail = $"integrity {result.IntegrityStatus}, trust {result.TrustStatus} {result.Diagnostic}".Trim();
+            return result.Success; // codesign --verify checks the designated requirement, which names the certificate, so trust is part of the verdict
+        }
+        catch (Exception ex) when (ex is InvalidDataException or InvalidFileException or CryptographicException or ArgumentException or NotSupportedException or InvalidOperationException)
+        {
+            detail = $"threw {ex.GetType().Name}: {ex.Message}";
+            return false;
+        }
+    }
+
     [Theory(Skip = "macOS with the Command Line Tools and passwordless sudo only", SkipUnless = nameof(IsMac))]
     [MemberData(nameof(Cases))]
     public void VerdictsMatchCodesign(string input, string mutation)
@@ -77,18 +92,4 @@ public class MachTamperTests
             Assert.Fail($"{input}, {mutation}: expected {change.Expectation}, but {verdicts}. Files: {artifacts}");
         }
     }
-
-    private static bool FastCodeSignAccepts(byte[] data, X509Certificate2 key, out string detail)
-    {
-        try
-        {
-            CodeSignVerificationResult result = MacSigners.VerifyWithFastCodeSign(data, key);
-            detail = $"integrity {result.IntegrityStatus}, trust {result.TrustStatus} {result.Diagnostic}".Trim();
-            return result.Success; // codesign --verify checks the designated requirement, which names the certificate, so trust is part of the verdict
-        }
-        catch (Exception ex) when (ex is InvalidDataException or InvalidFileException or CryptographicException or ArgumentException or NotSupportedException or InvalidOperationException)
-        {
-            detail = $"threw {ex.GetType().Name}: {ex.Message}";
-            return false;
-        }
-    }}
+}

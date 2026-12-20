@@ -2,9 +2,8 @@ using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
-using Genbox.FastCodeSign.Extensions;
 using Genbox.FastCodeSign.Abstracts;
-using Genbox.FastCodeSign.Enums;
+using Genbox.FastCodeSign.Extensions;
 using Genbox.FastCodeSign.Internal.WinPe;
 using Genbox.FastCodeSign.Models;
 
@@ -24,6 +23,7 @@ internal sealed class SignatureVerification(IFormatHandler handler, IContext con
     internal static int FindSignatureIndex(IReadOnlyList<byte[]> signatures, SignedCms cms)
     {
         byte[] encoded = cms.Encode();
+
         for (int i = 0; i < signatures.Count; i++)
         {
             if (MatchesSignature(signatures[i], encoded))
@@ -161,6 +161,7 @@ internal sealed class SignatureVerification(IFormatHandler handler, IContext con
                     {
                         // .NET also refuses tokens that Windows accepts, such as those whose authority certificate has a non-critical timestamping EKU
                         string? error = WindowsTimestamps.CheckRfc3161Token(value.RawData, signerInfo, out SignedCms? cms, out DateTimeOffset? time, out certificate);
+
                         if (error != null || cms == null || time is not DateTimeOffset checkedTime || certificate == null)
                         {
                             results.Add(new TimestampVerificationResult(TimestampVerificationStatus.Invalid, time, certificate, [], error ?? "The RFC3161 timestamp token is invalid."));
@@ -271,8 +272,10 @@ internal sealed class SignatureVerification(IFormatHandler handler, IContext con
         policy.ExtraStore.AddRange(extraCertificates);
         foreach (X509Certificate2 root in options.CustomTrustRoots)
             policy.CustomTrustStore.Add(root);
+
         foreach (string oid in applicationPolicyOids)
             policy.ApplicationPolicy.Add(new Oid(oid));
+
         if (verificationTime.HasValue)
             policy.VerificationTime = verificationTime.Value;
 

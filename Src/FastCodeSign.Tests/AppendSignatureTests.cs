@@ -17,6 +17,30 @@ public class AppendSignatureTests
     private const string NestedSignatureOid = "1.3.6.1.4.1.311.2.4.1";
     private const string SequenceNumberOid = "1.2.840.113549.1.9.25.4";
 
+    private static byte[] Sign(byte[] data, X509Certificate2 certificate, HashAlgorithmName hash, ExistingSignatureBehavior behavior, string fileName = "file.exe") => CodeSign.SignData(data, new SignOptions { Certificate = certificate, HashAlgorithm = hash, ExistingSignatureBehavior = behavior }, fileName).ToArray();
+
+    private static X509Certificate2 CreateCertificate(string subject)
+    {
+        using RSA key = RSA.Create(2048);
+        CertificateRequest request = new CertificateRequest(subject, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.3")], false));
+        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(10));
+    }
+
+    [Theory]
+    [InlineData("Unsigned/PowerShell/ps1_unsigned.dat", "file.ps1", false)]
+    [InlineData("Unsigned/PowerShell/ps1_unsigned.dat", "file.ps1", true)]
+    [InlineData("Unsigned/MachO/macho_unsigned.dat", "file", false)]
+    public void AppendIsRefusedForFormatsWithoutNestedSignatures(string file, string fileName, bool signed)
+    {
+        using X509Certificate2 certificate = CreateCertificate("CN=Refused");
+        byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, file));
+        if (signed)
+            data = Sign(data, certificate, HashAlgorithmName.SHA256, ExistingSignatureBehavior.Fail, fileName);
+
+        Assert.Throws<NotSupportedException>(() => Sign(data, certificate, HashAlgorithmName.SHA256, ExistingSignatureBehavior.Append, fileName));
+    }
+
     [Fact]
     public void AppendNestsNumberedSignaturesInTheFirstSigner()
     {
@@ -71,30 +95,5 @@ public class AppendSignatureTests
         SignerInfo signer = Assert.Single(CodeSignProvider.FromData(data, fileName: "file.dll").GetSignature()!.SignerInfos.Cast<SignerInfo>());
         Assert.Empty(signer.UnsignedAttributes);
         Assert.DoesNotContain(signer.SignedAttributes.Cast<CryptographicAttributeObject>(), x => x.Oid.Value == SequenceNumberOid);
-    }
-
-    [Theory]
-    [InlineData("Unsigned/PowerShell/ps1_unsigned.dat", "file.ps1", false)]
-    [InlineData("Unsigned/PowerShell/ps1_unsigned.dat", "file.ps1", true)]
-    [InlineData("Unsigned/MachO/macho_unsigned.dat", "file", false)]
-    public void AppendIsRefusedForFormatsWithoutNestedSignatures(string file, string fileName, bool signed)
-    {
-        using X509Certificate2 certificate = CreateCertificate("CN=Refused");
-        byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, file));
-        if (signed)
-            data = Sign(data, certificate, HashAlgorithmName.SHA256, ExistingSignatureBehavior.Fail, fileName);
-
-        Assert.Throws<NotSupportedException>(() => Sign(data, certificate, HashAlgorithmName.SHA256, ExistingSignatureBehavior.Append, fileName));
-    }
-
-    private static byte[] Sign(byte[] data, X509Certificate2 certificate, HashAlgorithmName hash, ExistingSignatureBehavior behavior, string fileName = "file.exe")
-        => CodeSign.SignData(data, new SignOptions { Certificate = certificate, HashAlgorithm = hash, ExistingSignatureBehavior = behavior }, fileName).ToArray();
-
-    private static X509Certificate2 CreateCertificate(string subject)
-    {
-        using RSA key = RSA.Create(2048);
-        CertificateRequest request = new CertificateRequest(subject, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.3")], false));
-        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(10));
     }
 }

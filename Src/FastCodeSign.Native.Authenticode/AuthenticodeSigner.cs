@@ -19,8 +19,7 @@ public static class AuthenticodeSigner
     private static readonly SignCallback _signCallback = SignCallback; //Need this rooted so the GC does not collect it
 
     [SupportedOSPlatform("windows")]
-    public static void SignFile(string path, X509Certificate2 signingCertificate, AsymmetricAlgorithm signingAlgorithm, HashAlgorithmName fileDigestAlgorithm, TimeStampConfiguration? timeStampConfig)
-        => SignFile(path, signingCertificate, signingAlgorithm, fileDigestAlgorithm, timeStampConfig, null, false);
+    public static void SignFile(string path, X509Certificate2 signingCertificate, AsymmetricAlgorithm signingAlgorithm, HashAlgorithmName fileDigestAlgorithm, TimeStampConfiguration? timeStampConfig) => SignFile(path, signingCertificate, signingAlgorithm, fileDigestAlgorithm, timeStampConfig, null);
 
     /// <summary>Signs a file with SignerSignEx3.</summary>
     /// <param name="additionalCertificates">Certificates to add to the signature, such as intermediate CAs, as signtool /ac adds them.</param>
@@ -80,6 +79,7 @@ public static class AuthenticodeSigner
         pathBuf[^1] = '\0';
 
         IntPtr store = IntPtr.Zero;
+
         if (additionalCertificates != null)
         {
             store = Win32Native.CertOpenStore(Win32Native.CERT_STORE_PROV_MEMORY, 0, IntPtr.Zero, 0, IntPtr.Zero);

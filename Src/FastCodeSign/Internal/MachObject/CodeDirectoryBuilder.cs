@@ -119,6 +119,7 @@ internal static class CodeDirectoryBuilder
 
         // The sizes of all CodeDirectories are needed for the reserved space, which the headers hold, before any is hashed
         byte[][] cdBlobs = new byte[hashAlgorithms.Count][];
+
         for (int i = 0; i < cdBlobs.Length; i++)
         {
             cdBlobs[i] = new byte[GetCodeDirectorySize(version, hashAlgorithms[i], identifier, teamId, codeLimit, maxSlot, pageSize, out _, out _, out _)];
@@ -129,10 +130,10 @@ internal static class CodeDirectoryBuilder
         // the SuperBlob header, an index entry per blob, the other blobs, each CodeDirectory at the size the builder estimates for version 0x20500 whatever
         // version it writes, and the CMS at 18,000 bytes without a blob header, aligned to 16 bytes
         int estimatedDirectories = hashAlgorithms.Sum(x => GetCodeDirectorySize(Supports.SupportsPreEncrypt, x, identifier, teamId, codeLimit, maxSlot, pageSize, out _, out _, out _));
-        uint sbSize = Align((uint)(SuperBlobHeader.StructSize
-                                   + (BlobIndex.StructSize * (blobs.Count + 1))
-                                   + blobs.Sum(x => x.Value.Length) - cdBlobs.Sum(x => x.Length) + estimatedDirectories
-                                   + CmsSizeEst), 16);
+        uint sbSize = Align((uint)(((SuperBlobHeader.StructSize
+                                     + (BlobIndex.StructSize * (blobs.Count + 1))
+                                     + blobs.Sum(x => x.Value.Length)) - cdBlobs.Sum(x => x.Length)) + estimatedDirectories
+                                                                                                     + CmsSizeEst), 16);
 
         //We need to update the header etc. before adding the CodeDirectory as it calculates page hashes, and they otherwise won't be correct.
         //Create a temporary storage for patching the header (paged aligned to make things easier down the road)
@@ -348,17 +349,26 @@ internal static class CodeDirectoryBuilder
             hasher.AppendData(segment[(int)(low - segmentStart)..(int)(high - segmentStart)]);
     }
 
-    internal static uint CodeSlotCount(ulong codeLimit, int pageSize) => pageSize == 0 ? 1 : checked((uint)((codeLimit + (ulong)pageSize - 1) / (ulong)pageSize));
+    internal static uint CodeSlotCount(ulong codeLimit, int pageSize) => pageSize == 0 ? 1 : checked((uint)(((codeLimit + (ulong)pageSize) - 1) / (ulong)pageSize));
 
     private static int GetCodeDirectorySize(Supports version, HashAlgorithmName hashAlgorithm, string identifier, string? teamId, ulong codeLimit, int specialSlotCount, int pageSize, out int idOffset, out int teamIdOffset, out int hashesOffset)
     {
         //Static sizes
         int cdSize = CodeDirectoryHeader.StructSize;
-        if (version >= Supports.SupportsScatter) cdSize += ScatterHeader.StructSize;
-        if (version >= Supports.SupportsTeamId) cdSize += TeamIdHeader.StructSize;
-        if (version >= Supports.SupportsCodeLimit64) cdSize += CodeLimit64Header.StructSize;
-        if (version >= Supports.SupportsExecSegment) cdSize += ExecSegmentHeader.StructSize;
-        if (version >= Supports.SupportsPreEncrypt) cdSize += RuntimeHeader.StructSize;
+        if (version >= Supports.SupportsScatter)
+            cdSize += ScatterHeader.StructSize;
+
+        if (version >= Supports.SupportsTeamId)
+            cdSize += TeamIdHeader.StructSize;
+
+        if (version >= Supports.SupportsCodeLimit64)
+            cdSize += CodeLimit64Header.StructSize;
+
+        if (version >= Supports.SupportsExecSegment)
+            cdSize += ExecSegmentHeader.StructSize;
+
+        if (version >= Supports.SupportsPreEncrypt)
+            cdSize += RuntimeHeader.StructSize;
 
         idOffset = cdSize; //Save the offset for the team id
 

@@ -9,6 +9,7 @@ namespace Genbox.FastCodeSign.Differential.Tests.Code.Mac;
 [SupportedOSPlatform("macos")]
 internal static class MacTampering
 {
+    private const uint AlternateSlot = 0x1000;
     internal static readonly MachMutation[] Mutations =
     [
         new MachMutation("code byte flipped", s => Flip(s, First(s), x => x.Signature!.DataOffset / 2), Expectation.BothReject),
@@ -36,6 +37,7 @@ internal static class MacTampering
             cms.Decode(d.AsSpan(8));
             return Unique(d, cms.SignerInfos[0].GetSignature()) + 10;
         }), Expectation.BothReject),
+
         // A byte of the certificate's issuer name: the CMS signer identifier no longer matches the certificate. codesign then finds the original certificate by issuer
         // and serial number in the harness's keychains and accepts the file; without them it rejects it. So only FastCodeSign's verdict is checked.
         new MachMutation("CMS certificate issuer byte flipped", s => FlipInBlob(s, MachLayout.CmsSlot, d =>
@@ -44,7 +46,7 @@ internal static class MacTampering
             cms.Decode(d.AsSpan(8));
             byte[] certificate = cms.Certificates[0].RawData;
             byte[] issuer = cms.Certificates[0].IssuerName.RawData;
-            return Unique(d, certificate) + certificate.AsSpan().IndexOf(issuer) + issuer.Length - 3; // The issuer comes before the subject, which is the same name
+            return (Unique(d, certificate) + certificate.AsSpan().IndexOf(issuer) + issuer.Length) - 3; // The issuer comes before the subject, which is the same name
         }), Expectation.FastCodeSignRejects),
 
         // The last byte of the certificate's own signature: the signer identifier still matches, but the certificate is no longer the one the designated requirement names
@@ -53,7 +55,7 @@ internal static class MacTampering
             SignedCms cms = new SignedCms();
             cms.Decode(d.AsSpan(8));
             byte[] certificate = cms.Certificates[0].RawData;
-            return Unique(d, certificate) + certificate.Length - 1;
+            return (Unique(d, certificate) + certificate.Length) - 1;
         }), Expectation.Agree),
         new MachMutation("CMS zeroed", s =>
         {
@@ -87,13 +89,11 @@ internal static class MacTampering
             return s;
         }, Expectation.Agree, NeedsFat: true),
 
-
         // A SHA-1 CodeDirectory with an alternate SHA-256 one: the CMS signs the hashes of both, so each must still match
         new MachMutation("alternate CodeDirectory first code slot flipped", s => FlipInBlob(s, AlternateSlot, d => (int)ReadUInt32BigEndian(d.AsSpan(16))), Expectation.BothReject, NeedsAlternate: true),
         new MachMutation("alternate CodeDirectory identifier byte flipped", s => FlipInBlob(s, AlternateSlot, d => (int)ReadUInt32BigEndian(d.AsSpan(20))), Expectation.BothReject, NeedsAlternate: true),
         new MachMutation("alternate CodeDirectory removed from the index", s => RemoveIndexEntry(s, AlternateSlot, null), Expectation.Agree, NeedsAlternate: true),
         new MachMutation("SHA-1 CodeDirectory replaced by the alternate", s => RemoveIndexEntry(s, AlternateSlot, 0), Expectation.Agree, NeedsAlternate: true)
-
     ];
 
     /// <summary>Thin and universal executables, one with entitlements and the hardened runtime, each signed by codesign and by FastCodeSign.</summary>
@@ -117,8 +117,6 @@ internal static class MacTampering
         MachCase dual = MachCases.Get("digest/x86_64/default-macos10.9");
         return new MachTamperInput("digest/x86_64/default-macos10.9, codesign", MacSigners.SignWithCodesign(dual.Input(), dual), false, true);
     }
-
-    private const uint AlternateSlot = 0x1000;
 
     /// <summary>
     /// Removes the first slice's index entry for <paramref name="slot" />. With <paramref name="replacing" />, the entry of that slot points at the removed entry's blob instead.

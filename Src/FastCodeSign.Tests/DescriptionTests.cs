@@ -14,40 +14,6 @@ public class DescriptionTests
 {
     private const string SpcSpOpusInfoOid = "1.3.6.1.4.1.311.2.1.12";
 
-    [Theory]
-    [InlineData("Unsigned/WinPe/exe_unsigned.dat", "file.exe")]
-    [InlineData("Unsigned/PowerShell/ps1_unsigned.dat", "file.ps1")]
-    public void WritesDescriptionAndUrl(string file, string fileName)
-    {
-        (string? description, string? url) = ReadOpusInfo(Sign(file, fileName, "Grüße ✓", new Uri("https://example.com/info")));
-
-        Assert.Equal("Grüße ✓", description);
-        Assert.Equal("https://example.com/info", url);
-    }
-
-    [Fact]
-    public void WritesEmptySequenceWithoutEither()
-    {
-        byte[] data = Sign("Unsigned/WinPe/exe_unsigned.dat", "file.exe", null, null);
-        Assert.Equal("0\0"u8.ToArray(), GetOpusInfo(data));
-    }
-
-    [Theory]
-    [InlineData("http://example.com/", "http://example.com/ ")]
-    [InlineData("http://example.com/x", "http://example.com/x")]
-    [InlineData("x", "x ")]
-    public void PadsOddLengthUrlWithSpace(string link, string expected)
-    {
-        (string? description, string? written) = ReadOpusInfo(Sign("Unsigned/WinPe/exe_unsigned.dat", "file.exe", null, new Uri(link, UriKind.RelativeOrAbsolute)));
-
-        Assert.Null(description);
-        Assert.Equal(expected, written);
-    }
-
-    [Fact]
-    public void RefusesNonAsciiUrl()
-        => Assert.Throws<ArgumentException>(() => Sign("Unsigned/WinPe/exe_unsigned.dat", "file.exe", "Program", new Uri("https://example.com/grüße")));
-
     private static byte[] Sign(string file, string fileName, string? description, Uri? url)
     {
         using RSA key = RSA.Create(2048);
@@ -79,5 +45,38 @@ public class DescriptionTests
 
         reader.ThrowIfNotEmpty();
         return (description, url);
+    }
+
+    [Theory]
+    [InlineData("http://example.com/", "http://example.com/ ")]
+    [InlineData("http://example.com/x", "http://example.com/x")]
+    [InlineData("x", "x ")]
+    public void PadsOddLengthUrlWithSpace(string link, string expected)
+    {
+        (string? description, string? written) = ReadOpusInfo(Sign("Unsigned/WinPe/exe_unsigned.dat", "file.exe", null, new Uri(link, UriKind.RelativeOrAbsolute)));
+
+        Assert.Null(description);
+        Assert.Equal(expected, written);
+    }
+
+    [Fact]
+    public void RefusesNonAsciiUrl() => Assert.Throws<ArgumentException>(() => Sign("Unsigned/WinPe/exe_unsigned.dat", "file.exe", "Program", new Uri("https://example.com/grüße")));
+
+    [Theory]
+    [InlineData("Unsigned/WinPe/exe_unsigned.dat", "file.exe")]
+    [InlineData("Unsigned/PowerShell/ps1_unsigned.dat", "file.ps1")]
+    public void WritesDescriptionAndUrl(string file, string fileName)
+    {
+        (string? description, string? url) = ReadOpusInfo(Sign(file, fileName, "Grüße ✓", new Uri("https://example.com/info")));
+
+        Assert.Equal("Grüße ✓", description);
+        Assert.Equal("https://example.com/info", url);
+    }
+
+    [Fact]
+    public void WritesEmptySequenceWithoutEither()
+    {
+        byte[] data = Sign("Unsigned/WinPe/exe_unsigned.dat", "file.exe", null, null);
+        Assert.Equal("0\0"u8.ToArray(), GetOpusInfo(data));
     }
 }

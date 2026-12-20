@@ -18,7 +18,6 @@ public static class AuthenticodeEditor
     private static readonly Guid CatalogSubject = new Guid("DE351A43-8E59-11D0-8C47-00C04FC295EE"); // CRYPT_SUBJTYPE_CATALOG_IMAGE
     private static readonly Guid CabinetSubject = new Guid("C689AABA-8E78-11D0-8C47-00C04FC295EE"); // CRYPT_SUBJTYPE_CABINET_IMAGE
 
-
     /// <summary>Removes parts of the primary signature of a signed file.</summary>
     /// <param name="path">The signed file.</param>
     /// <param name="unsignedAttributes">Removes every unsigned attribute of the signer, such as timestamps and nested signatures, as signtool remove /u does.</param>
@@ -57,6 +56,7 @@ public static class AuthenticodeEditor
                 size = 1 << 20;
 
             byte[] signature = new byte[size];
+
             fixed (byte* pSignature = signature)
             {
                 if (dispatch.pfGet(&info, &encoding, 0, &size, pSignature) == 0)
@@ -78,6 +78,7 @@ public static class AuthenticodeEditor
                 throw new InvalidOperationException($"The SIP cannot remove the signature: {Marshal.GetLastPInvokeErrorMessage()}");
 
             uint index = 0;
+
             fixed (byte* pEdited = edited)
             {
                 if (dispatch.pfPut(&info, encoding, &index, (uint)edited.Length, pEdited) == 0)
@@ -104,10 +105,12 @@ public static class AuthenticodeEditor
             {
                 // CRYPT_ATTRIBUTES starts with the attribute count. A signer without unsigned attributes has no such parameter.
                 uint size = 0;
+
                 if (Win32Native.CryptMsgGetParam(message, Win32Native.CMSG_SIGNER_UNAUTH_ATTR_PARAM, 0, null, ref size))
                 {
                     byte[] attributes = new byte[size];
                     uint count;
+
                     fixed (byte* pAttributes = attributes)
                     {
                         if (!Win32Native.CryptMsgGetParam(message, Win32Native.CMSG_SIGNER_UNAUTH_ATTR_PARAM, 0, pAttributes, ref size))
@@ -160,6 +163,7 @@ public static class AuthenticodeEditor
             throw new InvalidOperationException($"CryptMsgGetParam failed: {Marshal.GetLastPInvokeErrorMessage()}");
 
         byte[] data = new byte[size];
+
         fixed (byte* pData = data)
         {
             if (!Win32Native.CryptMsgGetParam(message, param, index, pData, ref size))

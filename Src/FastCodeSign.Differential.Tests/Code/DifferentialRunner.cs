@@ -33,9 +33,11 @@ internal static class DifferentialRunner
             if (tc.RemoveParts is SignatureParts windowsParts)
                 windows = Signers.RemovePartsWithWindows(input, tc.Extension, windowsParts);
             else
+            {
                 windows = tc.TimestampIndex is int windowsIndex
-                ? Signers.TimestampWithWindows(input, tc.Extension, tc.TimestampHash!.Value, windowsIndex)
-                : Signers.SignWithWindows(input, tc.Extension, certificate, tc.Hash, tc.TimestampHash, SigningKeys.GetAdditionalCertificates(tc.Key), append: tc.Append, description: tc.Description, descriptionUrl: tc.DescriptionUrl, pageHashes: tc.PageHashes);
+                    ? Signers.TimestampWithWindows(input, tc.Extension, tc.TimestampHash!.Value, windowsIndex)
+                    : Signers.SignWithWindows(input, tc.Extension, certificate, tc.Hash, tc.TimestampHash, SigningKeys.GetAdditionalCertificates(tc.Key), append: tc.Append, description: tc.Description, descriptionUrl: tc.DescriptionUrl, pageHashes: tc.PageHashes);
+            }
         }
         catch (InvalidOperationException ex)
         {
@@ -47,9 +49,11 @@ internal static class DifferentialRunner
             if (tc.RemoveParts is SignatureParts oursParts)
                 ours = CodeSign.RemoveSignatureParts(input.ToArray(), oursParts, "file" + tc.Extension).ToArray();
             else
+            {
                 ours = tc.TimestampIndex is int oursIndex
-                ? Signers.TimestampWithFastCodeSign(input, tc.Extension, tc.TimestampHash!.Value, oursIndex)
-                : Signers.SignWithFastCodeSign(input, tc.Extension, certificate, tc.Hash, tc.TimestampHash, SigningKeys.GetAdditionalCertificates(tc.Key), tc.Append, tc.Description, tc.DescriptionUrl, tc.PageHashes);
+                    ? Signers.TimestampWithFastCodeSign(input, tc.Extension, tc.TimestampHash!.Value, oursIndex)
+                    : Signers.SignWithFastCodeSign(input, tc.Extension, certificate, tc.Hash, tc.TimestampHash, SigningKeys.GetAdditionalCertificates(tc.Key), tc.Append, tc.Description, tc.DescriptionUrl, tc.PageHashes);
+            }
         }
         catch (Exception ex) when (ex is InvalidDataException or InvalidFileException or CryptographicException or ArgumentException or NotSupportedException or InvalidOperationException)
         {
@@ -79,6 +83,7 @@ internal static class DifferentialRunner
                 refusal = typeof(InvalidOperationException);
             else if (tc.Append)
                 refusal = typeof(NotSupportedException);
+
             if (oursError?.GetType() != refusal)
                 failures.Add($"FastCodeSign was expected to refuse this input with {refusal.Name}, but {(oursError == null ? "it signed it" : "threw " + oursError.GetType().Name + ": " + oursError.Message)}.");
         }
@@ -176,6 +181,7 @@ internal static class DifferentialRunner
 
             byte[] w = windows[..windowsOffset];
             byte[] o = ours[..oursOffset];
+
             if (!windowsCms.AsSpan().SequenceEqual(oursCms))
             {
                 Blank(w, 48, 4);
@@ -227,13 +233,13 @@ internal static class DifferentialRunner
             return (length, ReadUInt32LittleEndian(table[4..]), length - 8 - (uint)cmsLength, layout.CertTableSize - length, zero);
         }
 
-        var w = Read(windows, wl, windowsCms);
-        var o = Read(ours, ol, oursCms);
+        (uint Length, uint RevisionType, uint PadInEntry, uint PadAfterEntry, bool ZeroPadding) w = Read(windows, wl, windowsCms);
+        (uint Length, uint RevisionType, uint PadInEntry, uint PadAfterEntry, bool ZeroPadding) o = Read(ours, ol, oursCms);
 
         if (w.RevisionType != o.RevisionType)
             failures.Add($"WIN_CERTIFICATE revision/type: Windows 0x{w.RevisionType:X8}, FastCodeSign 0x{o.RevisionType:X8}.");
 
-        if (w.PadAfterEntry != o.PadAfterEntry || (w.Length % 8 == 0) != (o.Length % 8 == 0))
+        if (w.PadAfterEntry != o.PadAfterEntry || w.Length % 8 == 0 != (o.Length % 8 == 0))
             failures.Add($"Certificate table padding: Windows puts {w.PadInEntry} bytes in the entry and {w.PadAfterEntry} after it, FastCodeSign {o.PadInEntry} and {o.PadAfterEntry}.");
 
         if (!o.ZeroPadding)
@@ -255,6 +261,7 @@ internal static class DifferentialRunner
             string[] lines = encoding.GetString(data)[encoding.GetString(data.AsSpan(0, start)).Length..].Split('\n');
 
             List<string> shape = [];
+
             for (int i = 0; i < lines.Length; i++)
             {
                 string line = lines[i];
@@ -343,7 +350,7 @@ internal static class DifferentialRunner
             bool accepted = Signers.WindowsAcceptsIntegrity(data, tc.Extension, out WinVerifyTrustResult result);
 
             if (expectedResult is WinVerifyTrustResult expected ? result != expected : !accepted)
-                failures.Add($"WinVerifyTrust returns {result} for {what}; expected {(expectedResult?.ToString() ?? "SUCCESS or CERT_E_UNTRUSTEDROOT")}.");
+                failures.Add($"WinVerifyTrust returns {result} for {what}; expected {expectedResult?.ToString() ?? "SUCCESS or CERT_E_UNTRUSTEDROOT"}.");
         }
 
         bool HasTrustedTimestamp(CodeSignVerificationResult result)
@@ -371,6 +378,7 @@ internal static class DifferentialRunner
         for (int i = 0; i < fatSectors; i++)
         {
             int offset = headerSpace + ((int)ReadUInt32LittleEndian(data.AsSpan(0x4C + (i * 4))) * sectorSize);
+
             for (int j = 0; j < sectorSize; j += 4)
             {
                 uint entry = ReadUInt32LittleEndian(data.AsSpan(offset + j));
@@ -431,8 +439,10 @@ internal static class DifferentialRunner
     {
         if (data is [0xFF, 0xFE, ..])
             return new UnicodeEncoding(false, true);
+
         if (data is [0xFE, 0xFF, ..])
             return new UnicodeEncoding(true, true);
+
         if (data is [0xEF, 0xBB, 0xBF, ..])
             return new UTF8Encoding(true);
 
@@ -493,6 +503,7 @@ internal static class DifferentialRunner
     private static IReadOnlyList<CompoundFileEntry> ReadCompoundFile(byte[] data)
     {
         string path = Workspace.NewFile(".msi");
+
         try
         {
             File.WriteAllBytes(path, data);

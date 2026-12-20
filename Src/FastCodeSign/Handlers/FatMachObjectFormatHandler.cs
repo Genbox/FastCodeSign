@@ -5,8 +5,8 @@ using Genbox.FastCodeSign.Abstracts;
 using Genbox.FastCodeSign.Helpers;
 using Genbox.FastCodeSign.Internal;
 using Genbox.FastCodeSign.Internal.MachObject;
-using Genbox.FastCodeSign.MachObjects;
 using Genbox.FastCodeSign.Internal.MachObject.Headers.Enums;
+using Genbox.FastCodeSign.MachObjects;
 using Genbox.FastCodeSign.Models;
 
 namespace Genbox.FastCodeSign.Handlers;
@@ -58,6 +58,7 @@ internal sealed class FatMachObjectFormatHandler : IFormatHandler
         byte[][] signatures = new byte[fatContext.Slices.Length][];
         for (int i = 0; i < signatures.Length; i++)
             signatures[i] = SliceHandler.ExtractSignature(fatContext.SliceContexts[i], fatContext.Slices[i].GetSpan(data)).ToArray();
+
         return signatures;
     }
 
@@ -87,8 +88,7 @@ internal sealed class FatMachObjectFormatHandler : IFormatHandler
         return oldLength - allocation.GetSpan().Length;
     }
 
-    public Signature CreateSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, IFormatOptions? formatOptions = null, Action<CmsSigner>? configureSigner = null)
-        => ((IFormatHandler)this).CreateSignature(context, data, signOptions, formatOptions, configureSigner, null);
+    public Signature CreateSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, IFormatOptions? formatOptions = null, Action<CmsSigner>? configureSigner = null) => ((IFormatHandler)this).CreateSignature(context, data, signOptions, formatOptions, configureSigner, null);
 
     Signature IFormatHandler.CreateSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, IFormatOptions? formatOptions, Action<CmsSigner>? configureSigner, string? fileName)
     {
@@ -136,6 +136,7 @@ internal sealed class FatMachObjectFormatHandler : IFormatHandler
     bool IFormatHandler.IsAdHocSigned(IContext context, ReadOnlySpan<byte> data)
     {
         FatMachObjectContext fat = (FatMachObjectContext)context;
+
         for (int i = 0; i < fat.Slices.Length; i++)
         {
             if (!SliceHandler.IsAdHocSigned(fat.SliceContexts[i], fat.Slices[i].GetSpan(data)))
@@ -169,15 +170,14 @@ internal sealed class FatMachObjectFormatHandler : IFormatHandler
         CheckEmbeddedSignature(context, data, signedCms, index);
     }
 
+    public bool ExtractHashFromSignedCms(SignedCms signedCms, [NotNullWhen(true)]out byte[]? digest, out HashAlgorithmName algo) => SliceHandler.ExtractHashFromSignedCms(signedCms, out digest, out algo);
+
     // The last slice ends the file, and codesign rejects a file with data after it: that data is not covered by any slice's signature
     private static void EnsureNoTrailingData(FatMachObjectContext context, ReadOnlySpan<byte> data)
     {
         if (context.Slices.Max(static slice => slice.Offset + slice.Size) != (ulong)data.Length)
             throw new InvalidDataException("The universal Mach-O file has data after its last slice.");
     }
-
-    public bool ExtractHashFromSignedCms(SignedCms signedCms, [NotNullWhen(true)]out byte[]? digest, out HashAlgorithmName algo)
-        => SliceHandler.ExtractHashFromSignedCms(signedCms, out digest, out algo);
 
     private sealed class FatMachObjectContext(MachObject[] slices, IContext[] sliceContexts, bool isSigned, bool hasMixedSignatureState) : IContext
     {
@@ -190,6 +190,7 @@ internal sealed class FatMachObjectFormatHandler : IFormatHandler
         {
             if (HasMixedSignatureState)
                 throw new InvalidDataException("The universal Mach-O file has a partial signature.");
+
             if (!IsSigned)
                 throw new InvalidDataException("The universal Mach-O file is not signed.");
         }

@@ -7,6 +7,8 @@ namespace Genbox.FastCodeSign.Internal.MachObject;
 
 internal sealed record MachSigningInputs
 {
+    private const MachObjectSigningFlags AllFlags = MachObjectSigningFlags.HardenedRuntime | MachObjectSigningFlags.Kill | MachObjectSigningFlags.Hard | MachObjectSigningFlags.Host | MachObjectSigningFlags.Expires | MachObjectSigningFlags.LibraryValidation;
+
     internal MachSigningInputs(SignOptions signOptions, string identifier, string? teamId, MachObjectSigningFlags flags, Requirements? requirements = null, Entitlements? entitlements = null)
     {
         X509Certificate2? certificate = signOptions.Certificate;
@@ -51,8 +53,8 @@ internal sealed record MachSigningInputs
     internal static Requirements DefaultRequirements(string identifier, SignOptions signOptions) => signOptions.Certificate switch
     {
         null => Requirements.CreateEmpty(),
-        { } certificate when certificate.IsAppleDeveloperCertificate() => Requirements.CreateAppleDevDefault(identifier, certificate),
-        { } certificate => Requirements.CreateDefault(identifier, certificate, signOptions.AdditionalCertificates)
+        {} certificate when certificate.IsAppleDeveloperCertificate() => Requirements.CreateAppleDevDefault(identifier, certificate),
+        {} certificate => Requirements.CreateDefault(identifier, certificate, signOptions.AdditionalCertificates)
     };
 
     internal static ExecSegFlags GetExecSegFlags(Func<string, bool> isEnabled)
@@ -60,18 +62,29 @@ internal sealed record MachSigningInputs
         ExecSegFlags flags = ExecSegFlags.MainBinary;
 
         // FCS-005: ExecSeg permissions require the exact case-sensitive entitlement key with boolean true.
-        if (isEnabled("get-task-allow")) flags |= ExecSegFlags.AllowUnsigned;
-        if (isEnabled("run-unsigned-code")) flags |= ExecSegFlags.AllowUnsigned;
-        if (isEnabled("com.apple.private.cs.debugger")) flags |= ExecSegFlags.Debugger;
-        if (isEnabled("dynamic-codesigning")) flags |= ExecSegFlags.Jit;
-        if (isEnabled("com.apple.private.skip-library-validation")) flags |= ExecSegFlags.SkipLibraryValidation;
-        if (isEnabled("com.apple.private.amfi.can-load-cdhash")) flags |= ExecSegFlags.CanLoadCdHash;
-        if (isEnabled("com.apple.private.amfi.can-execute-cdhash")) flags |= ExecSegFlags.CanExecuteCdHash;
+        if (isEnabled("get-task-allow"))
+            flags |= ExecSegFlags.AllowUnsigned;
+
+        if (isEnabled("run-unsigned-code"))
+            flags |= ExecSegFlags.AllowUnsigned;
+
+        if (isEnabled("com.apple.private.cs.debugger"))
+            flags |= ExecSegFlags.Debugger;
+
+        if (isEnabled("dynamic-codesigning"))
+            flags |= ExecSegFlags.Jit;
+
+        if (isEnabled("com.apple.private.skip-library-validation"))
+            flags |= ExecSegFlags.SkipLibraryValidation;
+
+        if (isEnabled("com.apple.private.amfi.can-load-cdhash"))
+            flags |= ExecSegFlags.CanLoadCdHash;
+
+        if (isEnabled("com.apple.private.amfi.can-execute-cdhash"))
+            flags |= ExecSegFlags.CanExecuteCdHash;
 
         return flags;
     }
-
-    private const MachObjectSigningFlags AllFlags = MachObjectSigningFlags.HardenedRuntime | MachObjectSigningFlags.Kill | MachObjectSigningFlags.Hard | MachObjectSigningFlags.Host | MachObjectSigningFlags.Expires | MachObjectSigningFlags.LibraryValidation;
 
     private static CdFlags GetCodeDirectoryFlags(MachObjectSigningFlags flags)
     {
@@ -79,12 +92,24 @@ internal sealed record MachSigningInputs
             throw new ArgumentOutOfRangeException(nameof(flags), flags, "Unknown signing flags.");
 
         CdFlags result = CdFlags.None;
-        if (flags.HasFlag(MachObjectSigningFlags.Host)) result |= CdFlags.Valid; // kSecCodeSignatureHost
-        if (flags.HasFlag(MachObjectSigningFlags.Hard)) result |= CdFlags.Hard;
-        if (flags.HasFlag(MachObjectSigningFlags.Kill)) result |= CdFlags.Kill;
-        if (flags.HasFlag(MachObjectSigningFlags.Expires)) result |= CdFlags.CheckExpiration;
-        if (flags.HasFlag(MachObjectSigningFlags.LibraryValidation)) result |= CdFlags.RequireLibraryValidation;
-        if (flags.HasFlag(MachObjectSigningFlags.HardenedRuntime)) result |= CdFlags.Runtime;
+        if (flags.HasFlag(MachObjectSigningFlags.Host))
+            result |= CdFlags.Valid; // kSecCodeSignatureHost
+
+        if (flags.HasFlag(MachObjectSigningFlags.Hard))
+            result |= CdFlags.Hard;
+
+        if (flags.HasFlag(MachObjectSigningFlags.Kill))
+            result |= CdFlags.Kill;
+
+        if (flags.HasFlag(MachObjectSigningFlags.Expires))
+            result |= CdFlags.CheckExpiration;
+
+        if (flags.HasFlag(MachObjectSigningFlags.LibraryValidation))
+            result |= CdFlags.RequireLibraryValidation;
+
+        if (flags.HasFlag(MachObjectSigningFlags.HardenedRuntime))
+            result |= CdFlags.Runtime;
+
         return result;
     }
 

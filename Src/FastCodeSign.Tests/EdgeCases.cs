@@ -14,6 +14,26 @@ namespace Genbox.FastCodeSign.Tests;
 
 public class EdgeCases
 {
+    private static int GetSecurityDirectoryOffset(ReadOnlySpan<byte> data)
+    {
+        int optional = BinaryPrimitives.ReadInt32LittleEndian(data[60..]) + 24;
+        return optional + (BinaryPrimitives.ReadUInt16LittleEndian(data[optional..]) == 0x10b ? 96 : 112) + 32;
+    }
+
+    private static byte[] CreatePeHeader(int magic, int optionalSize, int directories)
+    {
+        const int pe = 64;
+        const int optional = pe + 24;
+        byte[] data = new byte[512];
+        "MZ"u8.CopyTo(data);
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(60), pe);
+        "PE"u8.CopyTo(data.AsSpan(pe));
+        BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(pe + 20), (ushort)optionalSize);
+        BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(optional), (ushort)magic);
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(optional + (magic == 0x10b ? 92 : 108)), directories);
+        return data;
+    }
+
     [Fact]
     public void DiscordFailedValidationTest()
     {
@@ -45,105 +65,6 @@ public class EdgeCases
 
         byte[] hash = handler.ComputeHash(context, subSpan, hashAlgo);
         Assert.Equal("01f13e7c7d9f84b9a1bd4b26cae6be489b8d9867e7394f27a75ab2b05bc3377a", Convert.ToHexStringLower(hash));
-    }
-
-    [Fact]
-    public void PeGapBetweenHeadersAndSectionsTest()
-    {
-        // Lower SizeOfHeaders from 0x400 to 0x300, so there is a gap before the first section (PointerToRawData 0x400).
-        // Windows hashes the gap; the per-section algorithm in the Authenticode specification skips it.
-        byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/WinPe/exe_unsigned.dat"));
-        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(0x13C), 0x300);
-
-        IFormatHandler handler = new PeFormatHandler();
-        IContext context = handler.GetContext(data);
-
-        // Digests obtained via CryptCATAdminCalcHashFromFileHandle (SHA1) and CryptCATAdminCalcHashFromFileHandle2 (SHA256) on Windows
-        Assert.Equal("47d8858eb6fdc7cadbcef3046223ea508e605c2c", Convert.ToHexStringLower(handler.ComputeHash(context, data, HashAlgorithmName.SHA1)));
-        Assert.Equal("0689404eada588ed6054dca1938d3a8ca44e438fd752db56949c8fbd64e389cd", Convert.ToHexStringLower(handler.ComputeHash(context, data, HashAlgorithmName.SHA256)));
-    }
-
-    [Fact]
-    public void PeHash_WithAlignedGap_MatchesWindows()
-    {
-        byte[] source = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/WinPe/exe_unsigned.dat"));
-        int pe = BinaryPrimitives.ReadInt32LittleEndian(source.AsSpan(60));
-        int optional = pe + 24;
-        int alignment = BinaryPrimitives.ReadInt32LittleEndian(source.AsSpan(optional + 36));
-        int headers = BinaryPrimitives.ReadInt32LittleEndian(source.AsSpan(optional + 60));
-        int sections = BinaryPrimitives.ReadUInt16LittleEndian(source.AsSpan(pe + 6));
-        int table = optional + BinaryPrimitives.ReadUInt16LittleEndian(source.AsSpan(pe + 20));
-
-        // Insert one FileAlignment block without changing SizeOfHeaders or the section RVAs.
-        byte[] data = new byte[source.Length + alignment];
-        source.AsSpan(0, headers).CopyTo(data);
-        source.AsSpan(headers).CopyTo(data.AsSpan(headers + alignment));
-        for (int i = 0; i < sections; i++)
-        {
-            Span<byte> pointer = data.AsSpan(table + (i * 40) + 20, 4);
-            int raw = BinaryPrimitives.ReadInt32LittleEndian(pointer);
-            if (raw != 0)
-                BinaryPrimitives.WriteInt32LittleEndian(pointer, raw + alignment);
-        }
-
-        IFormatHandler handler = new PeFormatHandler();
-        IContext context = handler.GetContext(data);
-
-        // Independent digests from the Windows CryptCATAdmin APIs.
-        Assert.Equal("6d9e7776eea60269552e8f97ea9eaa5184527805", Convert.ToHexStringLower(handler.ComputeHash(context, data, HashAlgorithmName.SHA1)));
-        Assert.Equal("de6f4264bfe994b9c22e4e5d50588cf3454498a88b446647c0f6eeda84afe805", Convert.ToHexStringLower(handler.ComputeHash(context, data, HashAlgorithmName.SHA256)));
-    }
-
-    [Theory]
-    [InlineData(0x10b, 136, 5)]
-    [InlineData(0x20b, 152, 5)]
-    public void PeHeader_WithExactlyFiveDirectories_IsAccepted(int magic, int optionalSize, int directories)
-    {
-        byte[] data = CreatePeHeader(magic, optionalSize, directories);
-        IFormatHandler handler = new PeFormatHandler();
-        Assert.False(handler.GetContext(data).IsSigned);
-    }
-
-    [Theory]
-    [InlineData(0x107, 152, 5)]
-    [InlineData(0x10b, 1, 0)]
-    [InlineData(0x10b, 135, 5)]
-    [InlineData(0x20b, 151, 5)]
-    [InlineData(0x10b, 136, 4)]
-    [InlineData(0x20b, 152, 0)]
-    [InlineData(0x20b, 152, 6)]
-    public void PeHeader_WithInvalidOptionalHeader_IsRejected(int magic, int optionalSize, int directories)
-    {
-        byte[] data = CreatePeHeader(magic, optionalSize, directories);
-        IFormatHandler handler = new PeFormatHandler();
-        Assert.Throws<InvalidFileException>(() => handler.GetContext(data));
-    }
-
-    [Fact]
-    public void PeHeader_WithTruncatedSectionTable_IsRejected()
-    {
-        byte[] data = CreatePeHeader(0x10b, 136, 5);
-        BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(64 + 6), 8);
-        IFormatHandler handler = new PeFormatHandler();
-        Assert.Throws<InvalidFileException>(() => handler.GetContext(data));
-    }
-
-    [Theory]
-    [InlineData(0, 16)]
-    [InlineData(496, 0)]
-    [InlineData(216, 296)]
-    [InlineData(497, 15)]
-    [InlineData(496, 24)]
-    [InlineData(480, 16)]
-    [InlineData(504, 8)]
-    public void PeHeader_WithInvalidCertificateTable_IsRejected(int offset, int size)
-    {
-        byte[] data = CreatePeHeader(0x10b, 136, 5);
-        const int entry = 64 + 24 + 128;
-        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(entry), offset);
-        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(entry + 4), size);
-        IFormatHandler handler = new PeFormatHandler();
-        Assert.Throws<InvalidFileException>(() => handler.GetContext(data));
     }
 
     [Theory]
@@ -184,6 +105,106 @@ public class EdgeCases
         Assert.Equal(SignatureIntegrityStatus.Invalid, provider.VerifySignature().IntegrityStatus);
     }
 
+    [Fact]
+    public void PeGapBetweenHeadersAndSectionsTest()
+    {
+        // Lower SizeOfHeaders from 0x400 to 0x300, so there is a gap before the first section (PointerToRawData 0x400).
+        // Windows hashes the gap; the per-section algorithm in the Authenticode specification skips it.
+        byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/WinPe/exe_unsigned.dat"));
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(0x13C), 0x300);
+
+        IFormatHandler handler = new PeFormatHandler();
+        IContext context = handler.GetContext(data);
+
+        // Digests obtained via CryptCATAdminCalcHashFromFileHandle (SHA1) and CryptCATAdminCalcHashFromFileHandle2 (SHA256) on Windows
+        Assert.Equal("47d8858eb6fdc7cadbcef3046223ea508e605c2c", Convert.ToHexStringLower(handler.ComputeHash(context, data, HashAlgorithmName.SHA1)));
+        Assert.Equal("0689404eada588ed6054dca1938d3a8ca44e438fd752db56949c8fbd64e389cd", Convert.ToHexStringLower(handler.ComputeHash(context, data, HashAlgorithmName.SHA256)));
+    }
+
+    [Fact]
+    public void PeHash_WithAlignedGap_MatchesWindows()
+    {
+        byte[] source = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/WinPe/exe_unsigned.dat"));
+        int pe = BinaryPrimitives.ReadInt32LittleEndian(source.AsSpan(60));
+        int optional = pe + 24;
+        int alignment = BinaryPrimitives.ReadInt32LittleEndian(source.AsSpan(optional + 36));
+        int headers = BinaryPrimitives.ReadInt32LittleEndian(source.AsSpan(optional + 60));
+        int sections = BinaryPrimitives.ReadUInt16LittleEndian(source.AsSpan(pe + 6));
+        int table = optional + BinaryPrimitives.ReadUInt16LittleEndian(source.AsSpan(pe + 20));
+
+        // Insert one FileAlignment block without changing SizeOfHeaders or the section RVAs.
+        byte[] data = new byte[source.Length + alignment];
+        source.AsSpan(0, headers).CopyTo(data);
+        source.AsSpan(headers).CopyTo(data.AsSpan(headers + alignment));
+
+        for (int i = 0; i < sections; i++)
+        {
+            Span<byte> pointer = data.AsSpan(table + (i * 40) + 20, 4);
+            int raw = BinaryPrimitives.ReadInt32LittleEndian(pointer);
+            if (raw != 0)
+                BinaryPrimitives.WriteInt32LittleEndian(pointer, raw + alignment);
+        }
+
+        IFormatHandler handler = new PeFormatHandler();
+        IContext context = handler.GetContext(data);
+
+        // Independent digests from the Windows CryptCATAdmin APIs.
+        Assert.Equal("6d9e7776eea60269552e8f97ea9eaa5184527805", Convert.ToHexStringLower(handler.ComputeHash(context, data, HashAlgorithmName.SHA1)));
+        Assert.Equal("de6f4264bfe994b9c22e4e5d50588cf3454498a88b446647c0f6eeda84afe805", Convert.ToHexStringLower(handler.ComputeHash(context, data, HashAlgorithmName.SHA256)));
+    }
+
+    [Theory]
+    [InlineData(0x10b, 136, 5)]
+    [InlineData(0x20b, 152, 5)]
+    public void PeHeader_WithExactlyFiveDirectories_IsAccepted(int magic, int optionalSize, int directories)
+    {
+        byte[] data = CreatePeHeader(magic, optionalSize, directories);
+        IFormatHandler handler = new PeFormatHandler();
+        Assert.False(handler.GetContext(data).IsSigned);
+    }
+
+    [Theory]
+    [InlineData(0, 16)]
+    [InlineData(496, 0)]
+    [InlineData(216, 296)]
+    [InlineData(497, 15)]
+    [InlineData(496, 24)]
+    [InlineData(480, 16)]
+    [InlineData(504, 8)]
+    public void PeHeader_WithInvalidCertificateTable_IsRejected(int offset, int size)
+    {
+        byte[] data = CreatePeHeader(0x10b, 136, 5);
+        const int entry = 64 + 24 + 128;
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(entry), offset);
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(entry + 4), size);
+        IFormatHandler handler = new PeFormatHandler();
+        Assert.Throws<InvalidFileException>(() => handler.GetContext(data));
+    }
+
+    [Theory]
+    [InlineData(0x107, 152, 5)]
+    [InlineData(0x10b, 1, 0)]
+    [InlineData(0x10b, 135, 5)]
+    [InlineData(0x20b, 151, 5)]
+    [InlineData(0x10b, 136, 4)]
+    [InlineData(0x20b, 152, 0)]
+    [InlineData(0x20b, 152, 6)]
+    public void PeHeader_WithInvalidOptionalHeader_IsRejected(int magic, int optionalSize, int directories)
+    {
+        byte[] data = CreatePeHeader(magic, optionalSize, directories);
+        IFormatHandler handler = new PeFormatHandler();
+        Assert.Throws<InvalidFileException>(() => handler.GetContext(data));
+    }
+
+    [Fact]
+    public void PeHeader_WithTruncatedSectionTable_IsRejected()
+    {
+        byte[] data = CreatePeHeader(0x10b, 136, 5);
+        BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(64 + 6), 8);
+        IFormatHandler handler = new PeFormatHandler();
+        Assert.Throws<InvalidFileException>(() => handler.GetContext(data));
+    }
+
     [Theory]
     [InlineData("1.2.840.113549.1.7.1", false)] // id-data instead of SPC_INDIRECT_DATA_OBJID
     [InlineData("1.3.6.1.4.1.311.2.1.4", false)] // SPC_INDIRECT_DATA_OBJID, but the content is not an SpcIndirectDataContent
@@ -205,25 +226,5 @@ public class EdgeCases
 
         Assert.Equal(SignatureIntegrityStatus.Invalid, provider.VerifySignature().IntegrityStatus);
         Assert.False(provider.HasValidSignature(provider.GetSignature()!));
-    }
-
-    private static int GetSecurityDirectoryOffset(ReadOnlySpan<byte> data)
-    {
-        int optional = BinaryPrimitives.ReadInt32LittleEndian(data[60..]) + 24;
-        return optional + (BinaryPrimitives.ReadUInt16LittleEndian(data[optional..]) == 0x10b ? 96 : 112) + 32;
-    }
-
-    private static byte[] CreatePeHeader(int magic, int optionalSize, int directories)
-    {
-        const int pe = 64;
-        const int optional = pe + 24;
-        byte[] data = new byte[512];
-        "MZ"u8.CopyTo(data);
-        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(60), pe);
-        "PE"u8.CopyTo(data.AsSpan(pe));
-        BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(pe + 20), (ushort)optionalSize);
-        BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(optional), (ushort)magic);
-        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(optional + (magic == 0x10b ? 92 : 108)), directories);
-        return data;
     }
 }

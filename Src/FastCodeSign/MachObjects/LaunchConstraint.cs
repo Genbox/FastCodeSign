@@ -18,17 +18,17 @@ public sealed class LaunchConstraint
         Blob = Encode(requirements);
     }
 
-    public IReadOnlyDictionary<string, object> Requirements { get; }
-
-    /// <summary>The embedded blob: magic, length and the CoreEntitlements DER document.</summary>
-    internal byte[] Blob { get; }
-
     /// <summary>A constraint kept as it is from a signature (--preserve-metadata=launch-constraints), whose requirements are not read.</summary>
     private LaunchConstraint(byte[] blob)
     {
         Requirements = new Dictionary<string, object>(StringComparer.Ordinal);
         Blob = blob;
     }
+
+    public IReadOnlyDictionary<string, object> Requirements { get; }
+
+    /// <summary>The embedded blob: magic, length and the CoreEntitlements DER document.</summary>
+    internal byte[] Blob { get; }
 
     internal static LaunchConstraint FromBlob(byte[] blob) => new LaunchConstraint(blob);
 

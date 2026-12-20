@@ -2,17 +2,15 @@ using System.Text;
 using Genbox.FastCodeSign.Handlers;
 using Genbox.FastCodeSign.Internal.MachObject.Headers.Enums;
 using Genbox.FastCodeSign.MachObjects;
-using static Genbox.FastCodeSign.Internal.MachObject.MachBinaryPrimitives;
 
 namespace Genbox.FastCodeSign.Internal.MachObject;
 
 /// <summary>What codesign --preserve-metadata keeps from the signature of a slice, read before the signature is removed.</summary>
 internal sealed record PreservedMetadata(string? Identifier, byte[]? EntitlementsXml, byte[]? Requirements, CdFlags? Flags, uint? RuntimeVersion, Dictionary<CsSlot, byte[]> Constraints)
 {
-    private static readonly CsSlot[] ConstraintSlots = [CsSlot.LaunchConstraintSelf, CsSlot.LaunchConstraintParent, CsSlot.LaunchConstraintResponsible, CsSlot.LibraryConstraint];
-
     // The flags codesign -o sets; the ad hoc and linker-signed flags describe the old signature, not the code
     private const CdFlags OptionFlags = CdFlags.Valid | CdFlags.Hard | CdFlags.Kill | CdFlags.CheckExpiration | CdFlags.RequireLibraryValidation | CdFlags.Runtime;
+    private static readonly CsSlot[] ConstraintSlots = [CsSlot.LaunchConstraintSelf, CsSlot.LaunchConstraintParent, CsSlot.LaunchConstraintResponsible, CsSlot.LibraryConstraint];
 
     internal static PreservedMetadata? Read(ReadOnlySpan<byte> slice, MachObjectPreserveMetadata what)
     {
@@ -27,6 +25,7 @@ internal sealed record PreservedMetadata(string? Identifier, byte[]? Entitlement
         uint version = ReadUInt32BigEndian(cd[8..]);
 
         string? identifier = null;
+
         if (what.HasFlag(MachObjectPreserveMetadata.Identifier))
         {
             int offset = checked((int)ReadUInt32BigEndian(cd[20..]));
@@ -38,6 +37,7 @@ internal sealed record PreservedMetadata(string? Identifier, byte[]? Entitlement
         }
 
         Dictionary<CsSlot, byte[]> constraints = [];
+
         if (what.HasFlag(MachObjectPreserveMetadata.LaunchConstraints))
         {
             foreach (CsSlot slot in ConstraintSlots)

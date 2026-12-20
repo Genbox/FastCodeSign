@@ -39,6 +39,7 @@ public static class SignatureExtensions
         try
         {
             List<(SignerInfo SignerInfo, AsnEncodedData Attribute)> attributes = new List<(SignerInfo, AsnEncodedData)>();
+
             foreach (SignedCms signedCms in signedCmsSignatures)
             {
                 string attributeOid = GetTimestampAttributeOid(signedCms);

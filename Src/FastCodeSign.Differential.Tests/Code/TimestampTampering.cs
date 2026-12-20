@@ -37,7 +37,7 @@ internal static class TimestampTampering
         new TimestampMutation("timestamp attribute type changed", i => EditCms(i, cms =>
         {
             int at = Unique(cms, CounterSignOid);
-            cms[at + CounterSignOid.Length - 1] = 0x02;
+            cms[(at + CounterSignOid.Length) - 1] = 0x02;
             return cms;
         }), TimestampVerificationStatus.Absent, Accepted),
 

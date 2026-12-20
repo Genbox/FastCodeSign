@@ -15,6 +15,9 @@ internal static class SigningKeys
 
     private static readonly ConcurrentDictionary<KeyKind, Lazy<Identity>> Cache = new ConcurrentDictionary<KeyKind, Lazy<Identity>>();
 
+    /// <summary>The certificates that get their own name in case ids, beyond the key matrix: one of each unusual certificate.</summary>
+    internal static readonly KeyKind[] UnusualCertificates = [KeyKind.RsaChain, KeyKind.RsaHighSerial, KeyKind.RsaNonAsciiSubject, KeyKind.RsaNoEku, KeyKind.RsaServerAuthEku, KeyKind.RsaExpired];
+
     /// <summary>The signing certificate, with its private key.</summary>
     internal static X509Certificate2 Get(KeyKind kind) => GetIdentity(kind).Certificate;
 
@@ -31,8 +34,7 @@ internal static class SigningKeys
     internal static X509Certificate2 GetRoot(KeyKind kind) => GetIdentity(kind).Root;
 
     /// <summary>The root for a signing certificate of any kind, or the certificate itself when the harness did not make it.</summary>
-    internal static X509Certificate2 GetRoot(X509Certificate2 certificate)
-        => Cache.Values.Where(x => x.IsValueCreated).Select(x => x.Value).FirstOrDefault(x => x.Certificate.Thumbprint == certificate.Thumbprint)?.Root ?? certificate;
+    internal static X509Certificate2 GetRoot(X509Certificate2 certificate) => Cache.Values.Where(x => x.IsValueCreated).Select(x => x.Value).FirstOrDefault(x => x.Certificate.Thumbprint == certificate.Thumbprint)?.Root ?? certificate;
 
     /// <summary>A new self-signed RSA-2048 code signing certificate that expires at <paramref name="notAfter" />, for a test that needs it to expire while it runs.</summary>
     internal static X509Certificate2 CreateShortLived(DateTimeOffset notBefore, DateTimeOffset notAfter)
@@ -41,8 +43,7 @@ internal static class SigningKeys
         return CodeSigningRequest("CN=FastCodeSign Differential ShortLived", rsa).CreateSelfSigned(notBefore, notAfter);
     }
 
-    internal static AsymmetricAlgorithm GetPrivateKey(X509Certificate2 certificate)
-        => (AsymmetricAlgorithm?)certificate.GetRSAPrivateKey() ?? certificate.GetECDsaPrivateKey() ?? throw new InvalidOperationException("The certificate has no supported private key.");
+    internal static AsymmetricAlgorithm GetPrivateKey(X509Certificate2 certificate) => (AsymmetricAlgorithm?)certificate.GetRSAPrivateKey() ?? certificate.GetECDsaPrivateKey() ?? throw new InvalidOperationException("The certificate has no supported private key.");
 
     internal static bool IsDeterministic(KeyKind kind) => kind is not (KeyKind.EcdsaP256 or KeyKind.EcdsaP384);
 
@@ -51,9 +52,6 @@ internal static class SigningKeys
 
     /// <summary>The certificate has expired, so verifiers accept the signature's integrity but not its trust, unless a timestamp from its validity period says otherwise.</summary>
     internal static bool IsExpired(KeyKind kind) => kind == KeyKind.RsaExpired;
-
-    /// <summary>The certificates that get their own name in case ids, beyond the key matrix: one of each unusual certificate.</summary>
-    internal static readonly KeyKind[] UnusualCertificates = [KeyKind.RsaChain, KeyKind.RsaHighSerial, KeyKind.RsaNonAsciiSubject, KeyKind.RsaNoEku, KeyKind.RsaServerAuthEku, KeyKind.RsaExpired];
 
     private static Identity GetIdentity(KeyKind kind) => Cache.GetOrAdd(kind, k => new Lazy<Identity>(() => Create(k))).Value;
 
@@ -163,8 +161,7 @@ internal static class SigningKeys
         return request;
     }
 
-    private static CertificateRequest BaseRequest(string subject, RSA rsa)
-        => LeafRequest(new CertificateRequest(subject, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
+    private static CertificateRequest BaseRequest(string subject, RSA rsa) => LeafRequest(new CertificateRequest(subject, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
 
     private static CertificateRequest LeafRequest(CertificateRequest request)
     {

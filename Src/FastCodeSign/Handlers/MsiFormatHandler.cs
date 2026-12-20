@@ -108,8 +108,7 @@ public sealed class MsiFormatHandler : IFormatHandler
             throw new CryptographicException("The metadata hash does not match the installer file.");
     }
 
-    bool IFormatHandler.ExtractHashFromSignedCms(SignedCms signedCms, [NotNullWhen(true)]out byte[]? digest, out HashAlgorithmName algo)
-        => SpcIndirectDataContent.TryGetDigest(signedCms, out digest, out algo);
+    bool IFormatHandler.ExtractHashFromSignedCms(SignedCms signedCms, [NotNullWhen(true)]out byte[]? digest, out HashAlgorithmName algo) => SpcIndirectDataContent.TryGetDigest(signedCms, out digest, out algo);
 
     private static byte[] ComputeDigest(CfbEntry root, HashAlgorithmName hashAlgorithm, bool withMetadata)
     {

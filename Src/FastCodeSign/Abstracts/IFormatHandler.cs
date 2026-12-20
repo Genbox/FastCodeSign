@@ -15,7 +15,6 @@ public interface IFormatHandler
 {
     int MinValidSize { get; }
     string[] ValidExt { get; }
-    bool IsValidHeader(ReadOnlySpan<byte> data);
 
     /// <summary>
     /// True when a signer certificate must list the required extended key usages itself, as Apple's code signing policy requires. Otherwise a certificate without
@@ -32,6 +31,8 @@ public interface IFormatHandler
     /// <summary>Whether a signature can hold nested signatures (Ms-SpcNestedSignature), so <see cref="ExistingSignatureBehavior.Append" /> can add one.</summary>
     bool SupportsNestedSignatures => false;
 
+    bool IsValidHeader(ReadOnlySpan<byte> data);
+
     IContext GetContext(ReadOnlySpan<byte> data);
 
     /// <summary>Extracts the range of bytes that represent the CMS blob</summary>
@@ -44,13 +45,11 @@ public interface IFormatHandler
     byte[] ComputeHash(IContext context, ReadOnlySpan<byte> data, HashAlgorithmName hashAlgorithm);
 
     /// <summary>Computes the hash for a CMS extracted at <paramref name="signatureIndex" />.</summary>
-    byte[] ComputeHash(IContext context, ReadOnlySpan<byte> data, HashAlgorithmName hashAlgorithm, int signatureIndex)
-        => ComputeHash(context, data, hashAlgorithm);
+    byte[] ComputeHash(IContext context, ReadOnlySpan<byte> data, HashAlgorithmName hashAlgorithm, int signatureIndex) => ComputeHash(context, data, hashAlgorithm);
 
     // The digest of the content a nested signature signs. Authenticode nests signatures over the same content, but Windows signs the nested signatures of a
     // catalog over the whole encoded certificate trust list.
-    internal byte[] ComputeNestedHash(IContext context, ReadOnlySpan<byte> data, HashAlgorithmName hashAlgorithm, int signatureIndex)
-        => ComputeHash(context, data, hashAlgorithm, signatureIndex);
+    internal byte[] ComputeNestedHash(IContext context, ReadOnlySpan<byte> data, HashAlgorithmName hashAlgorithm, int signatureIndex) => ComputeHash(context, data, hashAlgorithm, signatureIndex);
 
     /// <summary>Remove the signature from the data.</summary>
     /// <returns>The number of bytes removed. It is used by the higher-level APIs for truncation of the file.</returns>
@@ -80,12 +79,10 @@ public interface IFormatHandler
     Signature CreateSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, IFormatOptions? formatOptions = null, Action<CmsSigner>? configureSigner = null);
 
     // The provider passes the file name it was given, from which a Mach-O file derives its identifier
-    internal Signature CreateSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, IFormatOptions? formatOptions, Action<CmsSigner>? configureSigner, string? fileName)
-        => CreateSignature(context, data, signOptions, formatOptions, configureSigner);
+    internal Signature CreateSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, IFormatOptions? formatOptions, Action<CmsSigner>? configureSigner, string? fileName) => CreateSignature(context, data, signOptions, formatOptions, configureSigner);
 
     // Creates a signature to nest in the existing one (signtool /as), from the data without its signature
-    internal Signature CreateNestedSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, IFormatOptions? formatOptions, Action<CmsSigner>? configureSigner, string? fileName)
-        => CreateSignature(context, data, signOptions, formatOptions, configureSigner, fileName);
+    internal Signature CreateNestedSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, IFormatOptions? formatOptions, Action<CmsSigner>? configureSigner, string? fileName) => CreateSignature(context, data, signOptions, formatOptions, configureSigner, fileName);
 
     /// <summary>Writes the encoded CMS structure into a signature structure.</summary>
     void WriteSignature(IContext context, IAllocation allocation, Signature signature);
@@ -102,9 +99,7 @@ public interface IFormatHandler
     }
 
     // Checks what the signed content says about the file beyond its digest, such as PE page hashes. Called once the digest matches.
-    internal void CheckSignedContent(IContext context, ReadOnlySpan<byte> data, SignedCms signedCms)
-    {
-    }
+    internal void CheckSignedContent(IContext context, ReadOnlySpan<byte> data, SignedCms signedCms) {}
 
     // True for a signature without a CMS, such as a Mach-O ad hoc signature, which only its CodeDirectory binds
     internal bool IsAdHocSigned(IContext context, ReadOnlySpan<byte> data) => false;
@@ -119,8 +114,7 @@ public interface IFormatHandler
     internal IFormatOptions? PreserveMetadata(IContext context, ReadOnlySpan<byte> data, IFormatOptions? options) => options;
 
     // The provider already knows the source slice when decoding an embedded signature.
-    internal void CheckEmbeddedSignature(IContext context, ReadOnlySpan<byte> data, SignedCms signedCms, int index)
-        => CheckSignature(context, data, signedCms);
+    internal void CheckEmbeddedSignature(IContext context, ReadOnlySpan<byte> data, SignedCms signedCms, int index) => CheckSignature(context, data, signedCms);
 
     /// <summary>Extracts the hash from a signed CMS structure. File formats usually save it in an attribute or as part of the ContentInfo.</summary>
     /// <param name="signedCms">The CMS structure</param>

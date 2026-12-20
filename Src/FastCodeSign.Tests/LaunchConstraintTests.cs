@@ -14,8 +14,7 @@ public class LaunchConstraintTests
     // codesign -s - --launch-constraint-self on a plist of {signing-identifier: com.foo, team-identifier: ABCDE12345}
     private const string CodesignBlob = "fade818100000078706e020101b06930090c046363617402010030090c04636f6d7002010130460c0472657173b03e301d0c127369676e696e672d6964656e7469666965720c07636f6d2e666f6f301d0c0f7465616d2d6964656e7469666965720c0a4142434445313233343530090c0476657273020101";
 
-    private static byte[] Sign(MachObjectFormatOptions options)
-        => CodeSign.SignData(File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat")), AdHoc, options, "macho_unsigned", true).ToArray();
+    private static byte[] Sign(MachObjectFormatOptions options) => CodeSign.SignData(File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat")), AdHoc, options, "macho_unsigned", true).ToArray();
 
     private static LaunchConstraint Team() => new LaunchConstraint(new Dictionary<string, object>(StringComparer.Ordinal)
     {
@@ -24,21 +23,19 @@ public class LaunchConstraintTests
     });
 
     [Fact]
-    public void ConstraintIsEncodedAsCodesignEncodesIt()
+    public void ChangedConstraintBreaksTheSignature()
     {
         byte[] signed = Sign(new MachObjectFormatOptions { Identifier = "macho_unsigned", LaunchConstraintSelf = Team() });
-        Assert.True(signed.AsSpan().IndexOf(Convert.FromHexString(CodesignBlob)) >= 0);
+        int index = signed.AsSpan().IndexOf("ABCDE12345"u8);
+        signed[index] = (byte)'X';
+
+        Assert.Equal(SignatureIntegrityStatus.Invalid, CodeSignProvider.FromData(signed, null, "macho_unsigned", true).VerifySignature().IntegrityStatus);
     }
 
     [Fact]
-    public void PropertyListIsEncodedAsCodesignEncodesIt()
+    public void ConstraintIsEncodedAsCodesignEncodesIt()
     {
-        const string plist = """
-                             <?xml version="1.0" encoding="UTF-8"?>
-                             <plist version="1.0"><dict><key>team-identifier</key><string>ABCDE12345</string><key>signing-identifier</key><string>com.foo</string></dict></plist>
-                             """;
-
-        byte[] signed = Sign(new MachObjectFormatOptions { Identifier = "macho_unsigned", LaunchConstraintParent = LaunchConstraint.FromPropertyList(Encoding.UTF8.GetBytes(plist)) });
+        byte[] signed = Sign(new MachObjectFormatOptions { Identifier = "macho_unsigned", LaunchConstraintSelf = Team() });
         Assert.True(signed.AsSpan().IndexOf(Convert.FromHexString(CodesignBlob)) >= 0);
     }
 
@@ -50,16 +47,6 @@ public class LaunchConstraintTests
         int cd = signed.AsSpan().IndexOf((ReadOnlySpan<byte>)[0xfa, 0xde, 0x0c, 0x02]);
         Assert.Equal(11U, BinaryPrimitives.ReadUInt32BigEndian(signed.AsSpan(cd + 24)));
         Assert.Equal(SignatureIntegrityStatus.Valid, CodeSignProvider.FromData(signed, null, "macho_unsigned", true).VerifySignature().IntegrityStatus);
-    }
-
-    [Fact]
-    public void ChangedConstraintBreaksTheSignature()
-    {
-        byte[] signed = Sign(new MachObjectFormatOptions { Identifier = "macho_unsigned", LaunchConstraintSelf = Team() });
-        int index = signed.AsSpan().IndexOf("ABCDE12345"u8);
-        signed[index] = (byte)'X';
-
-        Assert.Equal(SignatureIntegrityStatus.Invalid, CodeSignProvider.FromData(signed, null, "macho_unsigned", true).VerifySignature().IntegrityStatus);
     }
 
     [Fact]
@@ -81,6 +68,17 @@ public class LaunchConstraintTests
     }
 
     [Fact]
-    public void UnsupportedValuesAreRefused()
-        => Assert.Throws<InvalidOperationException>(() => new LaunchConstraint(new Dictionary<string, object>(StringComparer.Ordinal) { ["launch-type"] = 1.5 }));
+    public void PropertyListIsEncodedAsCodesignEncodesIt()
+    {
+        const string plist = """
+                             <?xml version="1.0" encoding="UTF-8"?>
+                             <plist version="1.0"><dict><key>team-identifier</key><string>ABCDE12345</string><key>signing-identifier</key><string>com.foo</string></dict></plist>
+                             """;
+
+        byte[] signed = Sign(new MachObjectFormatOptions { Identifier = "macho_unsigned", LaunchConstraintParent = LaunchConstraint.FromPropertyList(Encoding.UTF8.GetBytes(plist)) });
+        Assert.True(signed.AsSpan().IndexOf(Convert.FromHexString(CodesignBlob)) >= 0);
+    }
+
+    [Fact]
+    public void UnsupportedValuesAreRefused() => Assert.Throws<InvalidOperationException>(() => new LaunchConstraint(new Dictionary<string, object>(StringComparer.Ordinal) { ["launch-type"] = 1.5 }));
 }

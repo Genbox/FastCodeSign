@@ -53,6 +53,7 @@ internal static class MachObjectSignatureHelper
             IContext context = sliceHandler.GetContext(sliceAllocation.GetSpan());
             if (context.IsSigned)
                 sliceHandler.RemoveSignature(context, sliceAllocation);
+
             unsignedSlices[i] = sliceAllocation;
         }
 
@@ -67,6 +68,7 @@ internal static class MachObjectSignatureHelper
         bool littleEndian = magic is MachMagic.FatMagicLE or MachMagic.FatMagic64LE;
         int archHeaderSize = is64Bit ? 32 : 20;
         int headerSize = checked(8 + (machObjects.Length * archHeaderSize));
+
         // codesign_allocate aligns every slice to at least 2^14, the 16 KB page size of Apple silicon, whatever the input's alignment was (2^12 for x86_64 from lipo)
         uint[] aligns = machObjects.Select(static slice => Math.Max(slice.Align, MinimumSliceAlign)).ToArray();
         ulong offset = (ulong)headerSize;

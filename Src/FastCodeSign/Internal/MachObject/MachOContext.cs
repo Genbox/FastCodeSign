@@ -156,6 +156,7 @@ internal class MachOContext : IContext
                         LoadCommandType.VERSION_MIN_TVOS => 3u,
                         _ => 4u
                     }, ReadU32(data[(offset + 8)..], le));
+
                     break;
             }
 

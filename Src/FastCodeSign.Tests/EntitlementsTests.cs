@@ -1,30 +1,34 @@
 using System.Buffers.Binary;
+using System.Text;
 using Genbox.FastCodeSign.MachObjects;
 
 namespace Genbox.FastCodeSign.Tests;
 
 public class EntitlementsTests
 {
-    [Fact]
-    public void EncodeAsXml_WritesBlobLength()
-    {
-        byte[] blob = CreateEntitlements().EncodeAsXml();
-        Assert.Equal((uint)blob.Length, BinaryPrimitives.ReadUInt32BigEndian(blob.AsSpan(4)));
-    }
-
-    /// <summary>codesign embeds the entitlements file as given, so the XML keeps the keys in the order they were added, also after one is removed.</summary>
-    [Fact]
-    public void EncodeAsXml_KeepsInsertionOrder()
+    private static Entitlements CreateEntitlements()
     {
         Entitlements entitlements = new Entitlements();
-        entitlements.Add("z.last", true);
-        entitlements.Add("b.removed", true);
-        entitlements.Add("a.first", "value");
-        entitlements.Remove("b.removed");
-        entitlements.Add("m.added", true);
+        entitlements.Add("com.apple.security.app-sandbox", true);
+        return entitlements;
+    }
 
-        string xml = System.Text.Encoding.UTF8.GetString(entitlements.EncodeAsXml().AsSpan(8));
-        Assert.Equal("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>z.last</key>\n\t<true/>\n\t<key>a.first</key>\n\t<string>value</string>\n\t<key>m.added</key>\n\t<true/>\n</dict>\n</plist>\n", xml);
+    [Fact]
+    public void EncodeAsDer_EncodesStringArrayAsSequence()
+    {
+        Entitlements entitlements = new Entitlements();
+        string[] values = ["a", "b"];
+        entitlements.Add("key", values);
+
+        byte[] blob = entitlements.EncodeAsDer();
+
+        byte[] expected =
+        [
+            0x70, 0x14, 0x02, 0x01, 0x01, 0xB0, 0x0F,
+            0x30, 0x0D, 0x0C, 0x03, (byte)'k', (byte)'e', (byte)'y', 0x30, 0x06, 0x0C, 0x01, (byte)'a', 0x0C, 0x01, (byte)'b'
+        ];
+
+        Assert.Equal(expected, blob.AsSpan(8).ToArray());
     }
 
     [Fact]
@@ -57,28 +61,25 @@ public class EntitlementsTests
         Assert.Equal(expected, blob.AsSpan(8).ToArray());
     }
 
+    /// <summary>codesign embeds the entitlements file as given, so the XML keeps the keys in the order they were added, also after one is removed.</summary>
     [Fact]
-    public void EncodeAsDer_EncodesStringArrayAsSequence()
+    public void EncodeAsXml_KeepsInsertionOrder()
     {
         Entitlements entitlements = new Entitlements();
-        string[] values = ["a", "b"];
-        entitlements.Add("key", values);
+        entitlements.Add("z.last", true);
+        entitlements.Add("b.removed", true);
+        entitlements.Add("a.first", "value");
+        entitlements.Remove("b.removed");
+        entitlements.Add("m.added", true);
 
-        byte[] blob = entitlements.EncodeAsDer();
-
-        byte[] expected =
-        [
-            0x70, 0x14, 0x02, 0x01, 0x01, 0xB0, 0x0F,
-            0x30, 0x0D, 0x0C, 0x03, (byte)'k', (byte)'e', (byte)'y', 0x30, 0x06, 0x0C, 0x01, (byte)'a', 0x0C, 0x01, (byte)'b'
-        ];
-
-        Assert.Equal(expected, blob.AsSpan(8).ToArray());
+        string xml = Encoding.UTF8.GetString(entitlements.EncodeAsXml().AsSpan(8));
+        Assert.Equal("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>z.last</key>\n\t<true/>\n\t<key>a.first</key>\n\t<string>value</string>\n\t<key>m.added</key>\n\t<true/>\n</dict>\n</plist>\n", xml);
     }
 
-    private static Entitlements CreateEntitlements()
+    [Fact]
+    public void EncodeAsXml_WritesBlobLength()
     {
-        Entitlements entitlements = new Entitlements();
-        entitlements.Add("com.apple.security.app-sandbox", true);
-        return entitlements;
+        byte[] blob = CreateEntitlements().EncodeAsXml();
+        Assert.Equal((uint)blob.Length, BinaryPrimitives.ReadUInt32BigEndian(blob.AsSpan(4)));
     }
 }

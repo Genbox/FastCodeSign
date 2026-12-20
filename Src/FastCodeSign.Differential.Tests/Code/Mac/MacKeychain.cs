@@ -42,6 +42,24 @@ internal static class MacKeychain
 
     private static readonly ConcurrentBag<string> TrustedFiles = new ConcurrentBag<string>();
 
+    private static readonly Lazy<bool> TimestampTrust = new Lazy<bool>(() =>
+    {
+        _ = Keychain.Value; // Removes trust that a killed run left, and registers the cleanup
+        X509Certificate2 authority = TimestampAuthority.Instance.Certificate;
+        string pem = Path.Combine(Path.GetDirectoryName(Workspace.NewFile(".pem"))!, "timestamp-authority.pem");
+        File.WriteAllText(pem, authority.ExportCertificatePem());
+
+        lock (TrustLock)
+        {
+            MacTools.RunChecked(MacTools.Sudo, "-n", MacTools.Security, "add-trusted-cert", "-d", "-r", "trustRoot", "-p", "timestamping", "-k", SystemKeychain, pem);
+            string kept = Path.Combine(Path.GetTempPath(), $"FastCodeSign-Differential-{authority.Thumbprint}.pem");
+            File.Copy(pem, kept, true);
+            TrustedFiles.Add(kept);
+        }
+
+        return true;
+    });
+
     internal static string KeychainPath => Keychain.Value;
 
     /// <summary>Imports the key and any intermediates into the keychain and trusts its root, which is the certificate itself when self-signed, once, and returns the SHA-1 thumbprint codesign selects it by.</summary>
@@ -82,24 +100,6 @@ internal static class MacKeychain
 
         return certificate.Thumbprint;
     }
-
-    private static readonly Lazy<bool> TimestampTrust = new Lazy<bool>(() =>
-    {
-        _ = Keychain.Value; // Removes trust that a killed run left, and registers the cleanup
-        X509Certificate2 authority = TimestampAuthority.Instance.Certificate;
-        string pem = Path.Combine(Path.GetDirectoryName(Workspace.NewFile(".pem"))!, "timestamp-authority.pem");
-        File.WriteAllText(pem, authority.ExportCertificatePem());
-
-        lock (TrustLock)
-        {
-            MacTools.RunChecked(MacTools.Sudo, "-n", MacTools.Security, "add-trusted-cert", "-d", "-r", "trustRoot", "-p", "timestamping", "-k", SystemKeychain, pem);
-            string kept = Path.Combine(Path.GetTempPath(), $"FastCodeSign-Differential-{authority.Thumbprint}.pem");
-            File.Copy(pem, kept, true);
-            TrustedFiles.Add(kept);
-        }
-
-        return true;
-    });
 
     /// <summary>Trusts the harness's timestamp authority for timestamping, once: codesign refuses a timestamp it does not trust.</summary>
     internal static void TrustTimestampAuthority() => _ = TimestampTrust.Value;

@@ -26,6 +26,7 @@ public class CodeSignTests
             return;
 
         string path = Path.GetTempFileName();
+
         try
         {
             File.Copy(_srcFile, path, true);
@@ -39,73 +40,6 @@ public class CodeSignTests
             File.SetAttributes(path, FileAttributes.Normal);
             File.Delete(path);
         }
-    }
-
-    [Fact]
-    public void SignFileTest()
-    {
-        string dstFile = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-        File.Copy(_srcFile, dstFile, true);
-
-        try
-        {
-            using X509Certificate2 certificate = Constants.GetCert();
-            CodeSign.SignFile(dstFile, certificate);
-
-            using CodeSignFileProvider provider = CodeSignProvider.FromFile(dstFile);
-            SignedCms? signedCms = provider.GetSignature();
-            Assert.NotNull(signedCms);
-            Assert.True(provider.HasValidSignature(signedCms));
-        }
-        finally
-        {
-            File.Delete(dstFile);
-        }
-    }
-
-    [Fact]
-    public void SignFileDoesNotLeaveStagingFileForReadOnlyFile()
-    {
-        string directory = Path.Combine(Path.GetTempPath(), "FastCodeSign-" + Path.GetRandomFileName());
-        Directory.CreateDirectory(directory);
-        string dstFile = Path.Combine(directory, "script.ps1");
-        File.WriteAllText(dstFile, "Write-Host 'Hello World'\r\n");
-        File.SetAttributes(dstFile, FileAttributes.ReadOnly);
-
-        try
-        {
-            using X509Certificate2 certificate = Constants.GetCert();
-
-            try
-            {
-                CodeSign.SignFile(dstFile, certificate);
-            }
-            catch (UnauthorizedAccessException)
-            {
-                //Windows does not allow replacing a read-only file
-            }
-
-            Assert.Equal([dstFile], Directory.GetFiles(directory));
-        }
-        finally
-        {
-            foreach (string file in Directory.GetFiles(directory))
-                File.SetAttributes(file, FileAttributes.Normal);
-
-            Directory.Delete(directory, true);
-        }
-    }
-
-    [Fact]
-    public void SignDataTest()
-    {
-        using X509Certificate2 certificate = Constants.GetCert();
-        byte[] signed = CodeSign.SignData(File.ReadAllBytes(_srcFile), certificate, "macho_unsigned").ToArray();
-
-        CodeSignProvider provider = CodeSignProvider.FromData(signed, fileName: "macho_unsigned");
-        SignedCms? signedCms = provider.GetSignature();
-        Assert.NotNull(signedCms);
-        Assert.True(provider.HasValidSignature(signedCms));
     }
 
     [Fact]
@@ -146,6 +80,73 @@ public class CodeSignTests
         {
             if (Directory.Exists(bundlePath))
                 Directory.Delete(bundlePath, true);
+        }
+    }
+
+    [Fact]
+    public void SignDataTest()
+    {
+        using X509Certificate2 certificate = Constants.GetCert();
+        byte[] signed = CodeSign.SignData(File.ReadAllBytes(_srcFile), certificate, "macho_unsigned").ToArray();
+
+        CodeSignProvider provider = CodeSignProvider.FromData(signed, fileName: "macho_unsigned");
+        SignedCms? signedCms = provider.GetSignature();
+        Assert.NotNull(signedCms);
+        Assert.True(provider.HasValidSignature(signedCms));
+    }
+
+    [Fact]
+    public void SignFileDoesNotLeaveStagingFileForReadOnlyFile()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "FastCodeSign-" + Path.GetRandomFileName());
+        Directory.CreateDirectory(directory);
+        string dstFile = Path.Combine(directory, "script.ps1");
+        File.WriteAllText(dstFile, "Write-Host 'Hello World'\r\n");
+        File.SetAttributes(dstFile, FileAttributes.ReadOnly);
+
+        try
+        {
+            using X509Certificate2 certificate = Constants.GetCert();
+
+            try
+            {
+                CodeSign.SignFile(dstFile, certificate);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                //Windows does not allow replacing a read-only file
+            }
+
+            Assert.Equal([dstFile], Directory.GetFiles(directory));
+        }
+        finally
+        {
+            foreach (string file in Directory.GetFiles(directory))
+                File.SetAttributes(file, FileAttributes.Normal);
+
+            Directory.Delete(directory, true);
+        }
+    }
+
+    [Fact]
+    public void SignFileTest()
+    {
+        string dstFile = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        File.Copy(_srcFile, dstFile, true);
+
+        try
+        {
+            using X509Certificate2 certificate = Constants.GetCert();
+            CodeSign.SignFile(dstFile, certificate);
+
+            using CodeSignFileProvider provider = CodeSignProvider.FromFile(dstFile);
+            SignedCms? signedCms = provider.GetSignature();
+            Assert.NotNull(signedCms);
+            Assert.True(provider.HasValidSignature(signedCms));
+        }
+        finally
+        {
+            File.Delete(dstFile);
         }
     }
 }

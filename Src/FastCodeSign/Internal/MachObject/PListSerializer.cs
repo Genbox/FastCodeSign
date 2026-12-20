@@ -31,6 +31,7 @@ internal static class PListSerializer
     {
         StringBuilder sb = new StringBuilder();
         sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+
         // The DTD system identifier is a fixed identifier defined by Apple's plist format, not a URL that is fetched.
         sb.Append("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n");
         sb.Append("<plist version=\"1.0\">\n");
@@ -157,6 +158,7 @@ internal static class PListSerializer
             int read = reader.ReadContentAsBase64(rented, total, rented.Length - total);
             if (read == 0)
                 break;
+
             total += read;
         }
 

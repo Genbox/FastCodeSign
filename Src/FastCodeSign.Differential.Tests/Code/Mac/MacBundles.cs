@@ -1,7 +1,11 @@
+using System.Globalization;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
+using System.Text;
+using System.Xml;
 using System.Xml.Linq;
 using Genbox.FastCodeSign.BundleHandlers;
+using Genbox.FastCodeSign.Enums;
 using Genbox.FastCodeSign.MachObjects;
 
 namespace Genbox.FastCodeSign.Differential.Tests.Code.Mac;
@@ -18,10 +22,10 @@ internal static class MacBundles
     private const string BundleId = "com.fastcodesign.bundle";
     private const KeyKind Key = KeyKind.Rsa2048;
 
-    private static readonly Lazy<Dictionary<string, BundleCase>> All = new Lazy<Dictionary<string, BundleCase>>(() => Build().ToDictionary(x => x.Id, StringComparer.Ordinal));
+    /// <summary>The bundle the tamper tests change: resources, a symlink, a helper tool and a framework.</summary>
+    internal const string TamperCase = "app/everything";
 
-    internal static IEnumerable<string> Ids => All.Value.Keys;
-    internal static BundleCase Get(string id) => All.Value[id];
+    private static readonly Lazy<Dictionary<string, BundleCase>> All = new Lazy<Dictionary<string, BundleCase>>(() => Build().ToDictionary(x => x.Id, StringComparer.Ordinal));
 
     internal static readonly BundleMutation[] Mutations =
     [
@@ -43,8 +47,8 @@ internal static class MacBundles
         new BundleMutation("file added beside Contents", app => File.WriteAllText(Path.Combine(app, "extra.txt"), "extra\n"), Expectation.BothReject)
     ];
 
-    /// <summary>The bundle the tamper tests change: resources, a symlink, a helper tool and a framework.</summary>
-    internal const string TamperCase = "app/everything";
+    internal static IEnumerable<string> Ids => All.Value.Keys;
+    internal static BundleCase Get(string id) => All.Value[id];
 
     private static IEnumerable<BundleCase> Build()
     {
@@ -54,21 +58,25 @@ internal static class MacBundles
             App(app);
             Resources(app);
         });
+
         yield return new BundleCase("app/helper-tool", app =>
         {
             App(app);
             WriteExecutable(Path.Combine(app, "Contents", "MacOS", "helper"), MachCases.Compile(MachCases.SmallSource, "exe", "arm64", "11.0"));
         });
+
         yield return new BundleCase("app/framework", app =>
         {
             App(app);
             Framework(app);
         });
+
         yield return new BundleCase("app/dylib", app =>
         {
             App(app);
             WriteExecutable(Path.Combine(app, "Contents", "Frameworks", "libextra.dylib"), MachCases.Compile(MachCases.SmallSource, "dylib", "arm64", "11.0"));
         });
+
         yield return new BundleCase("app/plugin", app =>
         {
             App(app);
@@ -76,6 +84,7 @@ internal static class MacBundles
             WriteInfoPlist(Path.Combine(plugin, "Contents", "Info.plist"), "com.fastcodesign.plugin", "Plug", "BNDL");
             WriteExecutable(Path.Combine(plugin, "Contents", "MacOS", "Plug"), MachCases.Compile(MachCases.SmallSource, "bundle", "arm64", "11.0"));
         });
+
         yield return new BundleCase("app/fat", app => App(app, MachCases.Lipo(MachCases.Compile(MachCases.SmallSource, "exe", "x86_64", "11.0"), MachCases.Compile(MachCases.SmallSource, "exe", "arm64", "11.0"))));
         yield return new BundleCase("app/runtime-and-entitlements", app => App(app), true, ["com.apple.security.cs.allow-jit"]);
         yield return new BundleCase("app/framework-with-runtime", app =>
@@ -83,6 +92,7 @@ internal static class MacBundles
             App(app);
             Framework(app);
         }, true);
+
         // For macOS 10.9, codesign signs each Mach-O file with a SHA-1 and a SHA-256 CodeDirectory, and seals each file with both hashes
         yield return new BundleCase("app/macos10.9-default-digest", app =>
         {
@@ -92,6 +102,7 @@ internal static class MacBundles
             WriteExecutable(Path.Combine(app, "Contents", "MacOS", "helper"), old("exe"));
             WriteExecutable(Path.Combine(app, "Contents", "Frameworks", "libold.dylib"), old("dylib"));
         }, DefaultDigest: true);
+
         // Ad hoc, as codesign -s - --deep signs it: the seal names nested code by its CDHash, which is also its requirement
         yield return new BundleCase("adhoc/everything", app =>
         {
@@ -100,6 +111,7 @@ internal static class MacBundles
             Framework(app);
             WriteExecutable(Path.Combine(app, "Contents", "MacOS", "helper"), MachCases.Compile(MachCases.SmallSource, "exe", "arm64", "11.0"));
         }, AdHoc: true);
+
         // codesign --deep -i gives every piece of code the identifier; --prefix goes before the implicit identifiers without a dot (the helper tool's)
         yield return new BundleCase("identifier/explicit", app =>
         {
@@ -107,6 +119,7 @@ internal static class MacBundles
             Framework(app);
             WriteExecutable(Path.Combine(app, "Contents", "MacOS", "helper"), MachCases.Compile(MachCases.SmallSource, "exe", "arm64", "11.0"));
         }, Identifier: "com.fastcodesign.explicit");
+
         yield return new BundleCase("identifier/prefix", app =>
         {
             App(app);
@@ -114,11 +127,13 @@ internal static class MacBundles
             WriteExecutable(Path.Combine(app, "Contents", "MacOS", "helper"), MachCases.Compile(MachCases.SmallSource, "exe", "arm64", "11.0"));
             WriteExecutable(Path.Combine(app, "Contents", "Frameworks", "libextra.1.dylib"), MachCases.Compile(MachCases.SmallSource, "dylib", "arm64", "11.0"));
         }, Prefix: "com.fastcodesign.");
+
         yield return new BundleCase("identifier/adhoc-prefix", app =>
         {
             App(app);
             WriteExecutable(Path.Combine(app, "Contents", "MacOS", "helper"), MachCases.Compile(MachCases.SmallSource, "exe", "arm64", "11.0"));
         }, AdHoc: true, Prefix: "com.fastcodesign.");
+
         // Without --deep, codesign seals nested code that is signed already as it is: by its cdhash and its own designated requirement, which for ad hoc code is any
         // of the CDHashes of all its slices, the host's first. arm64e sorts before arm64, as its subtype has the high bit set
         Action<string> universal = app =>
@@ -127,11 +142,13 @@ internal static class MacBundles
             Framework(app);
             WriteExecutable(Helper(app), MachCases.Lipo(MachCases.Compile(MachCases.SmallSource, "exe", "arm64", "11.0"), MachCases.Compile(MachCases.SmallSource, "exe", "x86_64", "11.0"), MachCases.Compile(MachCases.SmallSource, "exe", "arm64e", "11.0")));
         };
+
         yield return new BundleCase("keep-nested/signed", universal, Presign: app => PresignNested(app, false), KeepNested: true);
         yield return new BundleCase("keep-nested/adhoc", universal, Presign: app => PresignNested(app, true), KeepNested: true);
         yield return new BundleCase("keep-nested/adhoc-in-adhoc", universal, AdHoc: true, Presign: app => PresignNested(app, true), KeepNested: true);
         yield return new BundleCase("keep-nested/unsigned", universal, KeepNested: true, BothRefuse: true);
         yield return new BundleCase("adhoc/universal-helper", universal, AdHoc: true);
+
         // Re-signing keeps the identifiers, entitlements, flags and runtime version of the bundle and its nested code
         yield return new BundleCase("preserve/everything", universal, Presign: app =>
         {
@@ -139,6 +156,7 @@ internal static class MacBundles
             File.WriteAllText(entitlements, MacSigners.EntitlementsPlist(["com.apple.security.cs.allow-jit", "get-task-allow"]));
             MacTools.RunChecked(MacTools.Codesign, "--sign", "-", "--force", "--deep", "--prefix=com.old.", "--options=runtime,kill", "--runtime-version=12.1", "--entitlements", entitlements, app);
         }, Preserve: MachObjectPreserveMetadata.Identifier | MachObjectPreserveMetadata.Entitlements | MachObjectPreserveMetadata.Flags | MachObjectPreserveMetadata.Runtime);
+
         // codesign --deep gives the page size to all nested code
         yield return new BundleCase("pagesize/16384", app =>
         {
@@ -146,6 +164,7 @@ internal static class MacBundles
             Framework(app);
             WriteExecutable(Path.Combine(app, "Contents", "MacOS", "helper"), MachCases.Compile(MachCases.SmallSource, "exe", "arm64", "11.0"));
         }, PageSize: 16384);
+
         // codesign --deep gives the constraints to all nested code too
         yield return new BundleCase("constraints/all", app =>
         {
@@ -153,6 +172,7 @@ internal static class MacBundles
             Framework(app);
             WriteExecutable(Path.Combine(app, "Contents", "MacOS", "helper"), MachCases.Compile(MachCases.SmallSource, "exe", "arm64", "11.0"));
         }, Constraints: [new Constraint(ConstraintKind.Self, Constraint.Plist("<key>team-identifier</key><string>ABCDE12345</string>")), new Constraint(ConstraintKind.Library, Constraint.Plist("<key>signing-identifier</key><string>com.foo</string>"))]);
+
         yield return new BundleCase(TamperCase, app =>
         {
             App(app);
@@ -201,24 +221,23 @@ internal static class MacBundles
             MacTools.RunChecked(MacTools.Codesign, [.. adHoc ? (string[])["--sign", "-"] : ["--sign", MacKeychain.GetIdentity(Key), "--keychain", MacKeychain.KeychainPath], "--timestamp=none", "--force", path]);
     }
 
-    private static void WriteInfoPlist(string path, string identifier, string executable, string packageType)
-        => Write(path, System.Text.Encoding.UTF8.GetBytes($"""
-                                                           <?xml version="1.0" encoding="UTF-8"?>
-                                                           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-                                                           <plist version="1.0">
-                                                           <dict>
-                                                           	<key>CFBundleExecutable</key>
-                                                           	<string>{executable}</string>
-                                                           	<key>CFBundleIdentifier</key>
-                                                           	<string>{identifier}</string>
-                                                           	<key>CFBundlePackageType</key>
-                                                           	<string>{packageType}</string>
-                                                           	<key>CFBundleVersion</key>
-                                                           	<string>1.0</string>
-                                                           </dict>
-                                                           </plist>
+    private static void WriteInfoPlist(string path, string identifier, string executable, string packageType) => Write(path, Encoding.UTF8.GetBytes($"""
+                                                                                                                                                     <?xml version="1.0" encoding="UTF-8"?>
+                                                                                                                                                     <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+                                                                                                                                                     <plist version="1.0">
+                                                                                                                                                     <dict>
+                                                                                                                                                     	<key>CFBundleExecutable</key>
+                                                                                                                                                     	<string>{executable}</string>
+                                                                                                                                                     	<key>CFBundleIdentifier</key>
+                                                                                                                                                     	<string>{identifier}</string>
+                                                                                                                                                     	<key>CFBundlePackageType</key>
+                                                                                                                                                     	<string>{packageType}</string>
+                                                                                                                                                     	<key>CFBundleVersion</key>
+                                                                                                                                                     	<string>1.0</string>
+                                                                                                                                                     </dict>
+                                                                                                                                                     </plist>
 
-                                                           """));
+                                                                                                                                                     """));
 
     private static void WriteExecutable(string path, byte[] data)
     {
@@ -301,7 +320,7 @@ internal static class MacBundles
             args.AddRange(Constraint.CodesignArguments(tc.Constraints, Path.GetDirectoryName(Path.GetDirectoryName(app))!));
 
         if (tc.PageSize != null)
-            args.Add("--pagesize=" + tc.PageSize.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            args.Add("--pagesize=" + tc.PageSize.Value.ToString(CultureInfo.InvariantCulture));
 
         if (tc.Entitlements != null)
         {
@@ -317,6 +336,7 @@ internal static class MacBundles
     internal static void SignWithFastCodeSign(string app, BundleCase tc)
     {
         Entitlements? entitlements = null;
+
         if (tc.Entitlements != null)
         {
             entitlements = new Entitlements();
@@ -324,7 +344,7 @@ internal static class MacBundles
                 entitlements.Add(entitlement.Key, entitlement.Value);
         }
 
-        SignOptions options = new SignOptions { Certificate = tc.AdHoc ? null : SigningKeys.Get(Key), ExistingSignatureBehavior = Enums.ExistingSignatureBehavior.Replace };
+        SignOptions options = new SignOptions { Certificate = tc.AdHoc ? null : SigningKeys.Get(Key), ExistingSignatureBehavior = ExistingSignatureBehavior.Replace };
         if (!tc.DefaultDigest)
             options.HashAlgorithm = HashAlgorithmName.SHA256;
 
@@ -512,8 +532,8 @@ internal static class MacBundles
 
         try
         {
-            XElement cRoot = Normalize(XDocument.Parse(System.Text.Encoding.UTF8.GetString(c)).Root!);
-            XElement oRoot = Normalize(XDocument.Parse(System.Text.Encoding.UTF8.GetString(o)).Root!);
+            XElement cRoot = Normalize(XDocument.Parse(Encoding.UTF8.GetString(c)).Root!);
+            XElement oRoot = Normalize(XDocument.Parse(Encoding.UTF8.GetString(o)).Root!);
 
             string difference = FirstDifference(cRoot, oRoot, false);
 
@@ -522,7 +542,7 @@ internal static class MacBundles
             else if (FirstDifference(cRoot, oRoot, true).Length == 0)
                 failures.Add($"{path}: the seals say the same, but are formatted differently");
         }
-        catch (System.Xml.XmlException ex)
+        catch (XmlException ex)
         {
             failures.Add($"{path}: the seals differ, and one does not parse: {ex.Message}");
         }
@@ -544,9 +564,7 @@ internal static class MacBundles
             return $"{at}: <{c.Name}> in codesign's, <{o.Name}> in FastCodeSign's";
 
         if (!c.HasElements && !o.HasElements)
-        {
             return c.Value == o.Value ? "" : $"{at}: \"{c.Value}\" in codesign's, \"{o.Value}\" in FastCodeSign's";
-        }
 
         if (c.Name == "dict")
         {
@@ -574,6 +592,7 @@ internal static class MacBundles
 
         XElement[] ce = [.. c.Elements()];
         XElement[] oe = [.. o.Elements()];
+
         for (int i = 0; i < Math.Min(ce.Length, oe.Length); i++)
         {
             string difference = FirstDifference(ce[i], oe[i], cdHash, $"{at}[{i}]");
@@ -590,9 +609,8 @@ internal static class MacBundles
         }
     }
 
-    private static Dictionary<string, FileSystemInfo> Entries(string app)
-        => new DirectoryInfo(app).EnumerateFileSystemInfos("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.None })
-                                 .ToDictionary(x => Path.GetRelativePath(app, x.FullName), StringComparer.Ordinal);
+    private static Dictionary<string, FileSystemInfo> Entries(string app) => new DirectoryInfo(app).EnumerateFileSystemInfos("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.None })
+                                                                                                   .ToDictionary(x => Path.GetRelativePath(app, x.FullName), StringComparer.Ordinal);
 
     private static bool IsMachO(byte[] data) => data is [0xCF, 0xFA, 0xED, 0xFE, ..] or [0xCE, 0xFA, 0xED, 0xFE, ..] || MachLayout.IsFat(data);
 }

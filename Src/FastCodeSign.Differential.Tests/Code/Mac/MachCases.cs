@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
+using System.Text;
 using Genbox.FastCodeSign.MachObjects;
 using Genbox.FastCodeSign.MachObjects.Enums;
 
@@ -14,23 +15,20 @@ namespace Genbox.FastCodeSign.Differential.Tests.Code.Mac;
 internal static class MachCases
 {
     internal const string SmallSource = """
-                                       #include <stdio.h>
-                                       int value(void) { return 42; }
-                                       int main(void) { printf("%d\n", value()); return 0; }
-                                       """;
+                                        #include <stdio.h>
+                                        int value(void) { return 42; }
+                                        int main(void) { printf("%d\n", value()); return 0; }
+                                        """;
 
     // Constant data lands in __TEXT, so the CodeDirectory has hundreds of code slots
     internal const string LargeSource = """
-                                       #include <stdio.h>
-                                       static const unsigned char blob[3 * 1024 * 1024 + 123] = { 1, 2, 3 };
-                                       int main(int argc, char **argv) { printf("%d\n", blob[argc * 4096]); return 0; }
-                                       """;
+                                        #include <stdio.h>
+                                        static const unsigned char blob[3 * 1024 * 1024 + 123] = { 1, 2, 3 };
+                                        int main(int argc, char **argv) { printf("%d\n", blob[argc * 4096]); return 0; }
+                                        """;
 
     private static readonly ConcurrentDictionary<string, Lazy<byte[]>> Built = new ConcurrentDictionary<string, Lazy<byte[]>>(StringComparer.Ordinal);
     private static readonly Lazy<Dictionary<string, MachCase>> All = new Lazy<Dictionary<string, MachCase>>(() => Build().ToDictionary(x => x.Id, StringComparer.Ordinal));
-
-    internal static IEnumerable<string> Ids => All.Value.Keys;
-    internal static MachCase Get(string id) => All.Value[id];
 
     /// <summary>The CodeDirectory digests both signers support.</summary>
     internal static readonly (KeyKind Key, HashAlgorithmName Hash)[] KeyMatrix =
@@ -43,6 +41,9 @@ internal static class MachCases
         (KeyKind.EcdsaP256, HashAlgorithmName.SHA256),
         (KeyKind.EcdsaP384, HashAlgorithmName.SHA384)
     ];
+
+    internal static IEnumerable<string> Ids => All.Value.Keys;
+    internal static MachCase Get(string id) => All.Value[id];
 
     private static IEnumerable<MachCase> Build()
     {
@@ -125,27 +126,33 @@ internal static class MachCases
         {
             Requirement = new CustomRequirement($"designated => identifier \"{id}\" or identifier \"com.fastcodesign.other\"", () => Designated(Expr.Or(Expr.Ident(id), Expr.Ident("com.fastcodesign.other"))))
         };
+
         yield return Rsa("requirements/leaf-subject-cn", exe) with
         {
             Requirement = new CustomRequirement($"designated => identifier \"{id}\" and certificate leaf[subject.CN] = \"FastCodeSign Differential Rsa2048\"",
                 () => Designated(Expr.And(Expr.Ident(id), Expr.CertField(0, "subject.CN", MatchOperation.Equal, "FastCodeSign Differential Rsa2048"))))
         };
+
         yield return Rsa("requirements/leaf-subject-cn-prefix", exe) with
         {
             Requirement = new CustomRequirement("designated => certificate leaf[subject.CN] = \"FastCodeSign Differential\"*", () => Designated(Expr.CertField(0, "subject.CN", MatchOperation.BeginsWith, "FastCodeSign Differential")))
         };
+
         yield return Rsa("requirements/anchor-trusted", exe) with
         {
             Requirement = new CustomRequirement($"designated => identifier \"{id}\" and anchor trusted", () => Designated(Expr.And(Expr.Ident(id), Expr.TrustedCerts)))
         };
+
         yield return Rsa("requirements/leaf-extension-exists", exe) with
         {
             Requirement = new CustomRequirement("designated => certificate leaf[field.2.5.29.37] exists", () => Designated(Expr.CertGeneric(0, "2.5.29.37", MatchOperation.Exists)))
         };
+
         yield return Rsa("requirements/not", exe) with
         {
             Requirement = new CustomRequirement($"designated => identifier \"{id}\" and ! identifier \"com.fastcodesign.other\"", () => Designated(Expr.And(Expr.Ident(id), Expr.Not(Expr.Ident("com.fastcodesign.other")))))
         };
+
         yield return Rsa("requirements/designated-and-library", exe) with
         {
             Requirement = new CustomRequirement($"designated => identifier \"{id}\" library => anchor apple", () =>
@@ -190,9 +197,10 @@ internal static class MachCases
         // Launch and library constraints: codesign wraps each property list in {ccat, comp, reqs, vers} and embeds it as CoreEntitlements DER in slots 8 to 11, for every file type
         Constraint team = new Constraint(ConstraintKind.Self, Constraint.Plist("<key>team-identifier</key><string>ABCDE12345</string>"));
         Constraint operators = new Constraint(ConstraintKind.Self, Constraint.Plist("""
-            <key>$or</key><dict><key>team-identifier</key><string>ABCDE12345</string><key>signing-identifier</key><dict><key>$in</key><array><string>a</string><string>b</string></array></dict></dict>
-            <key>launch-type</key><integer>0</integer><key>is-init-proc</key><false/><key>cdhash</key><data>AAECAwQ=</data>
-            """));
+                                                                                    <key>$or</key><dict><key>team-identifier</key><string>ABCDE12345</string><key>signing-identifier</key><dict><key>$in</key><array><string>a</string><string>b</string></array></dict></dict>
+                                                                                    <key>launch-type</key><integer>0</integer><key>is-init-proc</key><false/><key>cdhash</key><data>AAECAwQ=</data>
+                                                                                    """));
+
         Constraint[] all = [team, team with { Kind = ConstraintKind.Parent }, team with { Kind = ConstraintKind.Responsible }, team with { Kind = ConstraintKind.Library }];
         yield return Rsa("constraints/x86_64/self", exe) with { Constraints = [team] };
         yield return Rsa("constraints/x86_64/operators", exe) with { Constraints = [operators] };
@@ -224,8 +232,10 @@ internal static class MachCases
         const MachObjectPreserveMetadata everything = MachObjectPreserveMetadata.Identifier | MachObjectPreserveMetadata.Entitlements | MachObjectPreserveMetadata.Requirements | MachObjectPreserveMetadata.Flags | MachObjectPreserveMetadata.Runtime | MachObjectPreserveMetadata.LaunchConstraints;
         Func<byte[]> presigned = () => PresignedWithMetadata(Compile(SmallSource, "exe", "x86_64", "11.0"));
         yield return Rsa("preserve/x86_64/everything", presigned) with { Identifier = null, FileName = "tool", Preserve = everything };
+
         foreach (MachObjectPreserveMetadata one in Enum.GetValues<MachObjectPreserveMetadata>().Where(x => x != MachObjectPreserveMetadata.None))
             yield return Rsa("preserve/x86_64/" + MacSigners.PreserveNames(one), presigned) with { Identifier = null, FileName = "tool", Preserve = one };
+
         yield return Rsa("preserve/x86_64/explicit-wins", presigned) with { Identifier = "com.fastcodesign.new", Flags = MachObjectSigningFlags.Hard, Entitlements = ["get-task-allow"], Preserve = everything };
         yield return Rsa("preserve/x86_64/adhoc", presigned) with { Identifier = null, FileName = "tool", Preserve = everything, AdHoc = true };
         yield return Rsa("preserve/fat/everything", () => PresignedWithMetadata(Lipo(Compile(SmallSource, "exe", "x86_64", "11.0"), Compile(SmallSource, "exe", "arm64", "11.0")))) with { Identifier = null, FileName = "tool", Preserve = everything };
@@ -263,7 +273,7 @@ internal static class MachCases
 
         // 4) Re-signing over a codesign signature
         yield return Rsa("resign/x86_64/over-codesign", () => MacSigners.SignWithCodesign(Compile(SmallSource, "exe", "x86_64", "11.0"), new MachCase("", null!, KeyKind.Rsa3072, HashAlgorithmName.SHA1, "com.fastcodesign.previous")));
-        yield return Rsa("resign/fat/over-codesign-with-runtime", () => MacSigners.SignWithCodesign(Lipo(Compile(SmallSource, "exe", "x86_64", "11.0"), Compile(SmallSource, "exe", "arm64", "11.0")), new MachCase("", null!, KeyKind.Rsa3072, HashAlgorithmName.SHA384, "com.fastcodesign.previous", Runtime: true)));
+        yield return Rsa("resign/fat/over-codesign-with-runtime", () => MacSigners.SignWithCodesign(Lipo(Compile(SmallSource, "exe", "x86_64", "11.0"), Compile(SmallSource, "exe", "arm64", "11.0")), new MachCase("", null!, KeyKind.Rsa3072, HashAlgorithmName.SHA384, "com.fastcodesign.previous", true)));
 
         // 5) The system's own binaries, which carry Apple's signature that both signers replace
         foreach (string path in SystemFiles())
@@ -287,7 +297,7 @@ internal static class MachCases
 
         return Directory.GetFiles("/usr/bin")
                         .Where(x => !new FileInfo(x).Attributes.HasFlag(FileAttributes.ReparsePoint))
-                        .Where(x => SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Path.GetFileName(x)))[0] < 256 / 25)
+                        .Where(x => SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFileName(x)))[0] < 256 / 25)
                         .Where(x => MachLayout.IsFat(ReadHeader(x)) || ReadHeader(x) is [0xCF, 0xFA, 0xED, 0xFE, ..])
                         .Order(StringComparer.Ordinal);
     }
@@ -367,6 +377,7 @@ internal static class MachCases
                                         </dict>
                                         </plist>
                                         """);
+
         File.WriteAllText(constraint, Constraint.Plist("<key>team-identifier</key><string>ABCDE12345</string>"));
         File.WriteAllBytes(path, input);
 

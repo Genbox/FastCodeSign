@@ -1,6 +1,5 @@
 using System.Runtime.Versioning;
 using Genbox.FastCodeSign.Differential.Tests.Code;
-using Genbox.FastCodeSign.Misc;
 using Genbox.FastCodeSign.Native.Authenticode;
 
 namespace Genbox.FastCodeSign.Differential.Tests;
@@ -14,19 +13,6 @@ public class MsiCorpusTests
     public static bool IsAvailable => OperatingSystem.IsWindows() && Corpus.Msi.IsAvailable;
 
     public static TheoryData<string> Cases => new TheoryData<string>(IsAvailable ? Corpus.Msi.Ids : ["none"]);
-
-    [Theory(Skip = Skip, SkipUnless = nameof(IsAvailable))]
-    [MemberData(nameof(Cases))]
-    public void ExistingSignatureIsJudgedLikeWindows(string id) => CorpusChecks.ExistingSignatureIsJudgedLikeWindows(Corpus.Msi, id);
-
-    [Theory(Skip = Skip, SkipUnless = nameof(IsAvailable))]
-    [MemberData(nameof(Cases))]
-    public void SignsLikeWindows(string id) => CorpusChecks.SignsLikeWindows(Corpus.Msi, id, FileFormat.Msi);
-
-    // The installer may come out with another sector layout, so the entries are compared rather than the bytes
-    [Theory(Skip = Skip, SkipUnless = nameof(IsAvailable))]
-    [MemberData(nameof(Cases))]
-    public void TimestampsLikeWindows(string id) => CorpusChecks.TimestampsLikeWindows(Corpus.Msi, id, CompareEntries);
 
     // An edit signs nothing new, and the test timestamp authority answers equal requests with equal tokens, so every stream must be the same
     private static void CompareEntries(byte[] windows, byte[] ours, List<string> failures)
@@ -54,6 +40,7 @@ public class MsiCorpusTests
     private static IReadOnlyList<CompoundFileEntry> ReadEntries(byte[] data)
     {
         string path = Workspace.NewFile(Corpus.Msi.Extension);
+
         try
         {
             File.WriteAllBytes(path, data);
@@ -64,4 +51,17 @@ public class MsiCorpusTests
             Workspace.Delete(path);
         }
     }
+
+    [Theory(Skip = Skip, SkipUnless = nameof(IsAvailable))]
+    [MemberData(nameof(Cases))]
+    public void ExistingSignatureIsJudgedLikeWindows(string id) => CorpusChecks.ExistingSignatureIsJudgedLikeWindows(Corpus.Msi, id);
+
+    [Theory(Skip = Skip, SkipUnless = nameof(IsAvailable))]
+    [MemberData(nameof(Cases))]
+    public void SignsLikeWindows(string id) => CorpusChecks.SignsLikeWindows(Corpus.Msi, id, FileFormat.Msi);
+
+    // The installer may come out with another sector layout, so the entries are compared rather than the bytes
+    [Theory(Skip = Skip, SkipUnless = nameof(IsAvailable))]
+    [MemberData(nameof(Cases))]
+    public void TimestampsLikeWindows(string id) => CorpusChecks.TimestampsLikeWindows(Corpus.Msi, id, CompareEntries);
 }

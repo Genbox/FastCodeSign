@@ -12,60 +12,11 @@ namespace Genbox.FastCodeSign.Tests;
 // Timestamps that Windows accepts and .NET rejects, as found in real installer files
 public sealed class WindowsTimestampTests : IDisposable
 {
-    private const string CounterSignatureOid = "1.2.840.113549.1.9.6";
-    private const string MsCounterSignOid = "1.3.6.1.4.1.311.3.3.1";
-
     private readonly X509Certificate2 _certificate = CreateCodeSigningCertificate();
 
     public void Dispose() => _certificate.Dispose();
-
-    // Symantec's "Time Stamping Services Signer - G4" signed the bare SHA-1 hash, without the DigestInfo of PKCS #1 v1.5
-    [Fact]
-    public void BareHashCounterSignatureIsTrusted()
-    {
-        using X509Certificate2 tsa = TimestampTransportTests.CreateTimestampCertificate();
-        DateTime signingTime = DateTime.UtcNow.AddMinutes(-5);
-
-        CodeSignVerificationResult result = Verify(SignWithCounterSignature(tsa, signingTime, false), tsa);
-
-        Assert.True(result.Success, result.Diagnostic);
-        TimestampVerificationResult timestamp = Assert.Single(Assert.Single(result.Signers).Timestamps);
-        Assert.Equal(TimestampVerificationStatus.Trusted, timestamp.Status);
-        Assert.Equal(signingTime, timestamp.Timestamp!.Value.UtcDateTime, TimeSpan.FromSeconds(1));
-    }
-
-    [Fact]
-    public void BrokenBareHashCounterSignatureIsInvalid()
-    {
-        using X509Certificate2 tsa = TimestampTransportTests.CreateTimestampCertificate();
-
-        CodeSignVerificationResult result = Verify(SignWithCounterSignature(tsa, DateTime.UtcNow.AddMinutes(-5), true), tsa);
-
-        Assert.Equal(SignatureIntegrityStatus.Invalid, result.IntegrityStatus);
-    }
-
-    // Microsoft's timestamp authority certificates had a non-critical timestamping EKU, which RFC 3161 forbids and Windows accepts
-    [Fact]
-    public void TokenFromAuthorityWithNonCriticalEkuIsTrusted()
-    {
-        using X509Certificate2 tsa = TimestampTransportTests.CreateTimestampCertificate(criticalEku: false);
-
-        CodeSignVerificationResult result = Verify(SignWithToken(tsa, false), tsa);
-
-        Assert.True(result.Success, result.Diagnostic);
-        Assert.Equal(TimestampVerificationStatus.Trusted, Assert.Single(Assert.Single(result.Signers).Timestamps).Status);
-    }
-
-    [Fact]
-    public void TokenFromAuthorityWithNonCriticalEkuOverOtherHashIsInvalid()
-    {
-        using X509Certificate2 tsa = TimestampTransportTests.CreateTimestampCertificate(criticalEku: false);
-
-        CodeSignVerificationResult result = Verify(SignWithToken(tsa, true), tsa);
-
-        Assert.Equal(SignatureIntegrityStatus.Invalid, result.IntegrityStatus);
-        Assert.Contains("does not match the signer", result.Diagnostic, StringComparison.Ordinal);
-    }
+    private const string CounterSignatureOid = "1.2.840.113549.1.9.6";
+    private const string MsCounterSignOid = "1.3.6.1.4.1.311.3.3.1";
 
     private CodeSignProvider SignWithCounterSignature(X509Certificate2 tsa, DateTime signingTime, bool breakSignature)
     {
@@ -99,6 +50,7 @@ public sealed class WindowsTimestampTests : IDisposable
     private static byte[] CreateBareHashCounterSignature(X509Certificate2 tsa, byte[] parentSignature, DateTime signingTime, bool breakSignature)
     {
         AsnWriter attributes = new AsnWriter(AsnEncodingRules.DER);
+
         using (attributes.PushSetOf())
         {
             WriteAttribute(attributes, "1.2.840.113549.1.9.3", w => w.WriteObjectIdentifier("1.2.840.113549.1.7.1"));
@@ -113,6 +65,7 @@ public sealed class WindowsTimestampTests : IDisposable
             signature[^1] ^= 1;
 
         AsnWriter writer = new AsnWriter(AsnEncodingRules.DER);
+
         using (writer.PushSequence())
         {
             writer.WriteInteger(1);
@@ -120,7 +73,7 @@ public sealed class WindowsTimestampTests : IDisposable
             using (writer.PushSequence())
             {
                 writer.WriteEncodedValue(tsa.IssuerName.RawData);
-                writer.WriteInteger(new BigInteger(tsa.GetSerialNumber(), true, false));
+                writer.WriteInteger(new BigInteger(tsa.GetSerialNumber(), true));
             }
 
             WriteAlgorithm(writer, "2.16.840.1.101.3.4.2.1");
@@ -188,5 +141,53 @@ public sealed class WindowsTimestampTests : IDisposable
         CertificateRequest request = new CertificateRequest("CN=Windows Timestamp Test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.3")], false));
         return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+    }
+
+    // Symantec's "Time Stamping Services Signer - G4" signed the bare SHA-1 hash, without the DigestInfo of PKCS #1 v1.5
+    [Fact]
+    public void BareHashCounterSignatureIsTrusted()
+    {
+        using X509Certificate2 tsa = TimestampTransportTests.CreateTimestampCertificate();
+        DateTime signingTime = DateTime.UtcNow.AddMinutes(-5);
+
+        CodeSignVerificationResult result = Verify(SignWithCounterSignature(tsa, signingTime, false), tsa);
+
+        Assert.True(result.Success, result.Diagnostic);
+        TimestampVerificationResult timestamp = Assert.Single(Assert.Single(result.Signers).Timestamps);
+        Assert.Equal(TimestampVerificationStatus.Trusted, timestamp.Status);
+        Assert.Equal(signingTime, timestamp.Timestamp!.Value.UtcDateTime, TimeSpan.FromSeconds(1));
+    }
+
+    [Fact]
+    public void BrokenBareHashCounterSignatureIsInvalid()
+    {
+        using X509Certificate2 tsa = TimestampTransportTests.CreateTimestampCertificate();
+
+        CodeSignVerificationResult result = Verify(SignWithCounterSignature(tsa, DateTime.UtcNow.AddMinutes(-5), true), tsa);
+
+        Assert.Equal(SignatureIntegrityStatus.Invalid, result.IntegrityStatus);
+    }
+
+    // Microsoft's timestamp authority certificates had a non-critical timestamping EKU, which RFC 3161 forbids and Windows accepts
+    [Fact]
+    public void TokenFromAuthorityWithNonCriticalEkuIsTrusted()
+    {
+        using X509Certificate2 tsa = TimestampTransportTests.CreateTimestampCertificate(criticalEku: false);
+
+        CodeSignVerificationResult result = Verify(SignWithToken(tsa, false), tsa);
+
+        Assert.True(result.Success, result.Diagnostic);
+        Assert.Equal(TimestampVerificationStatus.Trusted, Assert.Single(Assert.Single(result.Signers).Timestamps).Status);
+    }
+
+    [Fact]
+    public void TokenFromAuthorityWithNonCriticalEkuOverOtherHashIsInvalid()
+    {
+        using X509Certificate2 tsa = TimestampTransportTests.CreateTimestampCertificate(criticalEku: false);
+
+        CodeSignVerificationResult result = Verify(SignWithToken(tsa, true), tsa);
+
+        Assert.Equal(SignatureIntegrityStatus.Invalid, result.IntegrityStatus);
+        Assert.Contains("does not match the signer", result.Diagnostic, StringComparison.Ordinal);
     }
 }

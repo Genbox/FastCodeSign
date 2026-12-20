@@ -29,6 +29,7 @@ internal static class ResourceSealVerifier
             return false;
 
         ResourceRules rules;
+
         try
         {
             rules = new ResourceRules(rules2);
@@ -127,6 +128,7 @@ internal static class ResourceSealVerifier
 
         // A file is sealed with a hash for each of the bundle's CodeDirectory hashes. Every hash there must match, and there must be one.
         bool hashed = false;
+
         foreach (HashAlgorithmName algorithm in (HashAlgorithmName[])[HashAlgorithmName.SHA1, HashAlgorithmName.SHA256, HashAlgorithmName.SHA384])
         {
             if (!dict.TryGetValue(HashKey(algorithm), out object? hashObj))
@@ -175,6 +177,7 @@ internal static class ResourceSealVerifier
             ReadOnlySpan<byte> objSpan = objs[i].GetSpan(span);
             if (!ValidateNestedSlice(formatHandler, objSpan, expectedCdHash, expectedRequirementText, out bool matchesCdHash))
                 return false;
+
             anyCdHashMatch |= matchesCdHash;
         }
 
@@ -185,6 +188,7 @@ internal static class ResourceSealVerifier
     private static bool MatchesAdHocRequirement(ReadOnlySpan<byte> span, Models.MachObject[] objs, string expectedRequirementText)
     {
         List<byte[]> cdHashes = [];
+
         foreach (int index in NestedCodeSeal.SliceOrder(span))
         {
             ReadOnlySpan<byte> slice = objs.Length == 0 ? span : objs[index].GetSpan(span);
@@ -214,6 +218,7 @@ internal static class ResourceSealVerifier
         {
             // Ad hoc code is identified by its CDHash alone, which the seal names as its requirement
             byte[] adHocCdHash;
+
             try
             {
                 adHocCdHash = MachObjectFormatHandler.VerifyAdHoc((MachOContext)machContext, objSpan);

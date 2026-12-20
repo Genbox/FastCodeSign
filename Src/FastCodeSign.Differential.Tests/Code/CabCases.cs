@@ -13,6 +13,8 @@ internal static class CabCases
 {
     private static readonly Lazy<Dictionary<string, SigningCase>> All = new Lazy<Dictionary<string, SigningCase>>(() => Build().ToDictionary(x => x.Id, StringComparer.Ordinal));
 
+    private static readonly (string Name, string Content)?[] TwoFiles = [("a.txt", "First member of the cabinet\r\n"), ("b.txt", "Second member of the cabinet\r\n")];
+
     internal static IEnumerable<string> Ids => All.Value.Keys;
     internal static SigningCase Get(string id) => All.Value[id];
 
@@ -74,8 +76,6 @@ internal static class CabCases
         }
     }
 
-    private static readonly (string Name, string Content)?[] TwoFiles = [("a.txt", "First member of the cabinet\r\n"), ("b.txt", "Second member of the cabinet\r\n")];
-
     private static IEnumerable<SigningCase> Build()
     {
         (string Name, string Content)?[] manyFiles = [.. Enumerable.Range(0, 12).Select(i => ((string, string)?)($"file{i}.txt", new string((char)('a' + i), 100 + (i * 37))))];
@@ -104,7 +104,7 @@ internal static class CabCases
         yield return new SigningCase("cab/reserve-20", ".cab", () => Create([".Set Compress=off", ".Set ReservePerCabinetSize=20"], TwoFiles), KeyKind.Rsa2048, HashAlgorithmName.SHA256, BothRefuse: true);
 
         // The cabinets of a spanned set carry the names of the cabinets before and after them
-        yield return new SigningCase("cab/span/first", ".cab", () => Create(span, spanned, 1), KeyKind.Rsa2048, HashAlgorithmName.SHA256);
+        yield return new SigningCase("cab/span/first", ".cab", () => Create(span, spanned), KeyKind.Rsa2048, HashAlgorithmName.SHA256);
         yield return new SigningCase("cab/span/middle", ".cab", () => Create(span, spanned, 2), KeyKind.Rsa2048, HashAlgorithmName.SHA256);
         yield return new SigningCase("cab/span/last", ".cab", () => Create(span, spanned, 3), KeyKind.Rsa2048, HashAlgorithmName.SHA1);
 

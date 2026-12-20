@@ -13,6 +13,7 @@ internal static class PageHashes
 {
     internal const string V1Oid = "1.3.6.1.4.1.311.2.3.1"; // SPC_PE_IMAGE_PAGE_HASHES_V1, SHA-1
     internal const string V2Oid = "1.3.6.1.4.1.311.2.3.2"; // SPC_PE_IMAGE_PAGE_HASHES_V2, SHA-256
+
     // Windows hashes 4 KiB pages, whatever the section alignment
     private const int PageSize = 4096;
 
@@ -28,6 +29,7 @@ internal static class PageHashes
         byte[] table = Compute(context, data, fileHash);
 
         AsnWriter writer = new AsnWriter(AsnEncodingRules.DER);
+
         using (writer.PushSetOf())
         using (writer.PushSequence())
         {
@@ -80,6 +82,7 @@ internal static class PageHashes
             throw new InvalidDataException("The image headers do not fit in one page, so it cannot have page hashes.");
 
         List<(int Offset, int Size)> sections = new List<(int, int)>(context.NumberOfSections);
+
         for (int i = 0; i < context.NumberOfSections; i++)
         {
             ReadOnlySpan<byte> header = data.Slice(checked((int)context.SectionTableOffset + (i * 40)), 40);
@@ -98,7 +101,7 @@ internal static class PageHashes
         // The table lists pages by file offset, which the section table does not have to follow
         sections.Sort(static (a, b) => a.Offset.CompareTo(b.Offset));
 
-        int pages = 1 + sections.Sum(x => (x.Size + pageSize - 1) / pageSize) + 1;
+        int pages = 1 + sections.Sum(x => ((x.Size + pageSize) - 1) / pageSize) + 1;
         byte[] table = new byte[checked(pages * entrySize)];
         byte[] zeroes = new byte[pageSize];
         int entry = 0;
@@ -113,6 +116,7 @@ internal static class PageHashes
         WriteEntry(0);
 
         int end = 0;
+
         foreach ((int offset, int size) in sections)
         {
             for (int pos = 0; pos < size; pos += pageSize)

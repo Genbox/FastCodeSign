@@ -21,31 +21,6 @@ internal static class MachLayout
     internal const uint CmsSlot = 0x10000;
     internal const uint MhExecute = 2;
 
-    /// <summary>A slice of the file: the whole file when it is thin.</summary>
-    internal sealed record Slice(int Offset, int Size, uint CpuType, uint CpuSubType, uint FileType, int CommandsEnd, Signature? Signature, Segment? LinkEdit)
-    {
-        internal string Name => $"{CpuName(CpuType, CpuSubType)}@{Offset}";
-    }
-
-    /// <summary>The LC_CODE_SIGNATURE command (its offset in the slice) and the SuperBlob it points to, relative to the slice.</summary>
-    internal sealed record Signature(int CommandOffset, int DataOffset, int DataSize, Blob[] Blobs, int SuperBlobLength)
-    {
-        /// <summary>The offset in the slice of the datasize field, which depends on the space the signer reserved.</summary>
-        internal int DataSizeField => CommandOffset + 12;
-    }
-
-    internal sealed record Blob(uint Slot, uint Magic, byte[] Data);
-
-    /// <summary>A segment command, with the offset of the command in the slice.</summary>
-    internal sealed record Segment(int CommandOffset, bool Is64, ulong FileOffset, ulong FileSize)
-    {
-        /// <summary>The offsets in the slice of the vmsize and filesize fields, which a signer rewrites, and their width.</summary>
-        internal (int VmSize, int FileSize, int Width) SizeFields => Is64 ? (CommandOffset + 32, CommandOffset + 48, 8) : (CommandOffset + 28, CommandOffset + 36, 4);
-    }
-
-    /// <summary>An entry of the fat header.</summary>
-    internal sealed record FatEntry(uint CpuType, uint CpuSubType, long Offset, long Size, uint Align);
-
     internal static bool IsFat(ReadOnlySpan<byte> data) => data.Length >= 8 && ReadUInt32BigEndian(data) is FatMagic or FatMagic64;
 
     internal static FatEntry[] ReadFat(ReadOnlySpan<byte> data)
@@ -116,6 +91,7 @@ internal static class MachLayout
                 ulong fileSize = segment64 ? ReadUInt64LittleEndian(data[(position + 48)..]) : ReadUInt32LittleEndian(data[(position + 36)..]);
                 linkEdit = new Segment(position, segment64, fileOffset, fileSize);
             }
+
             position += commandSize;
         }
 
@@ -152,4 +128,29 @@ internal static class MachLayout
         (7, _) => "i386",
         _ => $"cpu{cpuType:X}/{cpuSubType:X}"
     };
+
+    /// <summary>A slice of the file: the whole file when it is thin.</summary>
+    internal sealed record Slice(int Offset, int Size, uint CpuType, uint CpuSubType, uint FileType, int CommandsEnd, Signature? Signature, Segment? LinkEdit)
+    {
+        internal string Name => $"{CpuName(CpuType, CpuSubType)}@{Offset}";
+    }
+
+    /// <summary>The LC_CODE_SIGNATURE command (its offset in the slice) and the SuperBlob it points to, relative to the slice.</summary>
+    internal sealed record Signature(int CommandOffset, int DataOffset, int DataSize, Blob[] Blobs, int SuperBlobLength)
+    {
+        /// <summary>The offset in the slice of the datasize field, which depends on the space the signer reserved.</summary>
+        internal int DataSizeField => CommandOffset + 12;
+    }
+
+    internal sealed record Blob(uint Slot, uint Magic, byte[] Data);
+
+    /// <summary>A segment command, with the offset of the command in the slice.</summary>
+    internal sealed record Segment(int CommandOffset, bool Is64, ulong FileOffset, ulong FileSize)
+    {
+        /// <summary>The offsets in the slice of the vmsize and filesize fields, which a signer rewrites, and their width.</summary>
+        internal (int VmSize, int FileSize, int Width) SizeFields => Is64 ? (CommandOffset + 32, CommandOffset + 48, 8) : (CommandOffset + 28, CommandOffset + 36, 4);
+    }
+
+    /// <summary>An entry of the fat header.</summary>
+    internal sealed record FatEntry(uint CpuType, uint CpuSubType, long Offset, long Size, uint Align);
 }

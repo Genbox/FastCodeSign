@@ -1,3 +1,6 @@
+using System.Text;
+using Genbox.FastCodeSign.MachObjects;
+
 namespace Genbox.FastCodeSign.Differential.Tests.Code.Mac;
 
 /// <summary>A launch or library constraint as a property list file, which codesign reads and FastCodeSign parses with <see cref="MachObjects.LaunchConstraint.FromPropertyList" />.</summary>
@@ -17,10 +20,10 @@ internal sealed record Constraint(ConstraintKind Kind, string PropertyList)
         }
     }
 
-    internal static MachObjects.LaunchConstraint? Get(IEnumerable<Constraint>? constraints, ConstraintKind kind)
+    internal static LaunchConstraint? Get(IEnumerable<Constraint>? constraints, ConstraintKind kind)
     {
         Constraint? constraint = constraints?.SingleOrDefault(x => x.Kind == kind);
-        return constraint == null ? null : MachObjects.LaunchConstraint.FromPropertyList(System.Text.Encoding.UTF8.GetBytes(constraint.PropertyList));
+        return constraint == null ? null : LaunchConstraint.FromPropertyList(Encoding.UTF8.GetBytes(constraint.PropertyList));
     }
 
     /// <summary>A property list of a dictionary with the given XML content.</summary>

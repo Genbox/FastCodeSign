@@ -1,6 +1,7 @@
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using Genbox.FastCodeSign.Differential.Tests.Code;
 using Genbox.FastCodeSign.Differential.Tests.Code.Mac;
 using Genbox.FastCodeSign.Models;
@@ -20,15 +21,6 @@ public class MacVerifyTests
 
     public static TheoryData<string> AdHoc => new TheoryData<string>(IsMac ? AdHocInputs.Keys.Order(StringComparer.Ordinal) : ["none"]);
 
-    /// <summary>Apple's signatures are valid and trusted through the system's Apple roots, so FastCodeSign must report success as codesign does.</summary>
-    [Theory(Skip = "macOS with the Command Line Tools and passwordless sudo only", SkipUnless = nameof(IsMac))]
-    [MemberData(nameof(AppleSigned))]
-    public void AppleSignaturesVerify(string path)
-    {
-        string? failure = VerifyAppleSigned(path);
-        Assert.True(failure == null, failure);
-    }
-
     /// <summary>Verifies a system file as Apple signed it with both verifiers. Returns why FastCodeSign's verdict is wrong, or null.</summary>
     internal static string? VerifyAppleSigned(string path)
     {
@@ -42,6 +34,52 @@ public class MacVerifyTests
 
         // Like codesign, FastCodeSign does not consider expiry by default, so Apple's Software Signing certificate, which expired on 24 October 2026, is accepted
         return result.Success ? null : $"FastCodeSign does not accept Apple's signature: {detail}";
+    }
+
+    private static readonly Dictionary<string, Func<byte[]>> AdHocInputs = new Dictionary<string, Func<byte[]>>(StringComparer.Ordinal)
+    {
+        ["codesign/x86_64/exe"] = () => SignAdHoc(MachCases.Compile(MachCases.SmallSource, "exe", "x86_64", "11.0")),
+        ["codesign/x86_64/dylib"] = () => SignAdHoc(MachCases.Compile(MachCases.SmallSource, "dylib", "x86_64", "11.0")),
+        ["codesign/fat/exe"] = () => SignAdHoc(MachCases.Lipo(MachCases.Compile(MachCases.SmallSource, "exe", "x86_64", "11.0"), MachCases.Compile(MachCases.SmallSource, "exe", "arm64", "11.0"))),
+        ["linker/arm64/exe"] = () => MachCases.Compile(MachCases.SmallSource, "exe", "arm64", "11.0") // The arm64 linker signs ad hoc
+    };
+
+    private static byte[] SignAdHoc(byte[] input)
+    {
+        string path = Workspace.NewFile("");
+        File.WriteAllBytes(path, input);
+
+        try
+        {
+            MacTools.RunChecked(MacTools.Codesign, "--sign", "-", "--force", path);
+            return File.ReadAllBytes(path);
+        }
+        finally
+        {
+            Workspace.Delete(path);
+        }
+    }
+
+    /// <summary>A stable sample of the system's Mach-O files outside the dyld shared cache: about one in ten, chosen by a hash of the path.</summary>
+    private static IEnumerable<string> AppleSignedFiles() => ((string[])["/bin", "/sbin", "/usr/bin", "/usr/sbin", "/usr/libexec"])
+                                                             .Where(Directory.Exists)
+                                                             .SelectMany(Directory.GetFiles)
+                                                             .Where(x => !new FileInfo(x).Attributes.HasFlag(FileAttributes.ReparsePoint))
+                                                             .Where(x => SHA256.HashData(Encoding.UTF8.GetBytes(x))[0] < 256 / 10)
+                                                             .Where(IsMachO)
+                                                             .Order(StringComparer.Ordinal);
+
+    private static bool IsMachO(string path)
+    {
+        try
+        {
+            byte[] header = MachCases.ReadHeader(path);
+            return MachLayout.IsFat(header) || header is [0xCF, 0xFA, 0xED, 0xFE, ..] or [0xCE, 0xFA, 0xED, 0xFE, ..];
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -74,49 +112,12 @@ public class MacVerifyTests
         Assert.False(success, $"FastCodeSign reports an ad hoc signature as successful: {detail}");
     }
 
-    private static readonly Dictionary<string, Func<byte[]>> AdHocInputs = new Dictionary<string, Func<byte[]>>(StringComparer.Ordinal)
+    /// <summary>Apple's signatures are valid and trusted through the system's Apple roots, so FastCodeSign must report success as codesign does.</summary>
+    [Theory(Skip = "macOS with the Command Line Tools and passwordless sudo only", SkipUnless = nameof(IsMac))]
+    [MemberData(nameof(AppleSigned))]
+    public void AppleSignaturesVerify(string path)
     {
-        ["codesign/x86_64/exe"] = () => SignAdHoc(MachCases.Compile(MachCases.SmallSource, "exe", "x86_64", "11.0")),
-        ["codesign/x86_64/dylib"] = () => SignAdHoc(MachCases.Compile(MachCases.SmallSource, "dylib", "x86_64", "11.0")),
-        ["codesign/fat/exe"] = () => SignAdHoc(MachCases.Lipo(MachCases.Compile(MachCases.SmallSource, "exe", "x86_64", "11.0"), MachCases.Compile(MachCases.SmallSource, "exe", "arm64", "11.0"))),
-        ["linker/arm64/exe"] = () => MachCases.Compile(MachCases.SmallSource, "exe", "arm64", "11.0") // The arm64 linker signs ad hoc
-    };
-
-    private static byte[] SignAdHoc(byte[] input)
-    {
-        string path = Workspace.NewFile("");
-        File.WriteAllBytes(path, input);
-
-        try
-        {
-            MacTools.RunChecked(MacTools.Codesign, "--sign", "-", "--force", path);
-            return File.ReadAllBytes(path);
-        }
-        finally
-        {
-            Workspace.Delete(path);
-        }
-    }
-
-    /// <summary>A stable sample of the system's Mach-O files outside the dyld shared cache: about one in ten, chosen by a hash of the path.</summary>
-    private static IEnumerable<string> AppleSignedFiles() => ((string[])["/bin", "/sbin", "/usr/bin", "/usr/sbin", "/usr/libexec"])
-                                                             .Where(Directory.Exists)
-                                                             .SelectMany(Directory.GetFiles)
-                                                             .Where(x => !new FileInfo(x).Attributes.HasFlag(FileAttributes.ReparsePoint))
-                                                             .Where(x => SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(x))[0] < 256 / 10)
-                                                             .Where(IsMachO)
-                                                             .Order(StringComparer.Ordinal);
-
-    private static bool IsMachO(string path)
-    {
-        try
-        {
-            byte[] header = MachCases.ReadHeader(path);
-            return MachLayout.IsFat(header) || header is [0xCF, 0xFA, 0xED, 0xFE, ..] or [0xCE, 0xFA, 0xED, 0xFE, ..];
-        }
-        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
-        {
-            return false;
-        }
+        string? failure = VerifyAppleSigned(path);
+        Assert.True(failure == null, failure);
     }
 }

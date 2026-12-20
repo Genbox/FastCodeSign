@@ -6,12 +6,12 @@ using Genbox.FastCodeSign.Internal.WinPe.Enums;
 namespace Genbox.FastCodeSign.Internal.WinPe.Spc;
 
 /// <summary>
-/// <![CDATA[
+///     <![CDATA[
 /// SpcPeImageData ::= SEQUENCE {
 ///     flags    SpcPeImageFlags DEFAULT { includeResources },
 ///     file     SpcLink
 /// } --#public--
-///
+/// 
 /// SpcPeImageFlags ::= BIT STRING {
 ///     includeResources            (0),
 ///     includeDebugInfo            (1),

@@ -4,7 +4,6 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
-using System.Text;
 using Genbox.FastCodeSign.Extensions;
 using Genbox.FastCodeSign.Internal.Extensions;
 
@@ -13,6 +12,8 @@ namespace Genbox.FastCodeSign.Internal.MachObject;
 internal static class MachCmsSigner
 {
     private const string CodeSigningEkuOid = "1.3.6.1.5.5.7.3.3";
+
+    private static readonly Lazy<X509Certificate2Collection> AppleCertificates = new Lazy<X509Certificate2Collection>(() => [.. GetCerts()]);
 
     /// <summary>Signs the first CodeDirectory, and binds every CodeDirectory (the first and its alternates, in slot order) with the signed hash attributes.</summary>
     internal static SignedCms Sign(SignOptions signOptions, IReadOnlyList<(HashAlgorithmName Algorithm, byte[] Blob, byte[] Hash)> directories, Action<CmsSigner>? configureSigner)
@@ -126,8 +127,6 @@ internal static class MachCmsSigner
         return elements.Length == 0 ? [certificate] : elements;
     }
 
-    private static readonly Lazy<X509Certificate2Collection> AppleCertificates = new Lazy<X509Certificate2Collection>(() => [.. GetCerts()]);
-
     /// <summary>
     /// Copies ContentInfo { signedData, [0] SignedData } with each digest algorithm written with NULL parameters, and each rsaEncryption signature algorithm written as the PKCS #1 v1.5 algorithm of the signer's digest,
     /// with NULL parameters (RFC 4055 section 5), as codesign writes. SignedCms writes rsaEncryption without parameters, even when the padding is given.
@@ -153,6 +152,7 @@ internal static class MachCmsSigner
                 writer.WriteEncodedValue(signedData.ReadEncodedValue().Span); // version
 
                 AsnReader digestAlgorithms = signedData.ReadSetOf();
+
                 using (writer.PushSetOf())
                 {
                     while (digestAlgorithms.HasData)

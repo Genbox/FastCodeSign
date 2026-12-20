@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace Genbox.FastCodeSign.Internal.WinPe.Spc;
 
 /// <summary>
-/// <![CDATA[
+///     <![CDATA[
 ///  SpcSerializedObject ::= SEQUENCE {
 ///      classId             SpcUuid,
 ///      serializedData      OCTETSTRING

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -49,9 +50,7 @@ internal static class CmsComparer
         Check(diffs, "ContentInfo content type", w.OuterContentType, o.OuterContentType);
 
         if (w.Version != o.Version || w.ContentWrapped != o.ContentWrapped)
-        {
             diffs.Add($"SignedData version / content form: Windows v{w.Version} {(w.ContentWrapped ? "wrapped" : "direct")}, FastCodeSign v{o.Version} {(o.ContentWrapped ? "wrapped" : "direct")}");
-        }
 
         CompareAlgorithmLists(diffs, "digestAlgorithms", w.DigestAlgorithms, o.DigestAlgorithms);
         Check(diffs, "content type", w.ContentType, o.ContentType);
@@ -64,7 +63,7 @@ internal static class CmsComparer
             CompareSigner(diffs, $"signer {i}", w.Signers[i], o.Signers[i], certificate, deterministic, timestampHash, appended);
     }
 
-    private static bool TryRead(byte[] encoded, string side, List<string> diffs, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out SignedData? data)
+    private static bool TryRead(byte[] encoded, string side, List<string> diffs, [NotNullWhen(true)]out SignedData? data)
     {
         try
         {
@@ -90,6 +89,7 @@ internal static class CmsComparer
         bool detached = data.Content.Length == 0;
 
         byte[] digested;
+
         if (detached || data.ContentWrapped)
             digested = data.Content;
         else
@@ -107,6 +107,7 @@ internal static class CmsComparer
             }
 
             Attribute? messageDigest = signer.SignedAttributes.FirstOrDefault(x => x.Oid == MessageDigestOid);
+
             if (messageDigest == null)
                 diffs.Add($"{side} signer has no messageDigest attribute");
             else if (!detached)
@@ -130,6 +131,7 @@ internal static class CmsComparer
             signed[0] = 0x31;
 
             bool valid;
+
             using (RSA? rsa = certificate.GetRSAPublicKey())
             using (ECDsa? ecdsa = certificate.GetECDsaPublicKey())
             {
@@ -233,6 +235,7 @@ internal static class CmsComparer
 
         string[] wOids = w.Select(x => x.Oid).ToArray();
         string[] oOids = o.Select(x => x.Oid).ToArray();
+
         if (!wOids.SequenceEqual(oOids))
         {
             diffs.Add($"{name} unsigned attributes: Windows [{string.Join(", ", wOids)}], FastCodeSign [{string.Join(", ", oOids)}]");
@@ -240,6 +243,7 @@ internal static class CmsComparer
         }
 
         int differing = 0;
+
         for (int i = 0; i < w.Count; i++)
         {
             Check(diffs, $"{name} unsigned attribute {wOids[i]} value count", w[i].Values.Length, o[i].Values.Length);
@@ -310,7 +314,7 @@ internal static class CmsComparer
             return;
         }
 
-        if (w.Parameters.AsSpan().SequenceEqual(o.Parameters) && (w.Parameters == null) == (o.Parameters == null))
+        if (w.Parameters.AsSpan().SequenceEqual(o.Parameters) && w.Parameters == null == (o.Parameters == null))
             return;
 
         diffs.Add($"{name} parameters: Windows {Hex(w.Parameters)}, FastCodeSign {Hex(o.Parameters)}");
@@ -355,7 +359,7 @@ internal static class CmsComparer
 
     private static void CheckBytes(List<string> diffs, string field, byte[]? windows, byte[]? ours)
     {
-        if (!windows.AsSpan().SequenceEqual(ours) || (windows == null) != (ours == null))
+        if (!windows.AsSpan().SequenceEqual(ours) || windows == null != (ours == null))
             diffs.Add($"{field}: Windows {Hex(windows)}, FastCodeSign {Hex(ours)}");
     }
 
@@ -457,6 +461,7 @@ internal static class CmsComparer
             {
                 signedEncoded = si.PeekEncodedValue().ToArray();
                 AsnReader attrs = si.ReadSetOf(true, signedTag);
+
                 while (attrs.HasData)
                 {
                     AsnReader attr = attrs.ReadSequence();

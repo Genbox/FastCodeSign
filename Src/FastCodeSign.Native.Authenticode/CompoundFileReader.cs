@@ -52,10 +52,12 @@ public static unsafe partial class CompoundFileReader
         Check(((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr, uint, IntPtr*, int>)VTable(storage, IStorageEnumElements))(storage, 0, IntPtr.Zero, 0, &enumerator), "IStorage.EnumElements");
 
         List<(string Name, uint Type, Guid Clsid)> children = [];
+
         try
         {
             STATSTG stat;
             uint fetched;
+
             while (((delegate* unmanaged[Stdcall]<IntPtr, uint, STATSTG*, uint*, int>)VTable(enumerator, IEnumNext))(enumerator, 1, &stat, &fetched) == 0 && fetched == 1)
             {
                 children.Add((Marshal.PtrToStringUni(stat.pwcsName)!, stat.type, stat.clsid));

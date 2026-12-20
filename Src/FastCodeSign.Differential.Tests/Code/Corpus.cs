@@ -33,7 +33,7 @@ internal sealed class Corpus(string extension, string name, string environmentVa
         }
 
         long maxSize = long.MaxValue;
-        if (Environment.GetEnvironmentVariable(MaxSizeVariable) is { } maxText && long.TryParse(maxText, out long mb))
+        if (Environment.GetEnvironmentVariable(MaxSizeVariable) is {} maxText && long.TryParse(maxText, out long mb))
             maxSize = checked(mb * 1024 * 1024);
 
         EnumerationOptions options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
@@ -59,7 +59,7 @@ internal sealed class Corpus(string extension, string name, string environmentVa
             }
         }
 
-        if (Environment.GetEnvironmentVariable(SampleVariable) is { } sampleText && int.TryParse(sampleText, out int count) && count > 0 && files.Count > count)
+        if (Environment.GetEnvironmentVariable(SampleVariable) is {} sampleText && int.TryParse(sampleText, out int count) && count > 0 && files.Count > count)
             files = Sample(files, count);
 
         return files.OrderBy(static x => x.Id, StringComparer.OrdinalIgnoreCase).ToDictionary(static x => x.Id, static x => x.Path, StringComparer.OrdinalIgnoreCase);
@@ -69,7 +69,7 @@ internal sealed class Corpus(string extension, string name, string environmentVa
     // evenly from the smallest to the largest. With fewer folders than picks, the rest are spread over the other files.
     private static List<(string Id, string Path, long Length)> Sample(List<(string Id, string Path, long Length)> files, int count)
     {
-        List<(string Id, string Path, long Length)> representatives = files.GroupBy(static x => System.IO.Path.GetDirectoryName(x.Path)!, StringComparer.OrdinalIgnoreCase)
+        List<(string Id, string Path, long Length)> representatives = files.GroupBy(static x => Path.GetDirectoryName(x.Path)!, StringComparer.OrdinalIgnoreCase)
                                                                            .Select(static g => g.OrderBy(static x => x.Length).ThenBy(static x => x.Id, StringComparer.OrdinalIgnoreCase).ElementAt(g.Count() / 2))
                                                                            .ToList();
 
@@ -84,6 +84,6 @@ internal sealed class Corpus(string extension, string name, string environmentVa
             return [];
 
         files.Sort(static (a, b) => a.Length != b.Length ? a.Length.CompareTo(b.Length) : StringComparer.OrdinalIgnoreCase.Compare(a.Id, b.Id));
-        return Enumerable.Range(0, count).Select(i => files[(int)((long)i * (files.Count - 1) / Math.Max(count - 1, 1))]).Distinct().ToList();
+        return Enumerable.Range(0, count).Select(i => files[(int)(((long)i * (files.Count - 1)) / Math.Max(count - 1, 1))]).Distinct().ToList();
     }
 }

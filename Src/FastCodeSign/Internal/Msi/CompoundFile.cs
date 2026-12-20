@@ -8,8 +8,6 @@ namespace Genbox.FastCodeSign.Internal.Msi;
 /// </summary>
 internal static class CompoundFile
 {
-    internal static ReadOnlySpan<byte> Signature => [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
-
     private const int HeaderSize = 512;
     private const int DirectoryEntrySize = 128;
     private const int HeaderDifatCount = 109;
@@ -22,6 +20,7 @@ internal static class CompoundFile
     private const uint EndOfChain = 0xFFFF_FFFE;
     private const uint FreeSector = 0xFFFF_FFFF;
     private const uint NoStream = 0xFFFF_FFFF;
+    internal static ReadOnlySpan<byte> Signature => [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
 
     internal static bool IsCompoundFile(ReadOnlySpan<byte> data) => data.Length >= HeaderSize && data.StartsWith(Signature);
 
@@ -40,12 +39,13 @@ internal static class CompoundFile
             throw new InvalidFileException("The compound file header is invalid.");
 
         int sectorSize = 1 << sectorShift;
+
         // The header takes the first sector of a version 4 file; the last sector may be cut short
         int headerSpace = Math.Max(HeaderSize, sectorSize);
         if (data.Length < headerSpace)
             throw new InvalidFileException("The compound file is truncated.");
 
-        long sectorCount = (data.Length - (long)headerSpace + sectorSize - 1) / sectorSize;
+        long sectorCount = (((data.Length - (long)headerSpace) + sectorSize) - 1) / sectorSize;
 
         Reader reader = new Reader(data, sectorSize, sectorCount);
 
@@ -61,6 +61,7 @@ internal static class CompoundFile
         uint difat = ReadUInt32LittleEndian(data[0x44..]);
         int perDifat = (sectorSize / 4) - 1;
         long difatVisited = 0;
+
         while (fatSectors.Count < fatCount)
         {
             if (difat > MaxRegularSector || ++difatVisited > sectorCount)
@@ -74,6 +75,7 @@ internal static class CompoundFile
         }
 
         uint[] fat = new uint[fatSectors.Count * (sectorSize / 4)];
+
         for (int i = 0; i < fatSectors.Count; i++)
         {
             ReadOnlySpan<byte> sector = reader.Sector(fatSectors[i]);
@@ -118,7 +120,7 @@ internal static class CompoundFile
 
         // The mini stream goes last and spans at least two sectors. When Windows checks an installer file for data after its end (ERROR_BAD_FORMAT), it does
         // not count the first sector of each chain, so a file that ends with the first sector of a chain, such as a stream of one sector, fails to verify.
-        long miniSectors = Math.Max(miniStreams.Sum(x => Ceiling(x.Data.Length, MiniSectorSize)), 2L * sectorSize / MiniSectorSize);
+        long miniSectors = Math.Max(miniStreams.Sum(x => Ceiling(x.Data.Length, MiniSectorSize)), (2L * sectorSize) / MiniSectorSize);
         long miniStreamSize = miniSectors * MiniSectorSize;
 
         long directorySectors = Ceiling((long)entries.Count * DirectoryEntrySize, sectorSize);
@@ -130,6 +132,7 @@ internal static class CompoundFile
         // The FAT covers itself and the DIFAT, which lists the FAT sectors that do not fit the header
         long fatSectors = 1;
         long difatSectors;
+
         while (true)
         {
             difatSectors = fatSectors > HeaderDifatCount ? Ceiling(fatSectors - HeaderDifatCount, perSector - 1) : 0;
@@ -164,6 +167,7 @@ internal static class CompoundFile
         byte[] miniStream = new byte[miniStreamSectors * sectorSize];
 
         uint nextMini = 0;
+
         foreach (CfbEntry stream in miniStreams)
         {
             stream.StartSector = nextMini;
@@ -212,6 +216,7 @@ internal static class CompoundFile
             WriteUInt32LittleEndian(header[(0x4C + (i * 4))..], i < fatSectors ? fatStart + (uint)i : FreeSector);
 
         long listed = HeaderDifatCount;
+
         for (int i = 0; i < difatSectors; i++)
         {
             Span<byte> sector = Sector(difatStart + (uint)i);
@@ -303,6 +308,7 @@ internal static class CompoundFile
 
             uint start;
             long size = 0;
+
             if (e.Type == CfbEntry.RootType)
             {
                 start = miniStreamSize == 0 ? EndOfChain : miniStreamStart;
@@ -359,8 +365,6 @@ internal static class CompoundFile
             data.AsSpan(i * sectorSize, sectorSize).CopyTo(sector(start + (uint)i));
     }
 
-    private delegate Span<byte> SectorAccessor(uint index);
-
     private static byte[] ToBytes(uint[] values)
     {
         byte[] bytes = new byte[values.Length * 4];
@@ -370,7 +374,7 @@ internal static class CompoundFile
         return bytes;
     }
 
-    private static long Ceiling(long value, long unit) => (value + unit - 1) / unit;
+    private static long Ceiling(long value, long unit) => ((value + unit) - 1) / unit;
 
     private static long StreamSize(ReadOnlySpan<byte> entry, ushort major)
     {
@@ -381,6 +385,8 @@ internal static class CompoundFile
 
         return (long)size;
     }
+
+    private delegate Span<byte> SectorAccessor(uint index);
 
     private ref struct Reader(ReadOnlySpan<byte> data, int sectorSize, long sectorCount)
     {
@@ -399,7 +405,7 @@ internal static class CompoundFile
             if (index >= sectorCount)
                 throw new InvalidFileException("A compound file sector is outside the file.");
 
-            long offset = _headerSpace + ((long)index * sectorSize);
+            long offset = _headerSpace + (index * sectorSize);
             int length = (int)Math.Min(sectorSize, _data.Length - offset);
 
             // The last sector may be cut short
@@ -439,6 +445,7 @@ internal static class CompoundFile
                 throw new InvalidFileException("A compound file stream is shorter than its size.");
 
             byte[] result = new byte[size];
+
             for (int i = 0; (long)i * MiniSectorSize < size; i++)
             {
                 int length = (int)Math.Min(MiniSectorSize, size - ((long)i * MiniSectorSize));
@@ -463,7 +470,7 @@ internal static class CompoundFile
                 name[i] = (char)ReadUInt16LittleEndian(entry[(i * 2)..]);
 
             byte type = entry[66];
-            if (type is not (CfbEntry.StorageType or CfbEntry.StreamType or CfbEntry.RootType) || (type == CfbEntry.RootType) != (id == 0))
+            if (type is not (CfbEntry.StorageType or CfbEntry.StreamType or CfbEntry.RootType) || type == CfbEntry.RootType != (id == 0))
                 throw new InvalidFileException("A compound file entry has an invalid type.");
 
             CfbEntry result = new CfbEntry

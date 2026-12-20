@@ -1,16 +1,14 @@
 using System.Buffers;
-using System.Buffers.Binary;
 using System.Buffers.Text;
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using Genbox.FastCodeSign.Extensions;
 using Genbox.FastCodeSign.Abstracts;
+using Genbox.FastCodeSign.Extensions;
 using Genbox.FastCodeSign.Internal;
 using Genbox.FastCodeSign.Internal.Extensions;
-using Genbox.FastCodeSign.Internal.Helpers;
 using Genbox.FastCodeSign.Internal.TextFile;
 using Genbox.FastCodeSign.Internal.WinPe;
 using Genbox.FastCodeSign.Internal.WinPe.Spc;
@@ -22,9 +20,9 @@ namespace Genbox.FastCodeSign.Handlers;
 public abstract class TextFormatHandler : IFormatHandler
 {
     private static readonly SearchValues<byte> Base64Chars = SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/="u8);
+    private readonly string _commentEnd;
 
     private readonly string _commentStart;
-    private readonly string _commentEnd;
     private readonly Encoding? _encoding;
     private readonly TextSignatureLayout _layout;
 
@@ -79,9 +77,11 @@ public abstract class TextFormatHandler : IFormatHandler
 
         //Windows decodes such files with the system ANSI code page. It is only the same on all systems when the data is ASCII.
         if (obj.UsesAnsiCodePage && data.ContainsAnyExceptInRange((byte)0, (byte)0x7F))
+        {
             throw new InvalidDataException(_layout.DetectsUtf8WithoutBom
                 ? "The file has no BOM and does not start with UTF-8 text, so Windows decodes it with the system ANSI code page. Specify the encoding or save the file with a BOM."
                 : "The file has no BOM, so Windows decodes it with the system ANSI code page. Specify the encoding or save the file with a BOM.");
+        }
 
         //The digest covers UTF-16 little-endian text, so convert anything else
         if (obj.Encoding.CodePage != 1200)
@@ -106,7 +106,7 @@ public abstract class TextFormatHandler : IFormatHandler
         if (_layout.HashesCharCount)
         {
             Span<byte> charCount = stackalloc byte[4];
-            BinaryPrimitives.WriteInt32LittleEndian(charCount, data.Length / 2);
+            WriteInt32LittleEndian(charCount, data.Length / 2);
             hasher.AppendData(charCount);
         }
 
@@ -142,32 +142,7 @@ public abstract class TextFormatHandler : IFormatHandler
             throw new InvalidOperationException("Invalid encoding: " + obj.Encoding.CodePage);
     }
 
-    private static bool IsSingleByteAscii(Encoding encoding)
-    {
-        //The signature is written as ASCII, so we only support single-byte encodings that encode ASCII as ASCII
-        if (!encoding.IsSingleByte)
-            return false;
-
-        Span<char> chars = stackalloc char[128];
-        Span<byte> bytes = stackalloc byte[128];
-
-        for (int i = 0; i < chars.Length; i++)
-            chars[i] = (char)i;
-
-        if (encoding.GetBytes(chars, bytes) != bytes.Length)
-            return false;
-
-        for (int i = 0; i < bytes.Length; i++)
-        {
-            if (bytes[i] != i)
-                return false;
-        }
-
-        return true;
-    }
-
-    bool IFormatHandler.ExtractHashFromSignedCms(SignedCms signedCms, [NotNullWhen(true)]out byte[]? digest, out HashAlgorithmName algo)
-        => SpcIndirectDataContent.TryGetDigest(signedCms, out digest, out algo);
+    bool IFormatHandler.ExtractHashFromSignedCms(SignedCms signedCms, [NotNullWhen(true)]out byte[]? digest, out HashAlgorithmName algo) => SpcIndirectDataContent.TryGetDigest(signedCms, out digest, out algo);
 
     Signature IFormatHandler.CreateSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, IFormatOptions? formatOptions, Action<CmsSigner>? configureSigner)
     {
@@ -204,6 +179,30 @@ public abstract class TextFormatHandler : IFormatHandler
             null);
 
         return new Signature(AuthenticodeCms.Sign(dataContent, signer, signOptions.Silent), null);
+    }
+
+    private static bool IsSingleByteAscii(Encoding encoding)
+    {
+        //The signature is written as ASCII, so we only support single-byte encodings that encode ASCII as ASCII
+        if (!encoding.IsSingleByte)
+            return false;
+
+        Span<char> chars = stackalloc char[128];
+        Span<byte> bytes = stackalloc byte[128];
+
+        for (int i = 0; i < chars.Length; i++)
+            chars[i] = (char)i;
+
+        if (encoding.GetBytes(chars, bytes) != bytes.Length)
+            return false;
+
+        for (int i = 0; i < bytes.Length; i++)
+        {
+            if (bytes[i] != i)
+                return false;
+        }
+
+        return true;
     }
 
     //A last line of a few characters is appended to the line before it, as the WSH SIP writes it

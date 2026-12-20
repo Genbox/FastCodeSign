@@ -1,7 +1,6 @@
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using Genbox.FastCodeSign.Differential.Tests.Code;
-using Genbox.FastCodeSign.Enums;
 using Genbox.FastCodeSign.Misc;
 using Genbox.FastCodeSign.Models;
 using Genbox.FastCodeSign.Native.Authenticode;
@@ -66,9 +65,10 @@ public class TimestampTamperTests
         {
             CodeSignVerificationResult result = Signers.VerifyWithFastCodeSign(tampered, signed.Extension, SigningKeys.Get(KeyKind.Rsa2048));
             ours = $"integrity {result.IntegrityStatus}, trust {result.TrustStatus}, timestamp {string.Join(", ", result.Signers.Select(x => x.TimestampStatus))}";
+
             // A broken timestamp makes the signature invalid, as on Windows; a removed one does not
             SignatureIntegrityStatus integrity = change.Timestamp == TimestampVerificationStatus.Invalid ? SignatureIntegrityStatus.Invalid : SignatureIntegrityStatus.Valid;
-            ok = result.IntegrityStatus == integrity && result.TrustStatus == CertificateTrustStatus.Trusted && result.Signers is [{ } only] && only.TimestampStatus == change.Timestamp;
+            ok = result.IntegrityStatus == integrity && result.TrustStatus == CertificateTrustStatus.Trusted && result.Signers is [{} only] && only.TimestampStatus == change.Timestamp;
         }
         catch (Exception ex) when (ex is InvalidDataException or InvalidFileException or CryptographicException or ArgumentException or NotSupportedException or InvalidOperationException)
         {

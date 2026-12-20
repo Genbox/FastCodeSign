@@ -10,16 +10,17 @@ namespace Genbox.FastCodeSign.Tests;
 public class MachObjectHelperTests
 {
     [Fact]
-    public void ThinFileReturnsSelf()
+    public void FatSliceOutsideFileThrowsInvalidDataException()
     {
-        byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Signed/MachO/macho_signed.dat"));
-        MachObject[] slices = MachObjectHelper.GetMachObjects(data);
-        MachObject slice = Assert.Single(slices);
+        byte[] data = new byte[28];
+        BinaryPrimitives.WriteUInt32BigEndian(data, 0xcafebabe); // FAT magic
+        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(4), 1); // one arch
+        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(8), (uint)CpuType.X86_64);
+        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(12), (uint)X8664CpuSubType.All);
+        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(16), 24); // overlaps header and exceeds file with size below
+        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(20), 16);
 
-        Assert.Equal((ulong)0, slice.Offset);
-        Assert.Equal((ulong)data.Length, slice.Size);
-        Assert.Equal(CpuType.X86_64, slice.CpuType);
-        Assert.Equal(X8664CpuSubType.All, slice.CpuSubType);
+        Assert.Throws<InvalidDataException>(() => MachObjectHelper.GetMachObjects(data));
     }
 
     [Fact]
@@ -75,25 +76,24 @@ public class MachObjectHelperTests
     }
 
     [Fact]
-    public void FatSliceOutsideFileThrowsInvalidDataException()
-    {
-        byte[] data = new byte[28];
-        BinaryPrimitives.WriteUInt32BigEndian(data, 0xcafebabe); // FAT magic
-        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(4), 1); // one arch
-        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(8), (uint)CpuType.X86_64);
-        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(12), (uint)X8664CpuSubType.All);
-        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(16), 24); // overlaps header and exceeds file with size below
-        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(20), 16);
-
-        Assert.Throws<InvalidDataException>(() => MachObjectHelper.GetMachObjects(data));
-    }
-
-    [Fact]
     public void MachObjectSliceOutsideBufferThrowsInvalidDataException()
     {
         MachObject slice = new MachObject(CpuType.X86_64, X8664CpuSubType.All, 8, 8, 0);
 
         Assert.Throws<InvalidDataException>(() => slice.GetSpan(new byte[12]));
+    }
+
+    [Fact]
+    public void ThinFileReturnsSelf()
+    {
+        byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Signed/MachO/macho_signed.dat"));
+        MachObject[] slices = MachObjectHelper.GetMachObjects(data);
+        MachObject slice = Assert.Single(slices);
+
+        Assert.Equal((ulong)0, slice.Offset);
+        Assert.Equal((ulong)data.Length, slice.Size);
+        Assert.Equal(CpuType.X86_64, slice.CpuType);
+        Assert.Equal(X8664CpuSubType.All, slice.CpuSubType);
     }
 
     [Fact]

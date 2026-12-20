@@ -113,14 +113,13 @@ internal static class WindowsTimestamps
         return null;
     }
 
-    private static byte[]? GetCounterSignature(SignerInfo parent, int index)
-    {
+    private static byte[]? GetCounterSignature(SignerInfo parent, int index) =>
+
         // SignerInfo.CounterSignerInfos lists the countersignature values in the order they are stored
-        return parent.UnsignedAttributes.Cast<CryptographicAttributeObject>()
-                     .Where(static x => x.Oid.Value == OidConstants.CounterSignature)
-                     .SelectMany(static x => x.Values.Cast<AsnEncodedData>())
-                     .ElementAtOrDefault(index)?.RawData;
-    }
+        parent.UnsignedAttributes.Cast<CryptographicAttributeObject>()
+              .Where(static x => x.Oid.Value == OidConstants.CounterSignature)
+              .SelectMany(static x => x.Values.Cast<AsnEncodedData>())
+              .ElementAtOrDefault(index)?.RawData;
 
     // PKCS #1 v1.5 padding (00 01 FF..FF 00) followed by the hash alone
     private static bool HoldsBareHash(RSA key, byte[] signature, byte[] hash)

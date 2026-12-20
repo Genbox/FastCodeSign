@@ -13,218 +13,6 @@ namespace Genbox.FastCodeSign.Tests;
 
 public class CodeSignProviderTests
 {
-    [Fact]
-    public void HasValidSignatureRejectsCmsThatIsNotEmbedded()
-    {
-        byte[] image = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Signed/WinPe/exe_signed.dat"));
-        CodeSignProvider provider = CodeSignProvider.FromData(image, fileName: "test.exe");
-        SignedCms signature = Assert.Single(provider.GetSignatures());
-        signature.SignerInfos[0].AddUnsignedAttribute(new Pkcs9SigningTime(DateTime.UtcNow));
-        signature.CheckSignature(true);
-        Assert.False(provider.HasValidSignature(signature));
-    }
-
-    [Theory]
-    [InlineData(".env")]
-    [InlineData(".bashrc")]
-    public void FromData_WithDotFileName_DoesNotTreatNameAsExtension(string fileName)
-    {
-        byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"));
-
-        CodeSignProvider provider = CodeSignProvider.FromData(data, fileName: fileName);
-
-        Assert.False(provider.HasSignature());
-    }
-
-    [Theory][MemberData(nameof(GetTestCases))]
-    internal void HasSignature(TestCase tc)
-    {
-        CodeSignProvider provider = tc.ProviderFactory(new MemoryAllocation(File.ReadAllBytes(tc.Signed)));
-        Assert.True(provider.HasSignature());
-
-        CodeSignProvider provider2 = tc.ProviderFactory(new MemoryAllocation(File.ReadAllBytes(tc.Unsigned)));
-        Assert.False(provider2.HasSignature());
-    }
-
-    [Theory][MemberData(nameof(GetTestCases))]
-    internal async Task GetSignature(TestCase tc)
-    {
-        CodeSignProvider provider = tc.ProviderFactory(new MemoryAllocation(await File.ReadAllBytesAsync(tc.Signed, TestContext.Current.CancellationToken)));
-        SignedCms? info = provider.GetSignature();
-        Assert.NotNull(info);
-
-        await Verify(info)
-              .UseFileName($"{nameof(GetSignature)}-{Path.GetFileName(tc.Signed)}")
-              .UseDirectory("Verify/" + nameof(CodeSignProviderTests))
-              .DisableDiff()
-              .IgnoreMember("RawData");
-    }
-
-    [Theory][MemberData(nameof(GetTestCases))]
-    internal void GetSignature_UnsignedFileShouldReturnNull(TestCase tc)
-    {
-        CodeSignProvider provider = tc.ProviderFactory(new MemoryAllocation(File.ReadAllBytes(tc.Unsigned)));
-        Assert.Null(provider.GetSignature());
-    }
-
-    [Theory][MemberData(nameof(GetTestCases))]
-    internal void HasValidSignature(TestCase tc)
-    {
-        byte[] signed = File.ReadAllBytes(tc.Signed);
-        CodeSignProvider provider = tc.ProviderFactory(new MemoryAllocation(signed));
-
-        SignedCms? sig = provider.GetSignature();
-        Assert.NotNull(sig);
-
-        Assert.True(provider.HasValidSignature(sig));
-
-        //Modify the file to break the signature
-        signed[10] = 255;
-
-        Assert.False(provider.HasValidSignature(sig));
-    }
-
-    [Theory][MemberData(nameof(GetTestCases))]
-    internal void TryRemoveSignature(TestCase tc)
-    {
-        MemoryAllocation allocation = new MemoryAllocation(File.ReadAllBytes(tc.Signed));
-        CodeSignProvider provider = tc.ProviderFactory(allocation);
-
-        //Check that we have a signature - otherwise the test will be incorrect
-        Assert.NotNull(provider.GetSignature());
-
-        //Remove the signature
-        Assert.True(provider.TryRemoveSignature(true));
-
-        byte[] unsigned = File.ReadAllBytes(tc.Unsigned);
-
-        Span<byte> modified = allocation.GetSpan();
-
-        if (tc.EqualityPatch != null)
-        {
-            tc.EqualityPatch(modified);
-            tc.EqualityPatch(unsigned);
-        }
-
-        //Make sure we don't have a signature
-        //Only compare from start up to the unsigned size since Mach Objects have padding we don't remove
-        Assert.Equal(modified[..unsigned.Length], unsigned.AsSpan());
-    }
-
-    [Theory][MemberData(nameof(GetTestCases))]
-    internal void TryRemoveSignature_FileWithoutSignatureShouldReturnFalse(TestCase tc)
-    {
-        CodeSignProvider provider = tc.ProviderFactory(new MemoryAllocation(File.ReadAllBytes(tc.Unsigned)));
-        Assert.False(provider.TryRemoveSignature(true));
-    }
-
-    [Theory][MemberData(nameof(GetTestCases))]
-    internal void ComputeHash(TestCase tc)
-    {
-        //MachObject does not support stable hashing, so we skip it.
-        if (tc.Signed.Contains("macho_unsigned.dat", StringComparison.Ordinal))
-            return;
-
-        CodeSignProvider provider = tc.ProviderFactory(new MemoryAllocation(File.ReadAllBytes(tc.Signed)));
-        string hash = Convert.ToHexString(provider.ComputeHash()).ToLowerInvariant();
-        Assert.Equal(tc.Hash, hash);
-    }
-
-    [Theory][MemberData(nameof(GetTestCases))]
-    internal async Task CreateSignature(TestCase tc)
-    {
-        CodeSignProvider provider = tc.ProviderFactory(new MemoryAllocation(await File.ReadAllBytesAsync(tc.Unsigned, TestContext.Current.CancellationToken)));
-        using X509Certificate2 certificate = Constants.GetCert();
-        Signature sig = provider.CreateSignature(new SignOptions { Certificate = certificate }, tc.FormatOptions);
-
-        await Verify(sig.SignedCms)
-              .UseFileName($"{nameof(CreateSignature)}-{Path.GetFileName(tc.Unsigned)}")
-              .UseDirectory("Verify/" + nameof(CodeSignProviderTests))
-              .DisableDiff()
-              .IgnoreMember("RawData"); //We don't want to save these to verify files, but the SigningTime extension also makes it change
-    }
-
-    [Theory][MemberData(nameof(GetTestCases))]
-    internal void CreateSignature_FileWithSignatureShouldThrow(TestCase tc)
-    {
-        CodeSignProvider provider = tc.ProviderFactory(new MemoryAllocation(File.ReadAllBytes(tc.Signed)));
-        using X509Certificate2 certificate = Constants.GetCert();
-        Assert.Throws<InvalidOperationException>(() => provider.CreateSignature(new SignOptions { Certificate = certificate }));
-    }
-
-    [Theory][MemberData(nameof(GetTestCases))]
-    internal async Task WriteSignature(TestCase tc)
-    {
-        byte[] unsigned = await File.ReadAllBytesAsync(tc.Unsigned, TestContext.Current.CancellationToken);
-        MemoryAllocation allocation = new MemoryAllocation(unsigned);
-        CodeSignProvider provider = tc.ProviderFactory(allocation);
-        using X509Certificate2 certificate = Constants.GetCert();
-        provider.WriteSignature(provider.CreateSignature(new SignOptions { Certificate = certificate }, tc.FormatOptions, signer =>
-        {
-            for (int i = signer.SignedAttributes.Count - 1; i >= 0; i--)
-            {
-                CryptographicAttributeObject attribute = signer.SignedAttributes[i];
-
-                //Remove Pkcs9SigningTime to avoid differences between test runs
-                if (attribute.Oid.Value == "1.2.840.113549.1.9.5")
-                    signer.SignedAttributes.Remove(attribute);
-            }
-        }));
-
-        byte[] actual = allocation.GetSpan().ToArray();
-
-        if (tc.HandlerType == typeof(PeFormatHandler))
-        {
-            int peHeaderOffset = ReadInt32LittleEndian(unsigned.AsSpan(0x3c, 4));
-            int checksumOffset = peHeaderOffset + 4 + 20 + 0x40;
-            unsigned.AsSpan(checksumOffset, 4).CopyTo(actual.AsSpan(checksumOffset));
-        }
-
-        await Verify(actual)
-              .UseFileName($"{nameof(WriteSignature)}-{Path.GetFileName(tc.Unsigned)}")
-              .UseDirectory("Verify/" + nameof(CodeSignProviderTests))
-              .DisableDiff()
-              .IgnoreMember("RawData");
-    }
-
-    [Theory][MemberData(nameof(GetTestCases))]
-    internal void WriteSignature_SignedFileShouldThrow(TestCase tc)
-    {
-        MemoryAllocation allocation = new MemoryAllocation(File.ReadAllBytes(tc.Signed));
-        CodeSignProvider provider = tc.ProviderFactory(allocation);
-        Assert.Throws<InvalidOperationException>(() => provider.WriteSignature(provider.CreateSignature(null!)));
-    }
-
-    [Fact]
-    public void WriteSignature_UpdatesPeChecksum()
-    {
-        byte[] unsigned = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/WinPe/exe_unsigned.dat"));
-        MemoryAllocation allocation = new MemoryAllocation(unsigned);
-        CodeSignProvider provider = new CodeSignProvider(new PeFormatHandler(), allocation, "exe_unsigned.dat");
-        using X509Certificate2 certificate = Constants.GetCert();
-
-        provider.WriteSignature(provider.CreateSignature(new SignOptions { Certificate = certificate }));
-
-        ReadOnlySpan<byte> signed = allocation.GetSpan();
-        int peHeaderOffset = ReadInt32LittleEndian(signed.Slice(0x3c, 4));
-        int checksumOffset = peHeaderOffset + 4 + 20 + 0x40;
-
-        uint checksum = ReadUInt32LittleEndian(signed.Slice(checksumOffset, 4));
-        Assert.NotEqual(0u, checksum);
-        Assert.Equal(ComputePeChecksum(signed, checksumOffset), checksum);
-    }
-
-    [Fact]
-    public void CreateProvider_FromFileAllowsUppercaseExtensions()
-    {
-        byte[] exe = new byte[255];
-        exe[0] = (byte)'M';
-        exe[1] = (byte)'Z';
-
-        CodeSignProvider provider = CodeSignProvider.FromData(exe, null, "UPPERCASE.EXE");
-        Assert.NotNull(provider);
-    }
-
     internal static TheoryData<TestCase> GetTestCases() =>
     [
         //MachO
@@ -313,5 +101,217 @@ public class CodeSignProviderTests
             WriteUInt32LittleEndian(data[(segCmdOffset + 28)..], 0U); // vmsize
             WriteUInt32LittleEndian(data[(segCmdOffset + 36)..], 0U); // filesize
         }
+    }
+
+    [Theory][MemberData(nameof(GetTestCases))]
+    internal void ComputeHash(TestCase tc)
+    {
+        //MachObject does not support stable hashing, so we skip it.
+        if (tc.Signed.Contains("macho_unsigned.dat", StringComparison.Ordinal))
+            return;
+
+        CodeSignProvider provider = tc.ProviderFactory(new MemoryAllocation(File.ReadAllBytes(tc.Signed)));
+        string hash = Convert.ToHexString(provider.ComputeHash()).ToLowerInvariant();
+        Assert.Equal(tc.Hash, hash);
+    }
+
+    [Fact]
+    public void CreateProvider_FromFileAllowsUppercaseExtensions()
+    {
+        byte[] exe = new byte[255];
+        exe[0] = (byte)'M';
+        exe[1] = (byte)'Z';
+
+        CodeSignProvider provider = CodeSignProvider.FromData(exe, null, "UPPERCASE.EXE");
+        Assert.NotNull(provider);
+    }
+
+    [Theory][MemberData(nameof(GetTestCases))]
+    internal async Task CreateSignature(TestCase tc)
+    {
+        CodeSignProvider provider = tc.ProviderFactory(new MemoryAllocation(await File.ReadAllBytesAsync(tc.Unsigned, TestContext.Current.CancellationToken)));
+        using X509Certificate2 certificate = Constants.GetCert();
+        Signature sig = provider.CreateSignature(new SignOptions { Certificate = certificate }, tc.FormatOptions);
+
+        await Verify(sig.SignedCms)
+              .UseFileName($"{nameof(CreateSignature)}-{Path.GetFileName(tc.Unsigned)}")
+              .UseDirectory("Verify/" + nameof(CodeSignProviderTests))
+              .DisableDiff()
+              .IgnoreMember("RawData"); //We don't want to save these to verify files, but the SigningTime extension also makes it change
+    }
+
+    [Theory][MemberData(nameof(GetTestCases))]
+    internal void CreateSignature_FileWithSignatureShouldThrow(TestCase tc)
+    {
+        CodeSignProvider provider = tc.ProviderFactory(new MemoryAllocation(File.ReadAllBytes(tc.Signed)));
+        using X509Certificate2 certificate = Constants.GetCert();
+        Assert.Throws<InvalidOperationException>(() => provider.CreateSignature(new SignOptions { Certificate = certificate }));
+    }
+
+    [Theory]
+    [InlineData(".env")]
+    [InlineData(".bashrc")]
+    public void FromData_WithDotFileName_DoesNotTreatNameAsExtension(string fileName)
+    {
+        byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"));
+
+        CodeSignProvider provider = CodeSignProvider.FromData(data, fileName: fileName);
+
+        Assert.False(provider.HasSignature());
+    }
+
+    [Theory][MemberData(nameof(GetTestCases))]
+    internal async Task GetSignature(TestCase tc)
+    {
+        CodeSignProvider provider = tc.ProviderFactory(new MemoryAllocation(await File.ReadAllBytesAsync(tc.Signed, TestContext.Current.CancellationToken)));
+        SignedCms? info = provider.GetSignature();
+        Assert.NotNull(info);
+
+        await Verify(info)
+              .UseFileName($"{nameof(GetSignature)}-{Path.GetFileName(tc.Signed)}")
+              .UseDirectory("Verify/" + nameof(CodeSignProviderTests))
+              .DisableDiff()
+              .IgnoreMember("RawData");
+    }
+
+    [Theory][MemberData(nameof(GetTestCases))]
+    internal void GetSignature_UnsignedFileShouldReturnNull(TestCase tc)
+    {
+        CodeSignProvider provider = tc.ProviderFactory(new MemoryAllocation(File.ReadAllBytes(tc.Unsigned)));
+        Assert.Null(provider.GetSignature());
+    }
+
+    [Theory][MemberData(nameof(GetTestCases))]
+    internal void HasSignature(TestCase tc)
+    {
+        CodeSignProvider provider = tc.ProviderFactory(new MemoryAllocation(File.ReadAllBytes(tc.Signed)));
+        Assert.True(provider.HasSignature());
+
+        CodeSignProvider provider2 = tc.ProviderFactory(new MemoryAllocation(File.ReadAllBytes(tc.Unsigned)));
+        Assert.False(provider2.HasSignature());
+    }
+
+    [Theory][MemberData(nameof(GetTestCases))]
+    internal void HasValidSignature(TestCase tc)
+    {
+        byte[] signed = File.ReadAllBytes(tc.Signed);
+        CodeSignProvider provider = tc.ProviderFactory(new MemoryAllocation(signed));
+
+        SignedCms? sig = provider.GetSignature();
+        Assert.NotNull(sig);
+
+        Assert.True(provider.HasValidSignature(sig));
+
+        //Modify the file to break the signature
+        signed[10] = 255;
+
+        Assert.False(provider.HasValidSignature(sig));
+    }
+
+    [Fact]
+    public void HasValidSignatureRejectsCmsThatIsNotEmbedded()
+    {
+        byte[] image = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Signed/WinPe/exe_signed.dat"));
+        CodeSignProvider provider = CodeSignProvider.FromData(image, fileName: "test.exe");
+        SignedCms signature = Assert.Single(provider.GetSignatures());
+        signature.SignerInfos[0].AddUnsignedAttribute(new Pkcs9SigningTime(DateTime.UtcNow));
+        signature.CheckSignature(true);
+        Assert.False(provider.HasValidSignature(signature));
+    }
+
+    [Theory][MemberData(nameof(GetTestCases))]
+    internal void TryRemoveSignature(TestCase tc)
+    {
+        MemoryAllocation allocation = new MemoryAllocation(File.ReadAllBytes(tc.Signed));
+        CodeSignProvider provider = tc.ProviderFactory(allocation);
+
+        //Check that we have a signature - otherwise the test will be incorrect
+        Assert.NotNull(provider.GetSignature());
+
+        //Remove the signature
+        Assert.True(provider.TryRemoveSignature(true));
+
+        byte[] unsigned = File.ReadAllBytes(tc.Unsigned);
+
+        Span<byte> modified = allocation.GetSpan();
+
+        if (tc.EqualityPatch != null)
+        {
+            tc.EqualityPatch(modified);
+            tc.EqualityPatch(unsigned);
+        }
+
+        //Make sure we don't have a signature
+        //Only compare from start up to the unsigned size since Mach Objects have padding we don't remove
+        Assert.Equal(modified[..unsigned.Length], unsigned.AsSpan());
+    }
+
+    [Theory][MemberData(nameof(GetTestCases))]
+    internal void TryRemoveSignature_FileWithoutSignatureShouldReturnFalse(TestCase tc)
+    {
+        CodeSignProvider provider = tc.ProviderFactory(new MemoryAllocation(File.ReadAllBytes(tc.Unsigned)));
+        Assert.False(provider.TryRemoveSignature(true));
+    }
+
+    [Theory][MemberData(nameof(GetTestCases))]
+    internal async Task WriteSignature(TestCase tc)
+    {
+        byte[] unsigned = await File.ReadAllBytesAsync(tc.Unsigned, TestContext.Current.CancellationToken);
+        MemoryAllocation allocation = new MemoryAllocation(unsigned);
+        CodeSignProvider provider = tc.ProviderFactory(allocation);
+        using X509Certificate2 certificate = Constants.GetCert();
+        provider.WriteSignature(provider.CreateSignature(new SignOptions { Certificate = certificate }, tc.FormatOptions, signer =>
+        {
+            for (int i = signer.SignedAttributes.Count - 1; i >= 0; i--)
+            {
+                CryptographicAttributeObject attribute = signer.SignedAttributes[i];
+
+                //Remove Pkcs9SigningTime to avoid differences between test runs
+                if (attribute.Oid.Value == "1.2.840.113549.1.9.5")
+                    signer.SignedAttributes.Remove(attribute);
+            }
+        }));
+
+        byte[] actual = allocation.GetSpan().ToArray();
+
+        if (tc.HandlerType == typeof(PeFormatHandler))
+        {
+            int peHeaderOffset = ReadInt32LittleEndian(unsigned.AsSpan(0x3c, 4));
+            int checksumOffset = peHeaderOffset + 4 + 20 + 0x40;
+            unsigned.AsSpan(checksumOffset, 4).CopyTo(actual.AsSpan(checksumOffset));
+        }
+
+        await Verify(actual)
+              .UseFileName($"{nameof(WriteSignature)}-{Path.GetFileName(tc.Unsigned)}")
+              .UseDirectory("Verify/" + nameof(CodeSignProviderTests))
+              .DisableDiff()
+              .IgnoreMember("RawData");
+    }
+
+    [Theory][MemberData(nameof(GetTestCases))]
+    internal void WriteSignature_SignedFileShouldThrow(TestCase tc)
+    {
+        MemoryAllocation allocation = new MemoryAllocation(File.ReadAllBytes(tc.Signed));
+        CodeSignProvider provider = tc.ProviderFactory(allocation);
+        Assert.Throws<InvalidOperationException>(() => provider.WriteSignature(provider.CreateSignature(null!)));
+    }
+
+    [Fact]
+    public void WriteSignature_UpdatesPeChecksum()
+    {
+        byte[] unsigned = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/WinPe/exe_unsigned.dat"));
+        MemoryAllocation allocation = new MemoryAllocation(unsigned);
+        CodeSignProvider provider = new CodeSignProvider(new PeFormatHandler(), allocation, "exe_unsigned.dat");
+        using X509Certificate2 certificate = Constants.GetCert();
+
+        provider.WriteSignature(provider.CreateSignature(new SignOptions { Certificate = certificate }));
+
+        ReadOnlySpan<byte> signed = allocation.GetSpan();
+        int peHeaderOffset = ReadInt32LittleEndian(signed.Slice(0x3c, 4));
+        int checksumOffset = peHeaderOffset + 4 + 20 + 0x40;
+
+        uint checksum = ReadUInt32LittleEndian(signed.Slice(checksumOffset, 4));
+        Assert.NotEqual(0u, checksum);
+        Assert.Equal(ComputePeChecksum(signed, checksumOffset), checksum);
     }
 }

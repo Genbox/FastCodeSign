@@ -1,8 +1,9 @@
+using System.Globalization;
 using System.Runtime.Versioning;
+using System.Security;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using Genbox.FastCodeSign.Allocations;
 using Genbox.FastCodeSign.Enums;
 using Genbox.FastCodeSign.Handlers;
 using Genbox.FastCodeSign.MachObjects;
@@ -55,7 +56,7 @@ internal static class MacSigners
                 args.Add("--force-library-entitlements");
 
             if (tc.PageSize != null)
-                args.Add("--pagesize=" + tc.PageSize.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                args.Add("--pagesize=" + tc.PageSize.Value.ToString(CultureInfo.InvariantCulture));
 
             if (tc.Entitlements != null)
             {
@@ -91,6 +92,7 @@ internal static class MacSigners
             options.HashAlgorithm = tc.Hash;
 
         Entitlements? entitlements = null;
+
         if (tc.Entitlements != null)
         {
             entitlements = new Entitlements();
@@ -162,24 +164,48 @@ internal static class MacSigners
     internal static string OptionNames(MachObjectSigningFlags flags)
     {
         List<string> names = [];
-        if (flags.HasFlag(MachObjectSigningFlags.Kill)) names.Add("kill");
-        if (flags.HasFlag(MachObjectSigningFlags.Hard)) names.Add("hard");
-        if (flags.HasFlag(MachObjectSigningFlags.Host)) names.Add("host");
-        if (flags.HasFlag(MachObjectSigningFlags.Expires)) names.Add("expires");
-        if (flags.HasFlag(MachObjectSigningFlags.LibraryValidation)) names.Add("library");
-        if (flags.HasFlag(MachObjectSigningFlags.HardenedRuntime)) names.Add("runtime");
+        if (flags.HasFlag(MachObjectSigningFlags.Kill))
+            names.Add("kill");
+
+        if (flags.HasFlag(MachObjectSigningFlags.Hard))
+            names.Add("hard");
+
+        if (flags.HasFlag(MachObjectSigningFlags.Host))
+            names.Add("host");
+
+        if (flags.HasFlag(MachObjectSigningFlags.Expires))
+            names.Add("expires");
+
+        if (flags.HasFlag(MachObjectSigningFlags.LibraryValidation))
+            names.Add("library");
+
+        if (flags.HasFlag(MachObjectSigningFlags.HardenedRuntime))
+            names.Add("runtime");
+
         return string.Join(',', names);
     }
 
     internal static string PreserveNames(MachObjectPreserveMetadata preserve)
     {
         List<string> names = [];
-        if (preserve.HasFlag(MachObjectPreserveMetadata.Identifier)) names.Add("identifier");
-        if (preserve.HasFlag(MachObjectPreserveMetadata.Entitlements)) names.Add("entitlements");
-        if (preserve.HasFlag(MachObjectPreserveMetadata.Requirements)) names.Add("requirements");
-        if (preserve.HasFlag(MachObjectPreserveMetadata.Flags)) names.Add("flags");
-        if (preserve.HasFlag(MachObjectPreserveMetadata.Runtime)) names.Add("runtime");
-        if (preserve.HasFlag(MachObjectPreserveMetadata.LaunchConstraints)) names.Add("launch-constraints");
+        if (preserve.HasFlag(MachObjectPreserveMetadata.Identifier))
+            names.Add("identifier");
+
+        if (preserve.HasFlag(MachObjectPreserveMetadata.Entitlements))
+            names.Add("entitlements");
+
+        if (preserve.HasFlag(MachObjectPreserveMetadata.Requirements))
+            names.Add("requirements");
+
+        if (preserve.HasFlag(MachObjectPreserveMetadata.Flags))
+            names.Add("flags");
+
+        if (preserve.HasFlag(MachObjectPreserveMetadata.Runtime))
+            names.Add("runtime");
+
+        if (preserve.HasFlag(MachObjectPreserveMetadata.LaunchConstraints))
+            names.Add("launch-constraints");
+
         return string.Join(',', names);
     }
 
@@ -198,7 +224,7 @@ internal static class MacSigners
         sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n");
 
         foreach (Entitlement entitlement in entitlements)
-            sb.Append("\t<key>").Append(System.Security.SecurityElement.Escape(entitlement.Key)).Append("</key>\n\t").Append(entitlement.ToPlistValue()).Append('\n');
+            sb.Append("\t<key>").Append(SecurityElement.Escape(entitlement.Key)).Append("</key>\n\t").Append(entitlement.ToPlistValue()).Append('\n');
 
         sb.Append("</dict>\n</plist>\n");
         return sb.ToString();

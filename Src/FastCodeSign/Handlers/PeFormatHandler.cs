@@ -3,8 +3,8 @@ using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
-using Genbox.FastCodeSign.Extensions;
 using Genbox.FastCodeSign.Abstracts;
+using Genbox.FastCodeSign.Extensions;
 using Genbox.FastCodeSign.Internal;
 using Genbox.FastCodeSign.Internal.Extensions;
 using Genbox.FastCodeSign.Internal.Helpers;
@@ -209,6 +209,7 @@ public sealed class PeFormatHandler : IFormatHandler
     {
         SpcIndirectDataContent content;
         SpcLink link;
+
         try
         {
             content = SpcIndirectDataContent.Decode(signedCms.ContentInfo.Content);
@@ -222,7 +223,6 @@ public sealed class PeFormatHandler : IFormatHandler
             throw new InvalidDataException("The SpcPeImageData is malformed.", ex);
         }
 
-
         if (link.Moniker is not SpcSerializedObject moniker || !PageHashes.TryRead(moniker, OidHelper.OidToHashAlgorithm(content.DigestAlgorithm.Value!), out byte[] table, out HashAlgorithmName hash))
             return;
 
@@ -230,8 +230,7 @@ public sealed class PeFormatHandler : IFormatHandler
             throw new CryptographicException("The page hashes do not match the file content.");
     }
 
-    bool IFormatHandler.ExtractHashFromSignedCms(SignedCms signedCms, [NotNullWhen(true)]out byte[]? digest, out HashAlgorithmName algo)
-        => SpcIndirectDataContent.TryGetDigest(signedCms, out digest, out algo);
+    bool IFormatHandler.ExtractHashFromSignedCms(SignedCms signedCms, [NotNullWhen(true)]out byte[]? digest, out HashAlgorithmName algo) => SpcIndirectDataContent.TryGetDigest(signedCms, out digest, out algo);
 
     private static void ZeroSignature(Span<byte> data, WinPeContext context)
     {

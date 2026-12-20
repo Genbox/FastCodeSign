@@ -18,6 +18,7 @@ public sealed class SignerVerificationResult
             TimestampStatus = TimestampVerificationStatus.Untrusted;
         else
             TimestampStatus = TimestampVerificationStatus.Invalid;
+
         Diagnostic = diagnostic;
     }
 

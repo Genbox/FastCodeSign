@@ -86,8 +86,7 @@ internal static class Tampering
     ];
 
     /// <summary>Signed PE inputs: FastCodeSign signs each with RSA-2048 and SHA-256 before it is tampered with.</summary>
-    internal static IEnumerable<(string Name, string Extension, byte[] Signed)> PeInputs()
-        => PeCases.TamperInputs().Select(x => (x.Name, x.Extension, Signers.SignWithFastCodeSign(x.Data, x.Extension, SigningKeys.Get(KeyKind.Rsa2048), HashAlgorithmName.SHA256)));
+    internal static IEnumerable<(string Name, string Extension, byte[] Signed)> PeInputs() => PeCases.TamperInputs().Select(x => (x.Name, x.Extension, Signers.SignWithFastCodeSign(x.Data, x.Extension, SigningKeys.Get(KeyKind.Rsa2048), HashAlgorithmName.SHA256)));
 
     internal static IEnumerable<(string Name, string Extension, byte[] Signed)> ScriptInputs()
     {

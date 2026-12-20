@@ -95,11 +95,11 @@ internal static class PeCases
                 byte[] data = WindowsSigned(KeyKind.Rsa2048, HashAlgorithmName.SHA256);
                 for (int i = 0; i < count; i++)
                     data = Signers.SignWithWindows(data, ext, SigningKeys.Get(i == 0 ? KeyKind.Rsa3072 : KeyKind.EcdsaP256), i == 0 ? HashAlgorithmName.SHA384 : HashAlgorithmName.SHA256, append: true);
+
                 return data;
             }
 
-            SigningCase Timestamp(string name, Func<byte[]> input, int index = 0, HashAlgorithmName? timestampHash = null, KeyKind key = KeyKind.Rsa2048, Type? refuses = null)
-                => new SigningCase($"{prefix}/timestamp-signed/{name}", ext, input, key, HashAlgorithmName.SHA256, refuses, refuses != null, timestampHash ?? HashAlgorithmName.SHA256, TimestampIndex: index);
+            SigningCase Timestamp(string name, Func<byte[]> input, int index = 0, HashAlgorithmName? timestampHash = null, KeyKind key = KeyKind.Rsa2048, Type? refuses = null) => new SigningCase($"{prefix}/timestamp-signed/{name}", ext, input, key, HashAlgorithmName.SHA256, refuses, refuses != null, timestampHash ?? HashAlgorithmName.SHA256, TimestampIndex: index);
 
             foreach (HashAlgorithmName timestampHash in (HashAlgorithmName[])[HashAlgorithmName.SHA1, HashAlgorithmName.SHA256, HashAlgorithmName.SHA384, HashAlgorithmName.SHA512])
                 yield return Timestamp($"windows-signature-ts-{timestampHash.Name}", () => WindowsSigned(KeyKind.Rsa2048, HashAlgorithmName.SHA256), timestampHash: timestampHash);
@@ -119,8 +119,7 @@ internal static class PeCases
             yield return Timestamp("unsigned", () => Fixture(kind), refuses: typeof(InvalidOperationException));
 
             // Removing unsigned attributes and certificates, as signtool remove /u and /c do
-            SigningCase Remove(string name, Func<byte[]> input, SignatureParts parts, KeyKind key = KeyKind.Rsa2048, Type? refuses = null)
-                => new SigningCase($"{prefix}/remove/{name}", ext, input, key, HashAlgorithmName.SHA256, refuses, refuses != null, RemoveParts: parts);
+            SigningCase Remove(string name, Func<byte[]> input, SignatureParts parts, KeyKind key = KeyKind.Rsa2048, Type? refuses = null) => new SigningCase($"{prefix}/remove/{name}", ext, input, key, HashAlgorithmName.SHA256, refuses, refuses != null, RemoveParts: parts);
 
             byte[] ChainSigned(HashAlgorithmName? timestampHash) => Signers.SignWithWindows(Fixture(kind), ext, SigningKeys.Get(KeyKind.RsaChain), HashAlgorithmName.SHA256, timestampHash, SigningKeys.GetAdditionalCertificates(KeyKind.RsaChain));
 
@@ -172,9 +171,10 @@ internal static class PeCases
         {
             // The certificate table is data directory 4, so five is the fewest that can hold it
             yield return Rsa($"kinds/{kind}/data-directories-5", "." + kind, () => WithDataDirectories(Fixture(kind), 5));
+
             // With four, the certificate table is not a data directory. Windows writes it in the fifth entry anyway, leaves the count at four, and accepts the
             // result; FastCodeSign refuses the file.
-            yield return new SigningCase($"kinds/{kind}/data-directories-4", "." + kind, () => WithDataDirectories(Fixture(kind), 4), KeyKind.Rsa2048, HashAlgorithmName.SHA256, FastCodeSignRefuses: typeof(InvalidFileException));
+            yield return new SigningCase($"kinds/{kind}/data-directories-4", "." + kind, () => WithDataDirectories(Fixture(kind), 4), KeyKind.Rsa2048, HashAlgorithmName.SHA256, typeof(InvalidFileException));
         }
 
         // 4) Real-world files. Most already carry a Microsoft signature, which both signers replace.
@@ -221,8 +221,8 @@ internal static class PeCases
 
         // About 1 in 50 DLLs, 1 in 20 EXEs and 1 in 25 drivers
         return Sample(system32, "*.dll", 50)
-              .Concat(Sample(system32, "*.exe", 20))
-              .Concat(Sample(Path.Combine(system32, "drivers"), "*.sys", 25));
+               .Concat(Sample(system32, "*.exe", 20))
+               .Concat(Sample(Path.Combine(system32, "drivers"), "*.sys", 25));
     }
 
     private static string[] Sample(string dir, string pattern, uint oneIn)

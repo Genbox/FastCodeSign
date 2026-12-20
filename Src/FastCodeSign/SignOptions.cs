@@ -6,6 +6,8 @@ namespace Genbox.FastCodeSign;
 
 public sealed class SignOptions
 {
+    private HashAlgorithmName? _hashAlgorithm;
+
     /// <summary>
     /// The certificate to sign with. Null signs ad hoc, as codesign -s - does: a Mach-O file or bundle gets a CodeDirectory with the adhoc flag, an empty
     /// requirement set and no CMS, so it is identified only by its CDHash. Other formats need a certificate.
@@ -28,8 +30,6 @@ public sealed class SignOptions
 
     /// <summary>True when <see cref="HashAlgorithm" /> was set, as codesign's --digest-algorithm is given.</summary>
     internal bool HasHashAlgorithm => _hashAlgorithm != null;
-
-    private HashAlgorithmName? _hashAlgorithm;
 
     /// <summary>The optional RFC3161 timestamp configuration</summary>
     public TimestampOptions? Timestamp { get; set; }

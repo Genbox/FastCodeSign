@@ -7,5 +7,6 @@ public interface IAllocation
 
     /// <summary>Returns writable storage. Read-only allocations throw UnauthorizedAccessException.</summary>
     Span<byte> GetSpan();
+
     void SetLength(uint length);
 }

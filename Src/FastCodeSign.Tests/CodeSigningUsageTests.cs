@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Genbox.FastCodeSign.Allocations;
-using Genbox.FastCodeSign.Enums;
 using Genbox.FastCodeSign.Handlers;
 using Genbox.FastCodeSign.Models;
 using Genbox.FastCodeSign.Tests.Code;
@@ -16,6 +15,19 @@ public class CodeSigningUsageTests
 {
     private const string CodeSigning = "1.3.6.1.5.5.7.3.3";
     private const string ServerAuth = "1.3.6.1.5.5.7.3.1";
+
+    private static byte[] ReadUnsigned() => File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"));
+
+    private static X509Certificate2 CreateCertificate(string? usage)
+    {
+        using RSA key = RSA.Create(2048);
+        CertificateRequest request = new CertificateRequest($"CN=Usage {usage ?? "none"}", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+
+        if (usage != null)
+            request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid(usage)], false));
+
+        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+    }
 
     [Theory]
     [InlineData(null)]
@@ -46,6 +58,7 @@ public class CodeSigningUsageTests
             signer.Certificate = certificate;
             signer.Certificates.Add(certificate);
         });
+
         provider.WriteSignature(signature);
 
         CodeSignVerificationResult result = CodeSignProvider.FromData(allocation.GetSpan().ToArray(), new MachObjectFormatHandler()).VerifySignature(new CodeSignVerificationOptions
@@ -73,18 +86,5 @@ public class CodeSigningUsageTests
         });
 
         Assert.Equal(CertificateTrustStatus.Trusted, result.TrustStatus);
-    }
-
-    private static byte[] ReadUnsigned() => File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"));
-
-    private static X509Certificate2 CreateCertificate(string? usage)
-    {
-        using RSA key = RSA.Create(2048);
-        CertificateRequest request = new CertificateRequest($"CN=Usage {usage ?? "none"}", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-
-        if (usage != null)
-            request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid(usage)], false));
-
-        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
     }
 }

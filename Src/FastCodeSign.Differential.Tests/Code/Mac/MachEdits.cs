@@ -1,3 +1,4 @@
+using System.Text;
 using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace Genbox.FastCodeSign.Differential.Tests.Code.Mac;
@@ -31,7 +32,7 @@ internal static class MachEdits
         "@loader_path"u8.CopyTo(data.AsSpan(commandsEnd + 12, size - 12));
 
         WriteUInt32LittleEndian(data.AsSpan(16), commandCount + 1);
-        WriteUInt32LittleEndian(data.AsSpan(20), (uint)(commandsEnd + size - HeaderSize));
+        WriteUInt32LittleEndian(data.AsSpan(20), (uint)((commandsEnd + size) - HeaderSize));
         return data;
     }
 
@@ -62,7 +63,7 @@ internal static class MachEdits
 
         void Name(string name)
         {
-            System.Text.Encoding.ASCII.GetBytes(name).CopyTo(data, at);
+            Encoding.ASCII.GetBytes(name).CopyTo(data, at);
             at += 16;
         }
 
@@ -154,6 +155,7 @@ internal static class MachEdits
         foreach ((int offset, _, _) in Commands(data).Where(x => x.Command == SegmentCommand64))
         {
             uint sections = ReadUInt32LittleEndian(data.AsSpan(offset + 64));
+
             for (int i = 0; i < sections; i++)
             {
                 uint fileOffset = ReadUInt32LittleEndian(data.AsSpan(offset + 72 + (i * 80) + 48));

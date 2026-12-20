@@ -10,8 +10,6 @@ namespace Genbox.FastCodeSign.Tests;
 /// <summary><see cref="CodeSignVerificationOptions.SignatureIndex" /> verifies one signature alone, numbered as signtool verify /ds numbers them.</summary>
 public sealed class VerifySignatureIndexTests : IDisposable
 {
-    private const string NestedSignatureOid = "1.3.6.1.4.1.311.2.4.1";
-
     private readonly X509Certificate2 _first = CreateCertificate("CN=First");
     private readonly X509Certificate2 _second = CreateCertificate("CN=Second");
     private readonly X509Certificate2 _third = CreateCertificate("CN=Third");
@@ -23,34 +21,31 @@ public sealed class VerifySignatureIndexTests : IDisposable
         _third.Dispose();
     }
 
-    [Fact]
-    public void VerifiesEverySignatureByDefault()
-    {
-        CodeSignVerificationResult result = Verify(SignThree(), null);
+    private const string NestedSignatureOid = "1.3.6.1.4.1.311.2.4.1";
 
-        Assert.True(result.Success, result.Diagnostic);
-        Assert.Equal(3, result.Signers.Count);
+    private byte[] SignThree()
+    {
+        byte[] data = Sign(File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/WinPe/exe_unsigned.dat")), _first, ExistingSignatureBehavior.Fail);
+        data = Sign(data, _second, ExistingSignatureBehavior.Append);
+        return Sign(data, _third, ExistingSignatureBehavior.Append);
     }
 
-    [Theory]
-    [InlineData(0, "CN=First")]
-    [InlineData(1, "CN=Third")]
-    [InlineData(2, "CN=Second")]
-    public void VerifiesChosenSignatureAlone(int index, string subject)
+    private CodeSignVerificationResult Verify(byte[] data, int? index) => CodeSignProvider.FromData(data, fileName: "file.exe").VerifySignature(new CodeSignVerificationOptions
     {
-        CodeSignVerificationResult result = Verify(SignThree(), index);
+        TrustMode = X509ChainTrustMode.CustomRootTrust,
+        CustomTrustRoots = [_first, _second, _third],
+        RevocationMode = X509RevocationMode.NoCheck,
+        SignatureIndex = index
+    });
 
-        Assert.True(result.Success, result.Diagnostic);
-        Assert.Equal(subject, Assert.Single(result.Signers).Certificate!.Subject);
-    }
+    private static byte[] Sign(byte[] data, X509Certificate2 certificate, ExistingSignatureBehavior behavior) => CodeSign.SignData(data, new SignOptions { Certificate = certificate, ExistingSignatureBehavior = behavior }, "file.exe").ToArray();
 
-    [Fact]
-    public void ReportsMissingSignatureAsNotSigned()
+    private static X509Certificate2 CreateCertificate(string subject)
     {
-        CodeSignVerificationResult result = Verify(SignThree(), 3);
-
-        Assert.Equal(SignatureIntegrityStatus.NotSigned, result.IntegrityStatus);
-        Assert.Empty(result.Signers);
+        using RSA key = RSA.Create(2048);
+        CertificateRequest request = new CertificateRequest(subject, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.3")], false));
+        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(10));
     }
 
     [Fact]
@@ -82,29 +77,33 @@ public sealed class VerifySignatureIndexTests : IDisposable
     [Fact]
     public void RefusesNegativeIndex() => Assert.Throws<ArgumentOutOfRangeException>(static () => new CodeSignVerificationOptions { SignatureIndex = -1 });
 
-    private byte[] SignThree()
+    [Fact]
+    public void ReportsMissingSignatureAsNotSigned()
     {
-        byte[] data = Sign(File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/WinPe/exe_unsigned.dat")), _first, ExistingSignatureBehavior.Fail);
-        data = Sign(data, _second, ExistingSignatureBehavior.Append);
-        return Sign(data, _third, ExistingSignatureBehavior.Append);
+        CodeSignVerificationResult result = Verify(SignThree(), 3);
+
+        Assert.Equal(SignatureIntegrityStatus.NotSigned, result.IntegrityStatus);
+        Assert.Empty(result.Signers);
     }
 
-    private CodeSignVerificationResult Verify(byte[] data, int? index) => CodeSignProvider.FromData(data, fileName: "file.exe").VerifySignature(new CodeSignVerificationOptions
+    [Theory]
+    [InlineData(0, "CN=First")]
+    [InlineData(1, "CN=Third")]
+    [InlineData(2, "CN=Second")]
+    public void VerifiesChosenSignatureAlone(int index, string subject)
     {
-        TrustMode = X509ChainTrustMode.CustomRootTrust,
-        CustomTrustRoots = [_first, _second, _third],
-        RevocationMode = X509RevocationMode.NoCheck,
-        SignatureIndex = index
-    });
+        CodeSignVerificationResult result = Verify(SignThree(), index);
 
-    private static byte[] Sign(byte[] data, X509Certificate2 certificate, ExistingSignatureBehavior behavior)
-        => CodeSign.SignData(data, new SignOptions { Certificate = certificate, ExistingSignatureBehavior = behavior }, "file.exe").ToArray();
+        Assert.True(result.Success, result.Diagnostic);
+        Assert.Equal(subject, Assert.Single(result.Signers).Certificate!.Subject);
+    }
 
-    private static X509Certificate2 CreateCertificate(string subject)
+    [Fact]
+    public void VerifiesEverySignatureByDefault()
     {
-        using RSA key = RSA.Create(2048);
-        CertificateRequest request = new CertificateRequest(subject, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.3")], false));
-        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(10));
+        CodeSignVerificationResult result = Verify(SignThree(), null);
+
+        Assert.True(result.Success, result.Diagnostic);
+        Assert.Equal(3, result.Signers.Count);
     }
 }

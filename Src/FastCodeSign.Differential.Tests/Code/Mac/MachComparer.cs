@@ -1,7 +1,8 @@
 using System.Formats.Asn1;
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
-using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace Genbox.FastCodeSign.Differential.Tests.Code.Mac;
@@ -11,7 +12,7 @@ namespace Genbox.FastCodeSign.Differential.Tests.Code.Mac;
 /// and with it the signature value, which each side's own key must verify.
 /// codesign writes the CMS in BER with indefinite lengths, so the CMS is compared by value.
 /// </summary>
-[System.Runtime.Versioning.SupportedOSPlatform("macos")]
+[SupportedOSPlatform("macos")]
 internal static class MachComparer
 {
     private const string SigningTimeOid = "1.2.840.113549.1.9.5";
@@ -20,7 +21,6 @@ internal static class MachComparer
     private const string CdHashesPlistOid = "1.2.840.113635.100.9.1";
     private const string CdHashesOid = "1.2.840.113635.100.9.2";
     private const int CmsSizeEstimate = 18000;
-
 
     internal static List<string> Compare(byte[] codesign, byte[] ours, MachCase tc)
     {
@@ -78,6 +78,7 @@ internal static class MachComparer
     {
         int signature = BigEndianSignatureOffset(codesign);
         int mismatch = codesign.AsSpan().CommonPrefixLength(ours);
+
         if (mismatch < signature || codesign.Length != ours.Length)
         {
             diffs.Add($"The big-endian outputs differ from offset {mismatch}, before the signature at {signature} (codesign {codesign.Length} bytes, FastCodeSign {ours.Length})");
@@ -121,6 +122,7 @@ internal static class MachComparer
             return blobs;
 
         uint count = ReadUInt32BigEndian(data.AsSpan(superBlob + 8));
+
         for (int i = 0; i < count; i++)
         {
             int entry = superBlob + 12 + (i * 8);
@@ -164,6 +166,7 @@ internal static class MachComparer
     private static void CheckZeroGaps(List<string> diffs, string side, byte[] data, MachLayout.FatEntry[] entries)
     {
         int position = MachLayout.FatHeaderSize(data);
+
         foreach (MachLayout.FatEntry e in entries.OrderBy(x => x.Offset))
         {
             if (data.AsSpan(position, (int)e.Offset - position).ContainsAnyExcept((byte)0))
@@ -183,7 +186,7 @@ internal static class MachComparer
         if (c.CpuType != o.CpuType || c.CpuSubType != o.CpuSubType || c.FileType != o.FileType)
             diffs.Add($"{name}: FastCodeSign's slice is {o.Name} of file type {o.FileType}, codesign's of file type {c.FileType}");
 
-        if (c.Signature is not { } cs || o.Signature is not { } os)
+        if (c.Signature is not {} cs || o.Signature is not {} os)
         {
             diffs.Add($"{name} signature: codesign {(c.Signature == null ? "none" : "signed")}, FastCodeSign {(o.Signature == null ? "none" : "signed")}");
             return;
@@ -357,8 +360,6 @@ internal static class MachComparer
             diffs.Add($"{name} signature space is not zero after the SuperBlob");
     }
 
-    private sealed record CodeDirectoryContext(HashSet<int> PatchedOffsets);
-
     private static void CompareCodeDirectory(List<string> diffs, string name, byte[] c, byte[] o, CodeDirectoryContext ctx)
     {
         CodeDirectory cd = CodeDirectory.Read(c);
@@ -485,7 +486,7 @@ internal static class MachComparer
     /// <summary>Both use SHA-256, with NULL parameters.</summary>
     private static void CompareDigest(List<string> diffs, string name, CmsComparer.AlgorithmId c, CmsComparer.AlgorithmId o)
     {
-        bool parametersEqual = c.Parameters.AsSpan().SequenceEqual(o.Parameters) && (c.Parameters == null) == (o.Parameters == null);
+        bool parametersEqual = c.Parameters.AsSpan().SequenceEqual(o.Parameters) && c.Parameters == null == (o.Parameters == null);
         if (!parametersEqual || c.Oid != o.Oid)
             diffs.Add($"{name}: codesign {Describe(c)}, FastCodeSign {Describe(o)}");
     }
@@ -494,6 +495,7 @@ internal static class MachComparer
     private static void CheckSelf(List<string> diffs, string name, byte[] cms, MachLayout.Blob[] blobs)
     {
         MachLayout.Blob? directory = blobs.FirstOrDefault(x => x.Slot == 0);
+
         if (directory == null)
         {
             diffs.Add($"{name}: there is no CodeDirectory in slot 0");
@@ -662,6 +664,8 @@ internal static class MachComparer
         _ => oid
     };
 
+    private sealed record CodeDirectoryContext(HashSet<int> PatchedOffsets);
+
     /// <summary>The fields of a CodeDirectory, by the version that adds each one (cs_blobs.h).</summary>
     private sealed record CodeDirectory((string Name, object Value)[] Fields, string Identifier, string? TeamId, byte[][] SpecialSlots, byte[][] CodeSlots, uint Version, uint Flags, byte HashSize, byte HashType, byte PageSizeLog2)
     {
@@ -696,11 +700,20 @@ internal static class MachComparer
             ];
 
             uint teamOffset = version >= 0x20200 ? ReadUInt32BigEndian(d[48..]) : 0;
-            if (version >= 0x20100) fields.Add(("scatterOffset", ReadUInt32BigEndian(d[44..])));
-            if (version >= 0x20200) fields.Add(("teamOffset", teamOffset));
-            if (version >= 0x20300) fields.AddRange([("spare3", ReadUInt32BigEndian(d[52..])), ("codeLimit64", ReadUInt64BigEndian(d[56..]))]);
-            if (version >= 0x20400) fields.AddRange([("execSegBase", ReadUInt64BigEndian(d[64..])), ("execSegLimit", ReadUInt64BigEndian(d[72..])), ("execSegFlags", $"0x{ReadUInt64BigEndian(d[80..]):X}")]);
-            if (version >= 0x20500) fields.AddRange([("runtime", $"0x{ReadUInt32BigEndian(d[88..]):X}"), ("preEncryptOffset", ReadUInt32BigEndian(d[92..]))]);
+            if (version >= 0x20100)
+                fields.Add(("scatterOffset", ReadUInt32BigEndian(d[44..])));
+
+            if (version >= 0x20200)
+                fields.Add(("teamOffset", teamOffset));
+
+            if (version >= 0x20300)
+                fields.AddRange([("spare3", ReadUInt32BigEndian(d[52..])), ("codeLimit64", ReadUInt64BigEndian(d[56..]))]);
+
+            if (version >= 0x20400)
+                fields.AddRange([("execSegBase", ReadUInt64BigEndian(d[64..])), ("execSegLimit", ReadUInt64BigEndian(d[72..])), ("execSegFlags", $"0x{ReadUInt64BigEndian(d[80..]):X}")]);
+
+            if (version >= 0x20500)
+                fields.AddRange([("runtime", $"0x{ReadUInt32BigEndian(d[88..]):X}"), ("preEncryptOffset", ReadUInt32BigEndian(d[92..]))]);
 
             string identifier = ReadString(d, identOffset);
             string? teamId = teamOffset == 0 ? null : ReadString(d, teamOffset);
@@ -719,7 +732,7 @@ internal static class MachComparer
         private static string ReadString(ReadOnlySpan<byte> d, uint offset)
         {
             ReadOnlySpan<byte> s = d[(int)offset..];
-            return System.Text.Encoding.UTF8.GetString(s[..s.IndexOf((byte)0)]);
+            return Encoding.UTF8.GetString(s[..s.IndexOf((byte)0)]);
         }
     }
 }

@@ -6,7 +6,6 @@ using Genbox.FastCodeSign.Abstracts;
 using Genbox.FastCodeSign.Allocations;
 using Genbox.FastCodeSign.Enums;
 using Genbox.FastCodeSign.Extensions;
-using Genbox.FastCodeSign.Handlers;
 using Genbox.FastCodeSign.Internal;
 using Genbox.FastCodeSign.Internal.Helpers;
 using Genbox.FastCodeSign.Internal.WinPe;
@@ -175,6 +174,7 @@ public class CodeSignProvider
                 return new CodeSignVerificationResult(SignatureIntegrityStatus.Invalid, CertificateTrustStatus.NotChecked, [], "The signature is empty.");
 
             SignedCms[] signatures = new SignedCms[signatureBytes.Count];
+
             for (int i = 0; i < signatures.Length; i++)
             {
                 SignedCms signedCms = DecodeSignature(context, data, signatureBytes[i], i);
@@ -211,6 +211,7 @@ public class CodeSignProvider
         CertificateTrustStatus trustStatus = signers.Count != 0 && signers.TrueForAll(static signer => signer.TrustStatus == CertificateTrustStatus.Trusted)
             ? CertificateTrustStatus.Trusted
             : CertificateTrustStatus.Untrusted;
+
         // A timestamp that is present but does not verify makes the signature invalid, as WinVerifyTrust does: it is evidence of tampering.
         // A missing timestamp does not, and an untrusted timestamp authority is a trust problem, not an integrity one.
         TimestampVerificationResult? brokenTimestamp = signers.SelectMany(static signer => signer.Timestamps).FirstOrDefault(static timestamp => timestamp.Status == TimestampVerificationStatus.Invalid);
@@ -359,7 +360,7 @@ public class CodeSignProvider
         {
             byte[][] signers = signedCms.SignerInfos.Cast<SignerInfo>().Select(static x => x.Certificate?.RawData).OfType<byte[]>().ToArray();
 
-            foreach (X509Certificate2 certificate in signedCms.Certificates.Cast<X509Certificate2>().ToArray())
+            foreach (X509Certificate2 certificate in signedCms.Certificates.ToArray())
             {
                 if (!signers.Any(x => x.AsSpan().SequenceEqual(certificate.RawData)))
                     signedCms.RemoveCertificate(certificate);
@@ -411,6 +412,7 @@ public class CodeSignProvider
 
         // Windows numbers each nested signature with a signed PKCS #9 sequenceNumber attribute (RFC 2985 section 5.6), counting from 1
         Action<CmsSigner>? configureSigner = null;
+
         if (appendTo != null)
         {
             int sequenceNumber = appendTo.SignerInfos[0].UnsignedAttributes.Cast<CryptographicAttributeObject>().Where(x => x.Oid.Value == OidConstants.MsNestedSignature).Sum(x => x.Values.Count) + 1;
@@ -423,6 +425,7 @@ public class CodeSignProvider
         Signature signature = appendTo != null ? CreateNestedSignature(signOptions, formatOptions, configureSigner) : CreateSignature(signOptions, formatOptions, configureSigner);
         if (signOptions.Timestamp != null)
             await signature.ApplyTimestampAsync(signOptions.Timestamp, cancellationToken).ConfigureAwait(false);
+
         cancellationToken.ThrowIfCancellationRequested();
 
         // Like signtool /as, add the new signature to the unsigned Ms-SpcNestedSignature attribute of the first signer, which its signature does not cover.
@@ -454,6 +457,7 @@ public class CodeSignProvider
             throw new ArgumentOutOfRangeException(nameof(signatureIndex), signatureIndex, $"The file has {nested.Length + 1} signatures.");
 
         SignedCms target = signedCms;
+
         if (signatureIndex > 0)
         {
             target = new SignedCms();
@@ -492,6 +496,7 @@ public class CodeSignProvider
         {
             if (!tag.HasSameClassAndValue(Asn1Tag.Sequence))
                 throw new InvalidDataException("The ASN.1 structure is invalid");
+
             if (signatureBytes.Length != bytesConsumed)
                 throw new InvalidDataException("There is trailing data after the ASN.1 structure");
         }

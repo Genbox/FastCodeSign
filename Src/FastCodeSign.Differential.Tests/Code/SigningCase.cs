@@ -23,9 +23,6 @@ namespace Genbox.FastCodeSign.Differential.Tests.Code;
 /// </param>
 internal sealed record SigningCase(string Id, string Extension, Func<byte[]> Input, KeyKind Key, HashAlgorithmName Hash, Type? FastCodeSignRefuses = null, bool BothRefuse = false, HashAlgorithmName? TimestampHash = null, bool Append = false, int? TimestampIndex = null, string? Description = null, Uri? DescriptionUrl = null, bool PageHashes = false, SignatureParts? RemoveParts = null)
 {
-    /// <summary>True when the case edits an existing signature instead of signing.</summary>
-    internal bool IsEdit => TimestampIndex != null || RemoveParts != null;
-
     /// <summary>File digest and timestamp digest pairs: equal, weaker and stronger timestamp digests, with RSA and ECDSA signers.</summary>
     internal static readonly (KeyKind Key, HashAlgorithmName Hash, HashAlgorithmName TimestampHash)[] TimestampMatrix =
     [
@@ -50,6 +47,9 @@ internal sealed record SigningCase(string Id, string Extension, Func<byte[]> Inp
         (KeyKind.EcdsaP256, HashAlgorithmName.SHA256),
         (KeyKind.EcdsaP384, HashAlgorithmName.SHA384)
     ];
+
+    /// <summary>True when the case edits an existing signature instead of signing.</summary>
+    internal bool IsEdit => TimestampIndex != null || RemoveParts != null;
 
     public override string ToString() => Id;
 }

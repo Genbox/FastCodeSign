@@ -23,10 +23,10 @@ public class AppBundleContext : IContext
     /// <summary>True for a shallow bundle, where the resources are not in a separate Resources directory.</summary>
     public required bool IsShallow { get; init; }
 
-    public bool IsSigned { get; private init; }
-
     /// <summary>True for a versioned bundle (such as a framework), which is sealed in Versions/Current.</summary>
     internal bool IsVersioned { get; private init; }
+
+    public bool IsSigned { get; private init; }
 
     public static bool IsBundlePath(string bundlePath) => Directory.Exists(bundlePath) && TryGetLayout(Path.GetFullPath(bundlePath), out _, out string? infoPlist, out _, out _) && File.Exists(infoPlist);
 
@@ -214,7 +214,7 @@ public class AppBundleContext : IContext
     }
 
     /// <summary>Finds the sealed directory and Info.plist the same way Apple's BundleDiskRep does: Contents first, then Versions/Current, then the bundle root.</summary>
-    private static bool TryGetLayout(string bundlePath, [NotNullWhen(true)] out string? contents, [NotNullWhen(true)] out string? infoPlist, [NotNullWhen(true)] out string? executableDir, out bool isShallow)
+    private static bool TryGetLayout(string bundlePath, [NotNullWhen(true)]out string? contents, [NotNullWhen(true)]out string? infoPlist, [NotNullWhen(true)]out string? executableDir, out bool isShallow)
     {
         isShallow = false;
         contents = Path.Combine(bundlePath, "Contents");

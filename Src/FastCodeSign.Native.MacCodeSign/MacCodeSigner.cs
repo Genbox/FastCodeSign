@@ -74,14 +74,29 @@ public static class MacCodeSigner
         finally
         {
             // release in reverse acquisition order
-            if (cfError != IntPtr.Zero) CFRelease(cfError);
-            if (signer != IntPtr.Zero) CFRelease(signer);
-            if (signerParams != IntPtr.Zero) CFRelease(signerParams);
-            if (staticCode != IntPtr.Zero) CFRelease(staticCode);
-            if (cfUrl != IntPtr.Zero) CFRelease(cfUrl);
-            if (importItems != IntPtr.Zero) CFRelease(importItems);
-            if (importOptions != IntPtr.Zero) CFRelease(importOptions);
-            if (pkcs12Data != IntPtr.Zero) CFRelease(pkcs12Data);
+            if (cfError != IntPtr.Zero)
+                CFRelease(cfError);
+
+            if (signer != IntPtr.Zero)
+                CFRelease(signer);
+
+            if (signerParams != IntPtr.Zero)
+                CFRelease(signerParams);
+
+            if (staticCode != IntPtr.Zero)
+                CFRelease(staticCode);
+
+            if (cfUrl != IntPtr.Zero)
+                CFRelease(cfUrl);
+
+            if (importItems != IntPtr.Zero)
+                CFRelease(importItems);
+
+            if (importOptions != IntPtr.Zero)
+                CFRelease(importOptions);
+
+            if (pkcs12Data != IntPtr.Zero)
+                CFRelease(pkcs12Data);
         }
     }
 

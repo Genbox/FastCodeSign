@@ -55,6 +55,12 @@ internal sealed class TimestampAuthority : IDisposable
     /// <summary>The self-signed TSA certificate. Verifiers must trust it as a root.</summary>
     internal X509Certificate2 Certificate { get; }
 
+    public void Dispose()
+    {
+        _listener.Dispose();
+        Certificate.Dispose();
+    }
+
     /// <summary>
     /// Serves until the process exits. Each connection carries one request and is closed after the response. Requests are handled one at a time:
     /// they are small and local, and a timeout keeps a stalled client from blocking the others for long.
@@ -121,6 +127,7 @@ internal sealed class TimestampAuthority : IDisposable
         }
 
         int headerEnd;
+
         while ((headerEnd = IndexOf(data, "\r\n\r\n"u8, 0)) < 0)
         {
             if (!Fill((int)data.Length + 1))
@@ -149,6 +156,7 @@ internal sealed class TimestampAuthority : IDisposable
         while (true)
         {
             int lineEnd;
+
             while ((lineEnd = IndexOf(data, "\r\n"u8, position)) < 0)
             {
                 if (!Fill((int)data.Length + 1))
@@ -175,12 +183,6 @@ internal sealed class TimestampAuthority : IDisposable
         return index < 0 ? -1 : index + start;
     }
 
-    public void Dispose()
-    {
-        _listener.Dispose();
-        Certificate.Dispose();
-    }
-
     /// <summary>
     /// Re-encodes a TimeStampReq in DER. codesign encodes certReq TRUE as 0x01, which BER allows but DER does not, and .NET decodes requests as DER only.
     /// TimeStampReq ::= SEQUENCE { version, messageImprint, reqPolicy OID OPTIONAL, nonce INTEGER OPTIONAL, certReq BOOLEAN DEFAULT FALSE, extensions [0] OPTIONAL }
@@ -192,6 +194,7 @@ internal sealed class TimestampAuthority : IDisposable
         outer.ThrowIfNotEmpty();
 
         AsnWriter writer = new AsnWriter(AsnEncodingRules.DER);
+
         using (writer.PushSequence())
         {
             writer.WriteInteger(sequence.ReadInteger());
@@ -245,6 +248,7 @@ internal sealed class TimestampAuthority : IDisposable
             DigestAlgorithm = new Oid("2.16.840.1.101.3.4.2.1"),
             IncludeOption = X509IncludeOption.EndCertOnly
         };
+
         signer.SignedAttributes.Add(new Pkcs9SigningTime(_time.UtcDateTime));
 
         SignedCms reply = new SignedCms(new ContentInfo(signature));
@@ -260,6 +264,7 @@ internal sealed class TimestampAuthority : IDisposable
             throw new InvalidDataException("The body is not a TimeStampReq.");
 
         ReadOnlyMemory<byte>? nonce = request.GetNonce();
+
         // RFC 3161 section 2.4.2: the policy is the requested one when the TSA accepts it. codesign requests 1.2.3.4.5.6, FastCodeSign and Windows request none.
         Rfc3161TimestampTokenInfo info = new Rfc3161TimestampTokenInfo(request.RequestedPolicyId ?? new Oid(PolicyOid), request.HashAlgorithmId, request.GetMessageHash(), BigInteger.One.ToByteArray(), _time, nonce: nonce);
 
@@ -277,12 +282,14 @@ internal sealed class TimestampAuthority : IDisposable
             // RFC 3161 section 2.4.1: the certificate is included only when the request asks for it
             IncludeOption = request.RequestSignerCertificate ? X509IncludeOption.EndCertOnly : X509IncludeOption.None
         };
+
         signer.SignedAttributes.Add(new AsnEncodedData("1.2.840.113549.1.9.16.2.47", ess.Encode()));
 
         SignedCms token = new SignedCms(new ContentInfo(new Oid("1.2.840.113549.1.9.16.1.4"), info.Encode()));
         token.ComputeSignature(signer, true);
 
         AsnWriter writer = new AsnWriter(AsnEncodingRules.DER);
+
         using (writer.PushSequence())
         {
             using (writer.PushSequence())

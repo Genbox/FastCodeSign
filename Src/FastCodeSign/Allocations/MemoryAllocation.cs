@@ -10,8 +10,6 @@ public sealed class MemoryAllocation(Memory<byte> data) : IAllocation
 
     internal Memory<byte> Data => _data;
 
-    internal void ReplaceWith(MemoryAllocation completed) => _data = completed._data;
-
     public Span<byte> GetSpan() => _data.Span;
 
     public void SetLength(uint length)
@@ -23,4 +21,6 @@ public sealed class MemoryAllocation(Memory<byte> data) : IAllocation
         _data[..copyLen].CopyTo(newArr);
         _data = newArr;
     }
+
+    internal void ReplaceWith(MemoryAllocation completed) => _data = completed._data;
 }

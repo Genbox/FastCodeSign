@@ -6,8 +6,8 @@ namespace Genbox.FastCodeSign.Benchmarks;
 [MemoryDiagnoser]
 public class SigningBenchmarks
 {
-    private byte[] _image = null!;
     private X509Certificate2 _certificate = null!;
+    private byte[] _image = null!;
 
     [Params(1, 16)]
     public int SizeMiB { get; set; }

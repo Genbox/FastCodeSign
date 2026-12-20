@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Security;
+
 namespace Genbox.FastCodeSign.Differential.Tests.Code.Mac;
 
 /// <summary>An entitlement and its value: a bool, string, string array or int, the types FastCodeSign's <see cref="MachObjects.Entitlements" /> takes.</summary>
@@ -10,10 +13,10 @@ internal sealed record Entitlement(string Key, object Value)
     {
         true => "<true/>",
         false => "<false/>",
-        string s => $"<string>{System.Security.SecurityElement.Escape(s)}</string>",
-        int i => $"<integer>{i.ToString(System.Globalization.CultureInfo.InvariantCulture)}</integer>",
+        string s => $"<string>{SecurityElement.Escape(s)}</string>",
+        int i => $"<integer>{i.ToString(CultureInfo.InvariantCulture)}</integer>",
         string[] { Length: 0 } => "<array/>",
-        string[] a => $"<array>\n\t\t{string.Join("\n\t\t", a.Select(x => $"<string>{System.Security.SecurityElement.Escape(x)}</string>"))}\n\t</array>",
+        string[] a => $"<array>\n\t\t{string.Join("\n\t\t", a.Select(x => $"<string>{SecurityElement.Escape(x)}</string>"))}\n\t</array>",
         _ => throw new NotSupportedException(Value.GetType().Name)
     };
 }

@@ -2,7 +2,6 @@ using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
-using Genbox.FastCodeSign.Allocations;
 using Genbox.FastCodeSign.Enums;
 using Genbox.FastCodeSign.Handlers;
 using Genbox.FastCodeSign.Misc;
@@ -27,10 +26,16 @@ internal static class Signers
         File.WriteAllBytes(path, input);
 
         using AsymmetricAlgorithm key = SigningKeys.GetPrivateKey(certificate);
+
         try
         {
             TimeStampConfiguration? timestamp = timestampHash is HashAlgorithmName th ? new TimeStampConfiguration(TimestampAuthority.Instance.Url, th, timestampType) : null;
-            ScriptHost.Run(extension, () => { AuthenticodeSigner.SignFile(path, certificate, key, hash, timestamp, intermediates is { Count: > 0 } ? intermediates : null, append, description, descriptionUrl, pageHashes); return 0; });
+            ScriptHost.Run(extension, () =>
+            {
+                AuthenticodeSigner.SignFile(path, certificate, key, hash, timestamp, intermediates is { Count: > 0 } ? intermediates : null, append, description, descriptionUrl, pageHashes);
+                return 0;
+            });
+
             return File.ReadAllBytes(path);
         }
         finally
@@ -53,6 +58,7 @@ internal static class Signers
             AdditionalCertificates = intermediates,
             HashAlgorithm = hash,
             ExistingSignatureBehavior = append ? ExistingSignatureBehavior.Append : ExistingSignatureBehavior.Replace,
+
             // Windows sends its timestamp request without a nonce, so send the same request
             Timestamp = timestampHash is HashAlgorithmName th ? new TimestampOptions { TimestampAuthorityUri = TimestampAuthority.Instance.Url, HashAlgorithm = th, UseNonce = false } : null
         };
@@ -75,7 +81,12 @@ internal static class Signers
         try
         {
             byte[][]? keep = (parts & SignatureParts.Certificates) != SignatureParts.None ? [.. cms.SignerInfos.Cast<SignerInfo>().Select(x => x.Certificate!.RawData)] : null;
-            ScriptHost.Run(extension, () => { AuthenticodeEditor.RemoveSignatureParts(path, (parts & SignatureParts.UnsignedAttributes) != SignatureParts.None, keep); return 0; });
+            ScriptHost.Run(extension, () =>
+            {
+                AuthenticodeEditor.RemoveSignatureParts(path, (parts & SignatureParts.UnsignedAttributes) != SignatureParts.None, keep);
+                return 0;
+            });
+
             return File.ReadAllBytes(path);
         }
         finally
@@ -92,7 +103,12 @@ internal static class Signers
 
         try
         {
-            ScriptHost.Run(extension, () => { AuthenticodeSigner.TimestampFile(path, new TimeStampConfiguration(TimestampAuthority.Instance.Url, timestampHash, TimeStampType.Rfc3161), (uint)index); return 0; });
+            ScriptHost.Run(extension, () =>
+            {
+                AuthenticodeSigner.TimestampFile(path, new TimeStampConfiguration(TimestampAuthority.Instance.Url, timestampHash, TimeStampType.Rfc3161), (uint)index);
+                return 0;
+            });
+
             return File.ReadAllBytes(path);
         }
         finally
@@ -102,8 +118,7 @@ internal static class Signers
     }
 
     /// <summary>Timestamps the signature at <paramref name="index" /> of a signed file with <see cref="CodeSign.TimestampData" />, without a nonce, as Windows asks.</summary>
-    internal static byte[] TimestampWithFastCodeSign(byte[] input, string extension, HashAlgorithmName timestampHash, int index)
-        => CodeSign.TimestampData(input.ToArray(), new TimestampOptions { TimestampAuthorityUri = TimestampAuthority.Instance.Url, HashAlgorithm = timestampHash, UseNonce = false }, index, "file" + extension).ToArray();
+    internal static byte[] TimestampWithFastCodeSign(byte[] input, string extension, HashAlgorithmName timestampHash, int index) => CodeSign.TimestampData(input.ToArray(), new TimestampOptions { TimestampAuthorityUri = TimestampAuthority.Instance.Url, HashAlgorithm = timestampHash, UseNonce = false }, index, "file" + extension).ToArray();
 
     /// <summary>True when WinVerifyTrust accepts the signature and digest. The test certificates are self-signed, so an untrusted root is expected.</summary>
     internal static bool WindowsAcceptsIntegrity(byte[] data, string extension, out WinVerifyTrustResult result)

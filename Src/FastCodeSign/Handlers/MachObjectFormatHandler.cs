@@ -3,13 +3,14 @@ using System.Diagnostics.CodeAnalysis;
 using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
+using System.Xml;
 using Genbox.FastCodeSign.Abstracts;
 using Genbox.FastCodeSign.Internal;
 using Genbox.FastCodeSign.Internal.Helpers;
 using Genbox.FastCodeSign.Internal.MachObject;
-using Genbox.FastCodeSign.MachObjects;
 using Genbox.FastCodeSign.Internal.MachObject.Headers;
 using Genbox.FastCodeSign.Internal.MachObject.Headers.Enums;
+using Genbox.FastCodeSign.MachObjects;
 using Genbox.FastCodeSign.Models;
 using static Genbox.FastCodeSign.Internal.MachObject.MachBinaryPrimitives;
 
@@ -20,6 +21,12 @@ namespace Genbox.FastCodeSign.Handlers;
 /// </summary>
 public sealed class MachObjectFormatHandler : IFormatHandler
 {
+    /// <summary>
+    /// The code's CDHash, which a bundle seal and a cdhash requirement name: the hash of its strongest CodeDirectory, SHA-384, then SHA-256, then SHA-1
+    /// (CodeDirectory::bestHashOf in Security), cut to 20 bytes. It is read from the signed hash attribute, which has a value for each CodeDirectory.
+    /// </summary>
+    private static readonly HashAlgorithmName[] HashPriorities = [HashAlgorithmName.SHA384, HashAlgorithmName.SHA256, HashAlgorithmName.SHA1];
+
     // See https://github.com/aidansteele/osx-abi-macho-file-format-reference
     // - Requirements: https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements
     // - Entitlements: https://developer.apple.com/documentation/bundleresources/entitlements
@@ -126,6 +133,212 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         return ComputeCodeDirectoryHash(obj, data, cdSpan);
     }
 
+    long IFormatHandler.RemoveSignature(IContext context, Span<byte> data)
+    {
+        MachOContext obj = (MachOContext)context;
+        Debug.Assert(obj.CodeSignature != null);
+
+        //Remove the LC_CODE_SIGNATURE command from the list of load commands. It is the last command in the list.
+        const uint size = LoadCommandHeader.StructSize + CodeSignatureHeader.StructSize;
+
+        int expectedCodeSignatureOffset = checked(((obj.Is64Bit ? 32 : 28) + (int)obj.MachHeader.SizeOfCommands) - CodeSignatureHeader.StructSize);
+        if (obj.LinkEdit.FileOffset > ulong.MaxValue - obj.LinkEdit.FileSize)
+            throw new InvalidDataException("The __LINKEDIT section has invalid bounds.");
+
+        ulong linkEditEnd = obj.LinkEdit.FileOffset + obj.LinkEdit.FileSize;
+        ulong codeSignatureEnd = (ulong)obj.CodeSignature.DataOffset + obj.CodeSignature.DataSize;
+        if (obj.CodeSignature.Offset != expectedCodeSignatureOffset)
+            throw new InvalidDataException("The LC_CODE_SIGNATURE command must be the last load command to remove it safely.");
+
+        if (obj.CodeSignature.DataOffset < obj.LinkEdit.FileOffset || obj.CodeSignature.DataSize > obj.LinkEdit.FileSize || codeSignatureEnd != linkEditEnd || linkEditEnd != (ulong)data.Length)
+            throw new InvalidDataException("The code signature must be the final __LINKEDIT data to remove it safely.");
+
+        //Clear the LC header and the LC_CODE_SIGNATURE command entry
+        data.Slice(obj.CodeSignature.Offset - LoadCommandHeader.StructSize, (int)size).Clear();
+
+        //Update Mach Object header
+        bool le = obj.IsLittleEndian;
+        WriteU32(data[16..], obj.MachHeader.NumberOfCommands - 1, le);
+        WriteU32(data[20..], obj.MachHeader.SizeOfCommands - size, le);
+
+        //Note: This leaves a 16-byte gap at the end of the load commands, but that's fine.
+
+        // Shrink __LINKEDIT.filesize. Like codesign --remove-signature, the vmsize stays as signing made it, and the padding before the signature stays
+        ulong newFileSize = obj.LinkEdit.FileSize - obj.CodeSignature.DataSize;
+
+        if (obj.Is64Bit)
+            WriteU64(data[(obj.LinkEdit.Offset + 48)..], newFileSize, le); // filesize
+        else
+            WriteU32(data[(obj.LinkEdit.Offset + 36)..], (uint)newFileSize, le); // filesize
+
+        return obj.CodeSignature.DataSize;
+    }
+
+    void IFormatHandler.WriteSignature(IContext context, IAllocation allocation, Signature signature)
+    {
+        MachOContext obj = (MachOContext)context;
+
+        ReadOnlySpan<byte> original = allocation.GetSpan();
+        int oldSize = original.Length;
+        CodeDirectoryBuilder.MachObjectInfo info = (CodeDirectoryBuilder.MachObjectInfo)signature.SignatureInfo!;
+
+        ulong codeLimit = info.CodeLimit;
+        int padLen = info.PaddingLength;
+        uint sbSize = info.SuperBlockSize;
+
+        SortedList<CsSlot, ReadOnlyMemory<byte>> blobs = new SortedList<CsSlot, ReadOnlyMemory<byte>>(info.Blobs); //We copy the collection to avoid duplicating the signature blob on multiple calls to WriteSignature
+
+        // An ad hoc signature has an empty blob wrapper in the signature slot, as codesign writes it
+        byte[] cmsBytes = signature.SignedCms?.Encode() ?? [];
+        blobs.Add(CsSlot.Signature, cmsBytes);
+
+        uint requiredSize = checked((uint)(SuperBlobHeader.StructSize + BlobWrapper.StructSize + blobs.Sum(x => x.Value.Length + BlobIndex.StructSize)));
+
+        // FCS-006: Capacity is validated before any persistent Mach-O header or allocation mutation.
+        if (requiredSize > sbSize)
+            throw new InvalidOperationException($"The encoded CMS requires {requiredSize} bytes, exceeding the reserved Mach-O signature capacity of {sbSize} bytes.");
+
+        uint newSize = checked((uint)(oldSize + padLen + sbSize));
+        byte[] staged = new byte[newSize];
+        original.CopyTo(staged);
+        CodeDirectoryBuilder.WriteHeaders(staged, obj, codeLimit, padLen, sbSize);
+
+        //Set the span at after the file where the SB begins
+        Span<byte> data = staged.AsSpan(oldSize + padLen);
+
+        // Write the SuperBlob header
+        WriteUInt32BigEndian(data[..], (uint)CsMagic.EmbeddedSignature);
+        WriteUInt32BigEndian(data[4..], (uint)(SuperBlobHeader.StructSize + blobs.Sum(x => x.Value.Length + BlobIndex.StructSize) + BlobWrapper.StructSize)); //The BlobWrapper is for the CMS blob
+        WriteUInt32BigEndian(data[8..], (uint)blobs.Count);
+        data = data[SuperBlobHeader.StructSize..];
+
+        //Write all the SuperBlob payload headers
+        int dataOffset = SuperBlobHeader.StructSize + (blobs.Count * BlobIndex.StructSize);
+
+        foreach (KeyValuePair<CsSlot, ReadOnlyMemory<byte>> blob in blobs)
+        {
+            //Write a blob index
+            WriteUInt32BigEndian(data, (uint)blob.Key);
+            WriteUInt32BigEndian(data[4..], (uint)dataOffset);
+            data = data[8..];
+            dataOffset += blob.Value.Length;
+        }
+
+        //Write the payloads
+        foreach (KeyValuePair<CsSlot, ReadOnlyMemory<byte>> blob in blobs)
+        {
+            // Wrap CMS in a blob wrapper. We do it here to avoid creating a buffer after encoding the CMS just to add a wrapper to the byte-array
+            if (blob.Key == CsSlot.Signature)
+            {
+                WriteUInt32BigEndian(data, (uint)CsMagic.BlobWrapper);
+                WriteUInt32BigEndian(data[4..], (uint)blob.Value.Length + 8);
+                data = data[8..];
+            }
+
+            //Write the actual blob
+            blob.Value.Span.CopyTo(data);
+            data = data[blob.Value.Length..];
+        }
+
+        // FCS-006: Stage every fallible serialization step before growing or mutating the persistent allocation.
+        try
+        {
+            allocation.SetLength(newSize);
+            Span<byte> destination = allocation.GetSpan();
+            if (destination.Length != staged.Length)
+                throw new InvalidOperationException("The allocation did not grow to the requested Mach-O signature size.");
+
+            staged.CopyTo(destination);
+        }
+        catch
+        {
+            try
+            {
+                allocation.SetLength((uint)oldSize);
+            }
+            catch
+            {
+                // IAllocation has no transaction primitive; preserve the original failure when rollback is unavailable.
+            }
+
+            throw;
+        }
+    }
+
+    Signature IFormatHandler.CreateSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, IFormatOptions? formatOptions, Action<CmsSigner>? configureSigner) => ((IFormatHandler)this).CreateSignature(context, data, signOptions, formatOptions, configureSigner, null);
+
+    Signature IFormatHandler.CreateSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, IFormatOptions? formatOptions, Action<CmsSigner>? configureSigner, string? fileName)
+    {
+        MachObjectFormatOptions options = GetOptions(formatOptions);
+        string identifier = ResolveIdentifier(options, data, signOptions, fileName);
+        return CreateSliceSignature(context, data, signOptions, options, identifier, configureSigner, CodeDirectoryBuilder.ChooseHashAlgorithms(signOptions, [(MachOContext)context]), options.Preserved?[0]);
+    }
+
+    IFormatOptions? IFormatHandler.PreserveMetadata(IContext context, ReadOnlySpan<byte> data, IFormatOptions? options) => options is MachObjectFormatOptions { PreserveMetadata: not MachObjectPreserveMetadata.None } opt ? opt.WithPreserved([PreservedMetadata.Read(data, opt.PreserveMetadata)]) : options;
+
+    bool IFormatHandler.ExtractHashFromSignedCms(SignedCms signedCms, [NotNullWhen(true)]out byte[]? digest, out HashAlgorithmName algo)
+    {
+        digest = null;
+        algo = default;
+
+        if (signedCms.SignerInfos.Count == 0)
+            return false;
+
+        SignerInfo si = signedCms.SignerInfos[0]; //We assume a single signer
+
+        CryptographicAttributeObject? attr = si.SignedAttributes
+                                               .Cast<CryptographicAttributeObject>()
+                                               .FirstOrDefault(a => a.Oid.Value == OidConstants.AppleHashAttrOid);
+
+        if (attr is null || attr.Values.Count == 0)
+            return false;
+
+        try
+        {
+            AsnReader reader = new AsnReader(attr.Values[0].RawData, AsnEncodingRules.DER);
+            AsnReader seq = reader.ReadSequence();
+            algo = OidHelper.OidToHashAlgorithm(seq.ReadObjectIdentifier());
+            digest = seq.ReadOctetString();
+        }
+        catch (Exception ex) when (ex is AsnContentException or NotSupportedException)
+        {
+            digest = null;
+            algo = default;
+            return false;
+        }
+
+        // A CodeDirectory can only be hashed with the CS_HASHTYPE_* algorithms in xnu's cs_blobs.h
+        if (algo != HashAlgorithmName.SHA1 && algo != HashAlgorithmName.SHA256 && algo != HashAlgorithmName.SHA384)
+        {
+            digest = null;
+            algo = default;
+            return false;
+        }
+
+        return true;
+    }
+
+    void IFormatHandler.CheckSignature(IContext context, ReadOnlySpan<byte> data, SignedCms signedCms)
+    {
+        ReadOnlySpan<byte> codeDirectory = GetCodeDirectory((MachOContext)context, data);
+        SignedCms detachedCms = new SignedCms(new ContentInfo(codeDirectory.ToArray()), true);
+        detachedCms.Decode(signedCms.Encode());
+
+        if (detachedCms.SignerInfos.Count == 0)
+            throw new CryptographicException("The CMS does not contain a signer.");
+
+        // FCS-001: Mach-O CMS signatures are detached and must verify over this exact embedded CodeDirectory blob.
+        detachedCms.CheckSignature(true);
+
+        VerifyCodeDirectoryHashes((MachOContext)context, data, detachedCms.SignerInfos[0]);
+    }
+
+    bool IFormatHandler.IsAdHocSigned(IContext context, ReadOnlySpan<byte> data) => IsAdHoc((MachOContext)context, data);
+
+    void IFormatHandler.CheckAdHocSignature(IContext context, ReadOnlySpan<byte> data) => VerifyAdHoc((MachOContext)context, data);
+
+    bool IFormatHandler.ForcesExpirationCheck(IContext context, ReadOnlySpan<byte> data, int signatureIndex) => ForcesExpirationCheck((MachOContext)context, data);
+
     /// <summary>
     /// The hash of a CodeDirectory, with its own hash type, computed from the file: the special-slot hashes of the blobs that are present and the hashes of the
     /// code pages replace the stored ones, so the hash matches the signed one only when they all match.
@@ -215,149 +428,6 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         return cdHasher.GetHashAndReset();
     }
 
-    long IFormatHandler.RemoveSignature(IContext context, Span<byte> data)
-    {
-        MachOContext obj = (MachOContext)context;
-        Debug.Assert(obj.CodeSignature != null);
-
-        //Remove the LC_CODE_SIGNATURE command from the list of load commands. It is the last command in the list.
-        const uint size = LoadCommandHeader.StructSize + CodeSignatureHeader.StructSize;
-
-        int expectedCodeSignatureOffset = checked(((obj.Is64Bit ? 32 : 28) + (int)obj.MachHeader.SizeOfCommands) - CodeSignatureHeader.StructSize);
-        if (obj.LinkEdit.FileOffset > ulong.MaxValue - obj.LinkEdit.FileSize)
-            throw new InvalidDataException("The __LINKEDIT section has invalid bounds.");
-
-        ulong linkEditEnd = obj.LinkEdit.FileOffset + obj.LinkEdit.FileSize;
-        ulong codeSignatureEnd = (ulong)obj.CodeSignature.DataOffset + obj.CodeSignature.DataSize;
-        if (obj.CodeSignature.Offset != expectedCodeSignatureOffset)
-            throw new InvalidDataException("The LC_CODE_SIGNATURE command must be the last load command to remove it safely.");
-        if (obj.CodeSignature.DataOffset < obj.LinkEdit.FileOffset || obj.CodeSignature.DataSize > obj.LinkEdit.FileSize || codeSignatureEnd != linkEditEnd || linkEditEnd != (ulong)data.Length)
-            throw new InvalidDataException("The code signature must be the final __LINKEDIT data to remove it safely.");
-
-        //Clear the LC header and the LC_CODE_SIGNATURE command entry
-        data.Slice(obj.CodeSignature.Offset - LoadCommandHeader.StructSize, (int)size).Clear();
-
-        //Update Mach Object header
-        bool le = obj.IsLittleEndian;
-        WriteU32(data[16..], obj.MachHeader.NumberOfCommands - 1, le);
-        WriteU32(data[20..], obj.MachHeader.SizeOfCommands - size, le);
-
-        //Note: This leaves a 16-byte gap at the end of the load commands, but that's fine.
-
-        // Shrink __LINKEDIT.filesize. Like codesign --remove-signature, the vmsize stays as signing made it, and the padding before the signature stays
-        ulong newFileSize = obj.LinkEdit.FileSize - obj.CodeSignature.DataSize;
-
-        if (obj.Is64Bit)
-            WriteU64(data[(obj.LinkEdit.Offset + 48)..], newFileSize, le); // filesize
-        else
-            WriteU32(data[(obj.LinkEdit.Offset + 36)..], (uint)newFileSize, le); // filesize
-
-        return obj.CodeSignature.DataSize;
-    }
-
-    void IFormatHandler.WriteSignature(IContext context, IAllocation allocation, Signature signature)
-    {
-        MachOContext obj = (MachOContext)context;
-
-        ReadOnlySpan<byte> original = allocation.GetSpan();
-        int oldSize = original.Length;
-        CodeDirectoryBuilder.MachObjectInfo info = (CodeDirectoryBuilder.MachObjectInfo)signature.SignatureInfo!;
-
-        ulong codeLimit = info.CodeLimit;
-        int padLen = info.PaddingLength;
-        uint sbSize = info.SuperBlockSize;
-
-        SortedList<CsSlot, ReadOnlyMemory<byte>> blobs = new SortedList<CsSlot, ReadOnlyMemory<byte>>(info.Blobs); //We copy the collection to avoid duplicating the signature blob on multiple calls to WriteSignature
-        // An ad hoc signature has an empty blob wrapper in the signature slot, as codesign writes it
-        byte[] cmsBytes = signature.SignedCms?.Encode() ?? [];
-        blobs.Add(CsSlot.Signature, cmsBytes);
-
-        uint requiredSize = checked((uint)(SuperBlobHeader.StructSize + BlobWrapper.StructSize + blobs.Sum(x => x.Value.Length + BlobIndex.StructSize)));
-
-        // FCS-006: Capacity is validated before any persistent Mach-O header or allocation mutation.
-        if (requiredSize > sbSize)
-            throw new InvalidOperationException($"The encoded CMS requires {requiredSize} bytes, exceeding the reserved Mach-O signature capacity of {sbSize} bytes.");
-
-        uint newSize = checked((uint)(oldSize + padLen + sbSize));
-        byte[] staged = new byte[newSize];
-        original.CopyTo(staged);
-        CodeDirectoryBuilder.WriteHeaders(staged, obj, codeLimit, padLen, sbSize);
-
-        //Set the span at after the file where the SB begins
-        Span<byte> data = staged.AsSpan(oldSize + padLen);
-
-        // Write the SuperBlob header
-        WriteUInt32BigEndian(data[..], (uint)CsMagic.EmbeddedSignature);
-        WriteUInt32BigEndian(data[4..], (uint)(SuperBlobHeader.StructSize + blobs.Sum(x => x.Value.Length + BlobIndex.StructSize) + BlobWrapper.StructSize)); //The BlobWrapper is for the CMS blob
-        WriteUInt32BigEndian(data[8..], (uint)blobs.Count);
-        data = data[SuperBlobHeader.StructSize..];
-
-        //Write all the SuperBlob payload headers
-        int dataOffset = SuperBlobHeader.StructSize + (blobs.Count * BlobIndex.StructSize);
-
-        foreach (KeyValuePair<CsSlot, ReadOnlyMemory<byte>> blob in blobs)
-        {
-            //Write a blob index
-            WriteUInt32BigEndian(data, (uint)blob.Key);
-            WriteUInt32BigEndian(data[4..], (uint)dataOffset);
-            data = data[8..];
-            dataOffset += blob.Value.Length;
-        }
-
-        //Write the payloads
-        foreach (KeyValuePair<CsSlot, ReadOnlyMemory<byte>> blob in blobs)
-        {
-            // Wrap CMS in a blob wrapper. We do it here to avoid creating a buffer after encoding the CMS just to add a wrapper to the byte-array
-            if (blob.Key == CsSlot.Signature)
-            {
-                WriteUInt32BigEndian(data, (uint)CsMagic.BlobWrapper);
-                WriteUInt32BigEndian(data[4..], (uint)blob.Value.Length + 8);
-                data = data[8..];
-            }
-
-            //Write the actual blob
-            blob.Value.Span.CopyTo(data);
-            data = data[blob.Value.Length..];
-        }
-
-        // FCS-006: Stage every fallible serialization step before growing or mutating the persistent allocation.
-        try
-        {
-            allocation.SetLength(newSize);
-            Span<byte> destination = allocation.GetSpan();
-            if (destination.Length != staged.Length)
-                throw new InvalidOperationException("The allocation did not grow to the requested Mach-O signature size.");
-
-            staged.CopyTo(destination);
-        }
-        catch
-        {
-            try
-            {
-                allocation.SetLength((uint)oldSize);
-            }
-            catch
-            {
-                // IAllocation has no transaction primitive; preserve the original failure when rollback is unavailable.
-            }
-
-            throw;
-        }
-    }
-
-    Signature IFormatHandler.CreateSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, IFormatOptions? formatOptions, Action<CmsSigner>? configureSigner)
-        => ((IFormatHandler)this).CreateSignature(context, data, signOptions, formatOptions, configureSigner, null);
-
-    Signature IFormatHandler.CreateSignature(IContext context, ReadOnlySpan<byte> data, SignOptions signOptions, IFormatOptions? formatOptions, Action<CmsSigner>? configureSigner, string? fileName)
-    {
-        MachObjectFormatOptions options = GetOptions(formatOptions);
-        string identifier = ResolveIdentifier(options, data, signOptions, fileName);
-        return CreateSliceSignature(context, data, signOptions, options, identifier, configureSigner, CodeDirectoryBuilder.ChooseHashAlgorithms(signOptions, [(MachOContext)context]), options.Preserved?[0]);
-    }
-
-    IFormatOptions? IFormatHandler.PreserveMetadata(IContext context, ReadOnlySpan<byte> data, IFormatOptions? options)
-        => options is MachObjectFormatOptions { PreserveMetadata: not MachObjectPreserveMetadata.None } opt ? opt.WithPreserved([PreservedMetadata.Read(data, opt.PreserveMetadata)]) : options;
-
     internal static MachObjectFormatOptions GetOptions(IFormatOptions? formatOptions) => formatOptions switch
     {
         null => new MachObjectFormatOptions(),
@@ -385,15 +455,16 @@ public sealed class MachObjectFormatHandler : IFormatHandler
 
     private static string? GetEmbeddedBundleIdentifier(MachOContext context, ReadOnlySpan<byte> data)
     {
-        if (GetEmbeddedInfoPlist(context, data) is not { } plist)
+        if (GetEmbeddedInfoPlist(context, data) is not {} plist)
             return null;
 
         Dictionary<string, object> values;
+
         try
         {
             values = PListSerializer.Deserialize(plist);
         }
-        catch (Exception ex) when (ex is System.Xml.XmlException or FormatException)
+        catch (Exception ex) when (ex is XmlException or FormatException)
         {
             throw new InvalidDataException("The embedded Info.plist is invalid.", ex);
         }
@@ -435,12 +506,6 @@ public sealed class MachObjectFormatHandler : IFormatHandler
 
         return data.Slice((int)offset, (int)size).ToArray();
     }
-
-    /// <summary>
-    /// The code's CDHash, which a bundle seal and a cdhash requirement name: the hash of its strongest CodeDirectory, SHA-384, then SHA-256, then SHA-1
-    /// (CodeDirectory::bestHashOf in Security), cut to 20 bytes. It is read from the signed hash attribute, which has a value for each CodeDirectory.
-    /// </summary>
-    private static readonly HashAlgorithmName[] HashPriorities = [HashAlgorithmName.SHA384, HashAlgorithmName.SHA256, HashAlgorithmName.SHA1];
 
     internal static byte[] BestCdHash(IEnumerable<(HashAlgorithmName Algorithm, byte[] Hash)> directories)
     {
@@ -496,7 +561,7 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         return BestCdHash(directories);
     }
 
-    internal static bool TryGetCdHash(SignedCms signedCms, [NotNullWhen(true)] out byte[]? cdHash)
+    internal static bool TryGetCdHash(SignedCms signedCms, [NotNullWhen(true)]out byte[]? cdHash)
     {
         cdHash = null;
         if (signedCms.SignerInfos.Count == 0)
@@ -507,6 +572,7 @@ public sealed class MachObjectFormatHandler : IFormatHandler
             return false;
 
         int best = int.MaxValue;
+
         foreach (AsnEncodedData value in attr.Values)
         {
             try
@@ -516,6 +582,7 @@ public sealed class MachObjectFormatHandler : IFormatHandler
                 byte[] digest = seq.ReadOctetString();
 
                 int rank = Array.IndexOf(HashPriorities, algorithm);
+
                 if (rank >= 0 && rank < best)
                 {
                     best = rank;
@@ -529,63 +596,6 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         }
 
         return cdHash != null;
-    }
-
-    bool IFormatHandler.ExtractHashFromSignedCms(SignedCms signedCms, [NotNullWhen(true)]out byte[]? digest, out HashAlgorithmName algo)
-    {
-        digest = null;
-        algo = default;
-
-        if (signedCms.SignerInfos.Count == 0)
-            return false;
-
-        SignerInfo si = signedCms.SignerInfos[0]; //We assume a single signer
-
-        CryptographicAttributeObject? attr = si.SignedAttributes
-                                               .Cast<CryptographicAttributeObject>()
-                                               .FirstOrDefault(a => a.Oid.Value == OidConstants.AppleHashAttrOid);
-
-        if (attr is null || attr.Values.Count == 0)
-            return false;
-
-        try
-        {
-            AsnReader reader = new AsnReader(attr.Values[0].RawData, AsnEncodingRules.DER);
-            AsnReader seq = reader.ReadSequence();
-            algo = OidHelper.OidToHashAlgorithm(seq.ReadObjectIdentifier());
-            digest = seq.ReadOctetString();
-        }
-        catch (Exception ex) when (ex is AsnContentException or NotSupportedException)
-        {
-            digest = null;
-            algo = default;
-            return false;
-        }
-
-        // A CodeDirectory can only be hashed with the CS_HASHTYPE_* algorithms in xnu's cs_blobs.h
-        if (algo != HashAlgorithmName.SHA1 && algo != HashAlgorithmName.SHA256 && algo != HashAlgorithmName.SHA384)
-        {
-            digest = null;
-            algo = default;
-            return false;
-        }
-
-        return true;
-    }
-
-    void IFormatHandler.CheckSignature(IContext context, ReadOnlySpan<byte> data, SignedCms signedCms)
-    {
-        ReadOnlySpan<byte> codeDirectory = GetCodeDirectory((MachOContext)context, data);
-        SignedCms detachedCms = new SignedCms(new ContentInfo(codeDirectory.ToArray()), true);
-        detachedCms.Decode(signedCms.Encode());
-
-        if (detachedCms.SignerInfos.Count == 0)
-            throw new CryptographicException("The CMS does not contain a signer.");
-
-        // FCS-001: Mach-O CMS signatures are detached and must verify over this exact embedded CodeDirectory blob.
-        detachedCms.CheckSignature(true);
-
-        VerifyCodeDirectoryHashes((MachOContext)context, data, detachedCms.SignerInfos[0]);
     }
 
     /// <summary>
@@ -619,6 +629,7 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         // A lone CodeDirectory is bound by the CMS, which signs it, and by the hash attribute that the integrity check compares. More than one needs the signed
         // list, and a list must name exactly the CodeDirectories there are, so one taken away fails too.
         List<byte[]>? listed = ReadCdHashesPList(signer);
+
         if (listed == null)
         {
             if (directories.Count > 1)
@@ -667,7 +678,7 @@ public sealed class MachObjectFormatHandler : IFormatHandler
 
             return [.. items.Select(x => x as byte[] ?? throw new CryptographicException("The cdhashes array holds something other than data."))];
         }
-        catch (Exception ex) when (ex is AsnContentException or InvalidDataException or System.Xml.XmlException or FormatException)
+        catch (Exception ex) when (ex is AsnContentException or InvalidDataException or XmlException or FormatException)
         {
             throw new CryptographicException("The cdhashes attribute is invalid.", ex);
         }
@@ -699,12 +710,6 @@ public sealed class MachObjectFormatHandler : IFormatHandler
 
         return hashes;
     }
-
-    bool IFormatHandler.IsAdHocSigned(IContext context, ReadOnlySpan<byte> data) => IsAdHoc((MachOContext)context, data);
-
-    void IFormatHandler.CheckAdHocSignature(IContext context, ReadOnlySpan<byte> data) => VerifyAdHoc((MachOContext)context, data);
-
-    bool IFormatHandler.ForcesExpirationCheck(IContext context, ReadOnlySpan<byte> data, int signatureIndex) => ForcesExpirationCheck((MachOContext)context, data);
 
     internal static bool ForcesExpirationCheck(MachOContext context, ReadOnlySpan<byte> data)
     {

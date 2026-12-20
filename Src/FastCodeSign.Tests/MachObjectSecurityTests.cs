@@ -20,27 +20,76 @@ namespace Genbox.FastCodeSign.Tests;
 
 public class MachObjectSecurityTests
 {
-    [Fact]
-    public void HugeFatArchCountThrowsBeforeAllocation()
+    private static void WriteFatArch(Span<byte> data, int offset, uint sliceOffset)
     {
-        byte[] data = new byte[8];
-        BinaryPrimitives.WriteUInt32BigEndian(data, 0xcafebabe);
-        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(4), uint.MaxValue);
-
-        Assert.Throws<InvalidDataException>(() => MachObjectHelper.GetMachObjects(data));
+        BinaryPrimitives.WriteUInt32BigEndian(data[offset..], (uint)CpuType.X86_64);
+        BinaryPrimitives.WriteUInt32BigEndian(data[(offset + 4)..], 3);
+        BinaryPrimitives.WriteUInt32BigEndian(data[(offset + 8)..], sliceOffset);
+        BinaryPrimitives.WriteUInt32BigEndian(data[(offset + 12)..], 256);
     }
 
-    [Fact]
-    public void I386SubtypeUsesI386Enum()
+    private static byte[] CreateThinMachO(bool signed, uint signatureOffset, uint signatureSize, ulong linkEditSize)
     {
-        byte[] data = new byte[28];
-        BinaryPrimitives.WriteUInt32BigEndian(data, 0xcafebabe);
-        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(4), 1);
-        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(8), (uint)CpuType.X86);
-        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(12), (uint)I386CpuSubType.I386);
-        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(16), 28);
+        byte[] data = new byte[256];
+        BinaryPrimitives.WriteUInt32BigEndian(data, 0xcffaedfe);
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(16), signed ? 3U : 2U);
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(20), signed ? 160U : 144U);
+        WriteSegment(data, 32, "__TEXT", 0, 256);
+        WriteSegment(data, 104, "__LINKEDIT", 0, linkEditSize);
 
-        Assert.Equal(I386CpuSubType.I386, Assert.Single(MachObjectHelper.GetMachObjects(data)).CpuSubType);
+        if (signed)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(176), 0x1d);
+            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(180), 16);
+            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(184), signatureOffset);
+            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(188), signatureSize);
+        }
+
+        return data;
+    }
+
+    private static void WriteSegment(Span<byte> data, int offset, string name, ulong fileOffset, ulong fileSize)
+    {
+        BinaryPrimitives.WriteUInt32LittleEndian(data[offset..], 0x19);
+        BinaryPrimitives.WriteUInt32LittleEndian(data[(offset + 4)..], 72);
+        Encoding.ASCII.GetBytes(name).CopyTo(data[(offset + 8)..]);
+        BinaryPrimitives.WriteUInt64LittleEndian(data[(offset + 40)..], fileOffset);
+        BinaryPrimitives.WriteUInt64LittleEndian(data[(offset + 48)..], fileSize);
+    }
+
+    /// <summary>codesign signed this x86_64 file, whose deployment target is macOS 10.9, with a SHA-1 CodeDirectory and an alternate SHA-256 one.</summary>
+    private static byte[] DualSigned() => File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Signed/MachO/macho_dual_signed.dat"));
+
+    private static bool TryFindBlob(byte[] data, uint slot, out int blob)
+    {
+        try
+        {
+            blob = FindBlob(data, slot).Blob;
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            blob = 0;
+            return false;
+        }
+    }
+
+    /// <summary>Returns the offsets of a blob's index entry and of the blob, in the embedded signature SuperBlob.</summary>
+    private static (int IndexEntry, int Blob) FindBlob(byte[] data, uint slot)
+    {
+        int superBlob = data.AsSpan().IndexOf((ReadOnlySpan<byte>)[0xFA, 0xDE, 0x0C, 0xC0]);
+        Assert.True(superBlob > 0);
+
+        uint count = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(superBlob + 8));
+
+        for (int i = 0; i < count; i++)
+        {
+            int entry = superBlob + 12 + (i * 8);
+            if (BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(entry)) == slot)
+                return (entry, superBlob + (int)BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(entry + 4)));
+        }
+
+        throw new InvalidOperationException($"The signature has no blob in slot {slot}.");
     }
 
     [Fact]
@@ -53,6 +102,9 @@ public class MachObjectSecurityTests
 
         Assert.Equal(-1, BinaryPrimitives.ReadInt32BigEndian(buffer.AsSpan(4)));
     }
+
+    [Fact]
+    public void CdHashRejectsWrongLength() => Assert.Throws<ArgumentException>(() => Expr.CdHash(new byte[32]));
 
     [Fact]
     public void CdHashUsesLengthPrefixedData()
@@ -74,54 +126,178 @@ public class MachObjectSecurityTests
         Assert.Equal("cdhash H\"0102030405060708090a0b0c0d0e0f1011121314\" and identifier a", decoded.ToString());
     }
 
-    [Fact]
-    public void CdHashRejectsWrongLength() => Assert.Throws<ArgumentException>(() => Expr.CdHash(new byte[32]));
-
-    [Fact]
-    public void TimestampMatchUsesRawInt64()
+    /// <summary>
+    /// Like codesign, write the lowest CodeDirectory version that holds the fields that are set: code that names its platform gets the executable segment and
+    /// version 0x20400, and code that does not, like a 32-bit file without a deployment target, gets 0x20200 with a team and 0x20100 without.
+    /// </summary>
+    [Theory]
+    [InlineData(true, null, 0x20400u)]
+    [InlineData(false, null, 0x20100u)]
+    [InlineData(false, "TEAMID1234", 0x20200u)]
+    public void CodeDirectoryVersionFollowsItsFields(bool namesPlatform, string? teamId, uint version)
     {
-        // certificate leaf[timestamp.1.2.840.113635.100.6.1.33] < timestamp "20190408000000Z"
-        Expr expression = Expr.And(Expr.CertFieldDate(0, "1.2.840.113635.100.6.1.33", MatchOperation.Before, new DateTime(2019, 4, 8, 0, 0, 0, DateTimeKind.Utc)), Expr.Ident("a"));
-        byte[] buffer = new byte[expression.Size];
+        byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"));
 
-        expression.Write(buffer);
+        if (!namesPlatform)
+        {
+            // The platform of LC_BUILD_VERSION (0x32) is at offset 8 of the command
+            int offset = 32;
+            uint commands = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(16));
+            for (int i = 0; i < commands && BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(offset)) != 0x32; i++)
+                offset += (int)BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(offset + 4));
 
-        // opAnd, (opCertFieldDate, slot, OID length), OID padded to 12, (matchBefore, int64 seconds since 2001-01-01), then the identifier expression
-        Assert.Equal(4 + 12 + 12 + 12 + 12, buffer.Length);
-        Assert.Equal((uint)ExprOp.CertFieldDate, BinaryPrimitives.ReadUInt32BigEndian(buffer.AsSpan(4)));
-        Assert.Equal((uint)MatchOperation.Before, BinaryPrimitives.ReadUInt32BigEndian(buffer.AsSpan(28)));
-        Assert.Equal(576374400L, BinaryPrimitives.ReadInt64BigEndian(buffer.AsSpan(32)));
+            Assert.Equal(0x32u, BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(offset)));
+            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(offset + 8), 0);
+        }
 
-        Expr decoded = Expr.Decode(buffer, out int bytesConsumed);
-        Assert.Equal(buffer.Length, bytesConsumed);
-        Assert.Equal("certificate leaf[timestamp.1.2.840.113635.100.6.1.33] < timestamp \"20190408000000Z\" and identifier a", decoded.ToString());
+        MemoryAllocation allocation = new MemoryAllocation(data);
+        CodeSignProvider provider = CodeSignProvider.FromAllocation(allocation, new MachObjectFormatHandler());
+        using X509Certificate2 certificate = Constants.GetCert();
+        provider.WriteSignature(provider.CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho", TeamId = teamId }));
+
+        byte[] signed = allocation.GetSpan().ToArray();
+        Assert.Equal(version, BinaryPrimitives.ReadUInt32BigEndian(signed.AsSpan(FindBlob(signed, 0).Blob + 8)));
+        Assert.Equal(SignatureIntegrityStatus.Valid, CodeSignProvider.FromData(signed, new MachObjectFormatHandler()).VerifySignature().IntegrityStatus);
     }
 
     [Fact]
-    public void TimestampMatchTreatsUnspecifiedKindAsUtc()
+    public void DataAfterLastFatSliceIsInvalid()
     {
-        Expr expression = Expr.CertFieldDate(0, "1.2.840.113635.100.6.1.33", MatchOperation.Before, new DateTime(2019, 4, 8, 0, 0, 0, DateTimeKind.Unspecified));
-        byte[] buffer = new byte[expression.Size];
+        byte[] slice = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Signed/MachO/macho_signed.dat"));
+        byte[] fat = new byte[4096 + slice.Length];
+        BinaryPrimitives.WriteUInt32BigEndian(fat, 0xcafebabe);
+        BinaryPrimitives.WriteUInt32BigEndian(fat.AsSpan(4), 1);
+        BinaryPrimitives.WriteUInt32BigEndian(fat.AsSpan(8), (uint)CpuType.X86_64);
+        BinaryPrimitives.WriteUInt32BigEndian(fat.AsSpan(12), 3);
+        BinaryPrimitives.WriteUInt32BigEndian(fat.AsSpan(16), 4096);
+        BinaryPrimitives.WriteUInt32BigEndian(fat.AsSpan(20), (uint)slice.Length);
+        BinaryPrimitives.WriteUInt32BigEndian(fat.AsSpan(24), 12);
+        slice.CopyTo(fat, 4096);
+        Assert.Equal(SignatureIntegrityStatus.Valid, CodeSignProvider.FromData(fat, new FatMachObjectFormatHandler()).VerifySignature().IntegrityStatus);
 
-        expression.Write(buffer);
+        CodeSignProvider provider = CodeSignProvider.FromData([.. fat, 0x00], new FatMachObjectFormatHandler());
 
-        Assert.Equal(576374400L, BinaryPrimitives.ReadInt64BigEndian(buffer.AsSpan(28)));
-        Assert.Equal("certificate leaf[timestamp.1.2.840.113635.100.6.1.33] < timestamp \"20190408000000Z\"", expression.ToString());
+        Assert.Equal(SignatureIntegrityStatus.Invalid, provider.VerifySignature().IntegrityStatus);
+        Assert.False(provider.HasValidSignature(provider.GetSignature()!));
     }
 
     [Fact]
-    public void TimestampMatchRejectsStringValue() => Assert.Throws<ArgumentException>(() => Expr.CertGeneric(0, "1.2.840.113635.100.6.1.33", MatchOperation.Before, "20190408000000Z"));
+    public void DataAfterSignatureIsInvalid()
+    {
+        // codesign rejects a file with data after its signature, which nothing signs
+        byte[] signed = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Signed/MachO/macho_signed.dat"));
+        Assert.Equal(SignatureIntegrityStatus.Valid, CodeSignProvider.FromData(signed, new MachObjectFormatHandler()).VerifySignature().IntegrityStatus);
+
+        CodeSignProvider provider = CodeSignProvider.FromData([.. signed, 0x00], new MachObjectFormatHandler());
+
+        Assert.Equal(SignatureIntegrityStatus.Invalid, provider.VerifySignature().IntegrityStatus);
+        Assert.False(provider.HasValidSignature(provider.GetSignature()!));
+    }
+
+    /// <summary>
+    /// Like codesign, the default for a file built for macOS before 10.11.4 is a SHA-1 CodeDirectory with an alternate SHA-256 one, and a SHA-256 one for a newer
+    /// file. A hash set in the options always gives that one CodeDirectory.
+    /// </summary>
+    [Theory]
+    [InlineData("Signed/MachO/macho_dual_signed.dat", false, new[] { 1, 2 })]
+    [InlineData("Signed/MachO/macho_dual_signed.dat", true, new[] { 2 })]
+    [InlineData("Unsigned/MachO/macho_unsigned.dat", false, new[] { 2 })]
+    public void DefaultHashesFollowTheDeploymentTarget(string file, bool setSha256, int[] hashTypes)
+    {
+        MemoryAllocation allocation = new MemoryAllocation(File.ReadAllBytes(Path.Combine(Constants.FilesDir, file)));
+        CodeSignProvider provider = CodeSignProvider.FromAllocation(allocation, new MachObjectFormatHandler());
+        using X509Certificate2 certificate = Constants.GetCert();
+
+        provider.TryRemoveSignature(true);
+
+        SignOptions options = new SignOptions { Certificate = certificate };
+        if (setSha256)
+            options.HashAlgorithm = HashAlgorithmName.SHA256;
+
+        provider.WriteSignature(provider.CreateSignature(options, new MachObjectFormatOptions { Identifier = "macho" }));
+        byte[] signed = allocation.GetSpan().ToArray();
+
+        // The hash type is at offset 37 of a CodeDirectory: the primary is in slot 0, the alternates from slot 0x1000
+        List<int> written = [];
+
+        foreach (uint slot in (uint[])[0, 0x1000, 0x1001])
+        {
+            if (TryFindBlob(signed, slot, out int directory))
+                written.Add(signed[directory + 37]);
+        }
+
+        Assert.Equal(hashTypes, written);
+        Assert.Equal(SignatureIntegrityStatus.Valid, CodeSignProvider.FromData(signed, new MachObjectFormatHandler()).VerifySignature().IntegrityStatus);
+    }
 
     [Fact]
-    public void RemovalRejectsNonTailSignatureWithoutMutatingData()
-    {
-        byte[] data = CreateThinMachO(true, 240, 8, 248);
-        byte[] original = data.ToArray();
-        IFormatHandler handler = new MachObjectFormatHandler();
-        IContext context = handler.GetContext(data);
+    public void DualCodeDirectoriesAreValid() => Assert.Equal(SignatureIntegrityStatus.Valid, CodeSignProvider.FromData(DualSigned(), new MachObjectFormatHandler()).VerifySignature().IntegrityStatus);
 
-        Assert.Throws<InvalidDataException>(() => handler.RemoveSignature(context, data));
-        Assert.Equal(original, data);
+    [Fact]
+    public void EmbeddedInfoPlistIsBound()
+    {
+        // __TEXT with an __info_plist section (section_64: sectname, segname, addr, size at 40, offset at 48), then __LINKEDIT
+        byte[] plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict/></plist>\n"u8.ToArray();
+        byte[] data = new byte[4096];
+        BinaryPrimitives.WriteUInt32BigEndian(data, 0xcffaedfe);
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(4), (uint)CpuType.X86_64);
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(8), 3);
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(12), 2); // MH_EXECUTE
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(16), 2);
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(20), 152 + 72);
+        WriteSegment(data, 32, "__TEXT", 0, 2048);
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(36), 152);
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(32 + 64), 1); // nsects
+        "__info_plist"u8.ToArray().CopyTo(data.AsSpan(104));
+        "__TEXT"u8.ToArray().CopyTo(data.AsSpan(120));
+        BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(104 + 40), (ulong)plist.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(104 + 48), 1024);
+        plist.CopyTo(data, 1024);
+        WriteSegment(data, 184, "__LINKEDIT", 2048, 2048);
+
+        using X509Certificate2 certificate = Constants.GetCert();
+        byte[] codeDirectory = CodeSignProvider.FromData(data, new MachObjectFormatHandler()).CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "plist" }).SignedCms!.ContentInfo.Content;
+
+        // Special slot 1 (Info) is the first hash before the code slots
+        int hashOffset = (int)BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(16));
+        Assert.Equal(SHA256.HashData(plist), codeDirectory.AsSpan(hashOffset - 32, 32).ToArray());
+    }
+
+    [Fact]
+    public void EmptyTeamIdIsOmitted()
+    {
+        byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"));
+        using X509Certificate2 certificate = Constants.GetCert();
+
+        byte[] withEmpty = CodeSignProvider.FromData(data, new MachObjectFormatHandler()).CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho_unsigned", TeamId = "" }).SignedCms!.ContentInfo.Content;
+        byte[] withNull = CodeSignProvider.FromData(data, new MachObjectFormatHandler()).CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho_unsigned", TeamId = null }).SignedCms!.ContentInfo.Content;
+
+        Assert.Equal(0U, BinaryPrimitives.ReadUInt32BigEndian(withEmpty.AsSpan(48))); // teamOffset
+        Assert.Equal(withNull, withEmpty);
+    }
+
+    [Theory]
+    [InlineData(2U, 0x11UL)] // MH_EXECUTE: CS_EXECSEG_MAIN_BINARY | CS_EXECSEG_ALLOW_UNSIGNED
+    [InlineData(6U, 0UL)] // MH_DYLIB
+    [InlineData(8U, 0UL)] // MH_BUNDLE
+    public void ExecSegFlagsDependOnFileType(uint fileType, ulong expectedFlags)
+    {
+        byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"));
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(12), fileType);
+
+        CodeSignProvider provider = CodeSignProvider.FromData(data, new MachObjectFormatHandler());
+        using X509Certificate2 certificate = Constants.GetCert();
+
+        Entitlements entitlements = new Entitlements();
+        entitlements.Add("get-task-allow", true);
+
+        Signature signature = provider.CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho_unsigned", Entitlements = entitlements });
+        byte[] codeDirectory = signature.SignedCms!.ContentInfo.Content;
+
+        Assert.Equal(expectedFlags, BinaryPrimitives.ReadUInt64BigEndian(codeDirectory.AsSpan(80))); // execSegFlags
+
+        // codesign leaves the entitlements (slots 5 and 7) out of everything but an executable, so a library has only the Requirements slot (2)
+        Assert.Equal(fileType == 2 ? 7U : 2U, BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(24))); // nSpecialSlots
     }
 
     [Fact]
@@ -149,20 +325,49 @@ public class MachObjectSecurityTests
         Assert.Equal(ppc7400, BinaryPrimitives.ReadUInt32BigEndian(allocation.GetSpan()[12..]));
     }
 
-    [Fact]
-    public void PartialFatSignatureExtractionThrowsInvalidDataException()
+    [Theory]
+    [InlineData(MachObjectSigningFlags.None, 0x20400U)]
+    [InlineData(MachObjectSigningFlags.HardenedRuntime, 0x20500U)] // With the runtime version, as codesign writes it
+    public void HardenedRuntimeWritesSdkVersion(MachObjectSigningFlags flags, uint expectedVersion)
     {
-        byte[] data = new byte[560];
-        BinaryPrimitives.WriteUInt32BigEndian(data, 0xcafebabe);
-        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(4), 2);
-        WriteFatArch(data, 8, 48);
-        WriteFatArch(data, 28, 304);
-        CreateThinMachO(true, 240, 16, 256).CopyTo(data.AsSpan(48));
-        CreateThinMachO(false, 0, 0, 256).CopyTo(data.AsSpan(304));
-        FatMachObjectFormatHandler handler = new FatMachObjectFormatHandler();
-        IContext context = handler.GetContext(data);
+        byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"));
+        MachOContext context = (MachOContext)((IFormatHandler)new MachObjectFormatHandler()).GetContext(data);
+        Assert.NotEqual(0U, context.SdkVersion);
 
-        Assert.Throws<InvalidDataException>(() => handler.ExtractSignature(context, data));
+        using X509Certificate2 certificate = Constants.GetCert();
+        byte[] codeDirectory = CodeSignProvider.FromData(data, new MachObjectFormatHandler()).CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho_unsigned", SigningFlags = flags }).SignedCms!.ContentInfo.Content;
+
+        Assert.Equal(expectedVersion, BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(8)));
+        Assert.Equal(88U + (expectedVersion == 0x20500 ? 8U : 0U), BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(20))); // identOffset, after the header fields
+
+        if (expectedVersion == 0x20500)
+        {
+            Assert.Equal(context.SdkVersion, BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(88))); // runtime
+            Assert.Equal(0U, BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(92))); // preEncryptOffset
+        }
+    }
+
+    [Fact]
+    public void HugeFatArchCountThrowsBeforeAllocation()
+    {
+        byte[] data = new byte[8];
+        BinaryPrimitives.WriteUInt32BigEndian(data, 0xcafebabe);
+        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(4), uint.MaxValue);
+
+        Assert.Throws<InvalidDataException>(() => MachObjectHelper.GetMachObjects(data));
+    }
+
+    [Fact]
+    public void I386SubtypeUsesI386Enum()
+    {
+        byte[] data = new byte[28];
+        BinaryPrimitives.WriteUInt32BigEndian(data, 0xcafebabe);
+        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(4), 1);
+        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(8), (uint)CpuType.X86);
+        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(12), (uint)I386CpuSubType.I386);
+        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(16), 28);
+
+        Assert.Equal(I386CpuSubType.I386, Assert.Single(MachObjectHelper.GetMachObjects(data)).CpuSubType);
     }
 
     [Theory]
@@ -244,51 +449,31 @@ public class MachObjectSecurityTests
     }
 
     [Fact]
-    public void SigningRejectsDataAfterLinkEdit()
+    public void PartialFatSignatureExtractionThrowsInvalidDataException()
     {
-        byte[] unsigned = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"));
-        byte[] data = new byte[unsigned.Length + 100];
-        unsigned.CopyTo(data, 0);
-        data.AsSpan(unsigned.Length).Fill(0xAA);
+        byte[] data = new byte[560];
+        BinaryPrimitives.WriteUInt32BigEndian(data, 0xcafebabe);
+        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(4), 2);
+        WriteFatArch(data, 8, 48);
+        WriteFatArch(data, 28, 304);
+        CreateThinMachO(true, 240, 16, 256).CopyTo(data.AsSpan(48));
+        CreateThinMachO(false, 0, 0, 256).CopyTo(data.AsSpan(304));
+        FatMachObjectFormatHandler handler = new FatMachObjectFormatHandler();
+        IContext context = handler.GetContext(data);
 
-        CodeSignProvider provider = CodeSignProvider.FromData(data, new MachObjectFormatHandler());
-        using X509Certificate2 certificate = Constants.GetCert();
-
-        Assert.Throws<InvalidDataException>(() => provider.CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho_unsigned" }));
+        Assert.Throws<InvalidDataException>(() => handler.ExtractSignature(context, data));
     }
 
     [Fact]
-    public void DataAfterSignatureIsInvalid()
+    public void RemovalRejectsNonTailSignatureWithoutMutatingData()
     {
-        // codesign rejects a file with data after its signature, which nothing signs
-        byte[] signed = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Signed/MachO/macho_signed.dat"));
-        Assert.Equal(SignatureIntegrityStatus.Valid, CodeSignProvider.FromData(signed, new MachObjectFormatHandler()).VerifySignature().IntegrityStatus);
+        byte[] data = CreateThinMachO(true, 240, 8, 248);
+        byte[] original = data.ToArray();
+        IFormatHandler handler = new MachObjectFormatHandler();
+        IContext context = handler.GetContext(data);
 
-        CodeSignProvider provider = CodeSignProvider.FromData([.. signed, 0x00], new MachObjectFormatHandler());
-
-        Assert.Equal(SignatureIntegrityStatus.Invalid, provider.VerifySignature().IntegrityStatus);
-        Assert.False(provider.HasValidSignature(provider.GetSignature()!));
-    }
-
-    [Fact]
-    public void DataAfterLastFatSliceIsInvalid()
-    {
-        byte[] slice = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Signed/MachO/macho_signed.dat"));
-        byte[] fat = new byte[4096 + slice.Length];
-        BinaryPrimitives.WriteUInt32BigEndian(fat, 0xcafebabe);
-        BinaryPrimitives.WriteUInt32BigEndian(fat.AsSpan(4), 1);
-        BinaryPrimitives.WriteUInt32BigEndian(fat.AsSpan(8), (uint)CpuType.X86_64);
-        BinaryPrimitives.WriteUInt32BigEndian(fat.AsSpan(12), 3);
-        BinaryPrimitives.WriteUInt32BigEndian(fat.AsSpan(16), 4096);
-        BinaryPrimitives.WriteUInt32BigEndian(fat.AsSpan(20), (uint)slice.Length);
-        BinaryPrimitives.WriteUInt32BigEndian(fat.AsSpan(24), 12);
-        slice.CopyTo(fat, 4096);
-        Assert.Equal(SignatureIntegrityStatus.Valid, CodeSignProvider.FromData(fat, new FatMachObjectFormatHandler()).VerifySignature().IntegrityStatus);
-
-        CodeSignProvider provider = CodeSignProvider.FromData([.. fat, 0x00], new FatMachObjectFormatHandler());
-
-        Assert.Equal(SignatureIntegrityStatus.Invalid, provider.VerifySignature().IntegrityStatus);
-        Assert.False(provider.HasValidSignature(provider.GetSignature()!));
+        Assert.Throws<InvalidDataException>(() => handler.RemoveSignature(context, data));
+        Assert.Equal(original, data);
     }
 
     [Fact]
@@ -317,93 +502,18 @@ public class MachObjectSecurityTests
         Assert.Equal(SignatureIntegrityStatus.Valid, provider.VerifySignature().IntegrityStatus);
     }
 
-    [Theory]
-    [InlineData(2U, 0x11UL)] // MH_EXECUTE: CS_EXECSEG_MAIN_BINARY | CS_EXECSEG_ALLOW_UNSIGNED
-    [InlineData(6U, 0UL)] // MH_DYLIB
-    [InlineData(8U, 0UL)] // MH_BUNDLE
-    public void ExecSegFlagsDependOnFileType(uint fileType, ulong expectedFlags)
+    [Fact]
+    public void SigningRejectsDataAfterLinkEdit()
     {
-        byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"));
-        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(12), fileType);
+        byte[] unsigned = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"));
+        byte[] data = new byte[unsigned.Length + 100];
+        unsigned.CopyTo(data, 0);
+        data.AsSpan(unsigned.Length).Fill(0xAA);
 
         CodeSignProvider provider = CodeSignProvider.FromData(data, new MachObjectFormatHandler());
         using X509Certificate2 certificate = Constants.GetCert();
 
-        Entitlements entitlements = new Entitlements();
-        entitlements.Add("get-task-allow", true);
-
-        Signature signature = provider.CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho_unsigned", Entitlements = entitlements });
-        byte[] codeDirectory = signature.SignedCms!.ContentInfo.Content;
-
-        Assert.Equal(expectedFlags, BinaryPrimitives.ReadUInt64BigEndian(codeDirectory.AsSpan(80))); // execSegFlags
-
-        // codesign leaves the entitlements (slots 5 and 7) out of everything but an executable, so a library has only the Requirements slot (2)
-        Assert.Equal(fileType == 2 ? 7U : 2U, BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(24))); // nSpecialSlots
-    }
-
-    [Fact]
-    public void EmptyTeamIdIsOmitted()
-    {
-        byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"));
-        using X509Certificate2 certificate = Constants.GetCert();
-
-        byte[] withEmpty = CodeSignProvider.FromData(data, new MachObjectFormatHandler()).CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho_unsigned", TeamId = "" }).SignedCms!.ContentInfo.Content;
-        byte[] withNull = CodeSignProvider.FromData(data, new MachObjectFormatHandler()).CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho_unsigned", TeamId = null }).SignedCms!.ContentInfo.Content;
-
-        Assert.Equal(0U, BinaryPrimitives.ReadUInt32BigEndian(withEmpty.AsSpan(48))); // teamOffset
-        Assert.Equal(withNull, withEmpty);
-    }
-
-    [Theory]
-    [InlineData(MachObjectSigningFlags.None, 0x20400U)]
-    [InlineData(MachObjectSigningFlags.HardenedRuntime, 0x20500U)] // With the runtime version, as codesign writes it
-    public void HardenedRuntimeWritesSdkVersion(MachObjectSigningFlags flags, uint expectedVersion)
-    {
-        byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"));
-        MachOContext context = (MachOContext)((IFormatHandler)new MachObjectFormatHandler()).GetContext(data);
-        Assert.NotEqual(0U, context.SdkVersion);
-
-        using X509Certificate2 certificate = Constants.GetCert();
-        byte[] codeDirectory = CodeSignProvider.FromData(data, new MachObjectFormatHandler()).CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho_unsigned", SigningFlags = flags }).SignedCms!.ContentInfo.Content;
-
-        Assert.Equal(expectedVersion, BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(8)));
-        Assert.Equal(88U + (expectedVersion == 0x20500 ? 8U : 0U), BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(20))); // identOffset, after the header fields
-
-        if (expectedVersion == 0x20500)
-        {
-            Assert.Equal(context.SdkVersion, BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(88))); // runtime
-            Assert.Equal(0U, BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(92))); // preEncryptOffset
-        }
-    }
-
-    [Fact]
-    public void EmbeddedInfoPlistIsBound()
-    {
-        // __TEXT with an __info_plist section (section_64: sectname, segname, addr, size at 40, offset at 48), then __LINKEDIT
-        byte[] plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict/></plist>\n"u8.ToArray();
-        byte[] data = new byte[4096];
-        BinaryPrimitives.WriteUInt32BigEndian(data, 0xcffaedfe);
-        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(4), (uint)CpuType.X86_64);
-        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(8), 3);
-        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(12), 2); // MH_EXECUTE
-        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(16), 2);
-        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(20), 152 + 72);
-        WriteSegment(data, 32, "__TEXT", 0, 2048);
-        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(36), 152);
-        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(32 + 64), 1); // nsects
-        "__info_plist"u8.ToArray().CopyTo(data.AsSpan(104));
-        "__TEXT"u8.ToArray().CopyTo(data.AsSpan(120));
-        BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(104 + 40), (ulong)plist.Length);
-        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(104 + 48), 1024);
-        plist.CopyTo(data, 1024);
-        WriteSegment(data, 184, "__LINKEDIT", 2048, 2048);
-
-        using X509Certificate2 certificate = Constants.GetCert();
-        byte[] codeDirectory = CodeSignProvider.FromData(data, new MachObjectFormatHandler()).CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "plist" }).SignedCms!.ContentInfo.Content;
-
-        // Special slot 1 (Info) is the first hash before the code slots
-        int hashOffset = (int)BinaryPrimitives.ReadUInt32BigEndian(codeDirectory.AsSpan(16));
-        Assert.Equal(SHA256.HashData(plist), codeDirectory.AsSpan(hashOffset - 32, 32).ToArray());
+        Assert.Throws<InvalidDataException>(() => provider.CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho_unsigned" }));
     }
 
     [Theory]
@@ -436,49 +546,6 @@ public class MachObjectSecurityTests
         Assert.True(provider.HasValidSignature(provider.GetSignature()!));
     }
 
-    private static void WriteFatArch(Span<byte> data, int offset, uint sliceOffset)
-    {
-        BinaryPrimitives.WriteUInt32BigEndian(data[offset..], (uint)CpuType.X86_64);
-        BinaryPrimitives.WriteUInt32BigEndian(data[(offset + 4)..], 3);
-        BinaryPrimitives.WriteUInt32BigEndian(data[(offset + 8)..], sliceOffset);
-        BinaryPrimitives.WriteUInt32BigEndian(data[(offset + 12)..], 256);
-    }
-
-    private static byte[] CreateThinMachO(bool signed, uint signatureOffset, uint signatureSize, ulong linkEditSize)
-    {
-        byte[] data = new byte[256];
-        BinaryPrimitives.WriteUInt32BigEndian(data, 0xcffaedfe);
-        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(16), signed ? 3U : 2U);
-        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(20), signed ? 160U : 144U);
-        WriteSegment(data, 32, "__TEXT", 0, 256);
-        WriteSegment(data, 104, "__LINKEDIT", 0, linkEditSize);
-
-        if (signed)
-        {
-            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(176), 0x1d);
-            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(180), 16);
-            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(184), signatureOffset);
-            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(188), signatureSize);
-        }
-
-        return data;
-    }
-
-    private static void WriteSegment(Span<byte> data, int offset, string name, ulong fileOffset, ulong fileSize)
-    {
-        BinaryPrimitives.WriteUInt32LittleEndian(data[offset..], 0x19);
-        BinaryPrimitives.WriteUInt32LittleEndian(data[(offset + 4)..], 72);
-        Encoding.ASCII.GetBytes(name).CopyTo(data[(offset + 8)..]);
-        BinaryPrimitives.WriteUInt64LittleEndian(data[(offset + 40)..], fileOffset);
-        BinaryPrimitives.WriteUInt64LittleEndian(data[(offset + 48)..], fileSize);
-    }
-
-    /// <summary>codesign signed this x86_64 file, whose deployment target is macOS 10.9, with a SHA-1 CodeDirectory and an alternate SHA-256 one.</summary>
-    private static byte[] DualSigned() => File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Signed/MachO/macho_dual_signed.dat"));
-
-    [Fact]
-    public void DualCodeDirectoriesAreValid() => Assert.Equal(SignatureIntegrityStatus.Valid, CodeSignProvider.FromData(DualSigned(), new MachObjectFormatHandler()).VerifySignature().IntegrityStatus);
-
     /// <summary>The CMS signs the first CodeDirectory only, so a change to the alternate must be caught through the signed list of CodeDirectory hashes.</summary>
     [Theory]
     [InlineData("first code slot hash")]
@@ -507,105 +574,38 @@ public class MachObjectSecurityTests
         Assert.Equal(SignatureIntegrityStatus.Invalid, provider.VerifySignature().IntegrityStatus);
     }
 
-    /// <summary>
-    /// Like codesign, the default for a file built for macOS before 10.11.4 is a SHA-1 CodeDirectory with an alternate SHA-256 one, and a SHA-256 one for a newer
-    /// file. A hash set in the options always gives that one CodeDirectory.
-    /// </summary>
-    [Theory]
-    [InlineData("Signed/MachO/macho_dual_signed.dat", false, new[] { 1, 2 })]
-    [InlineData("Signed/MachO/macho_dual_signed.dat", true, new[] { 2 })]
-    [InlineData("Unsigned/MachO/macho_unsigned.dat", false, new[] { 2 })]
-    public void DefaultHashesFollowTheDeploymentTarget(string file, bool setSha256, int[] hashTypes)
+    [Fact]
+    public void TimestampMatchRejectsStringValue() => Assert.Throws<ArgumentException>(() => Expr.CertGeneric(0, "1.2.840.113635.100.6.1.33", MatchOperation.Before, "20190408000000Z"));
+
+    [Fact]
+    public void TimestampMatchTreatsUnspecifiedKindAsUtc()
     {
-        MemoryAllocation allocation = new MemoryAllocation(File.ReadAllBytes(Path.Combine(Constants.FilesDir, file)));
-        CodeSignProvider provider = CodeSignProvider.FromAllocation(allocation, new MachObjectFormatHandler());
-        using X509Certificate2 certificate = Constants.GetCert();
+        Expr expression = Expr.CertFieldDate(0, "1.2.840.113635.100.6.1.33", MatchOperation.Before, new DateTime(2019, 4, 8, 0, 0, 0, DateTimeKind.Unspecified));
+        byte[] buffer = new byte[expression.Size];
 
-        provider.TryRemoveSignature(true);
+        expression.Write(buffer);
 
-        SignOptions options = new SignOptions { Certificate = certificate };
-        if (setSha256)
-            options.HashAlgorithm = HashAlgorithmName.SHA256;
-
-        provider.WriteSignature(provider.CreateSignature(options, new MachObjectFormatOptions { Identifier = "macho" }));
-        byte[] signed = allocation.GetSpan().ToArray();
-
-        // The hash type is at offset 37 of a CodeDirectory: the primary is in slot 0, the alternates from slot 0x1000
-        List<int> written = [];
-
-        foreach (uint slot in (uint[])[0, 0x1000, 0x1001])
-        {
-            if (TryFindBlob(signed, slot, out int directory))
-                written.Add(signed[directory + 37]);
-        }
-
-        Assert.Equal(hashTypes, written);
-        Assert.Equal(SignatureIntegrityStatus.Valid, CodeSignProvider.FromData(signed, new MachObjectFormatHandler()).VerifySignature().IntegrityStatus);
+        Assert.Equal(576374400L, BinaryPrimitives.ReadInt64BigEndian(buffer.AsSpan(28)));
+        Assert.Equal("certificate leaf[timestamp.1.2.840.113635.100.6.1.33] < timestamp \"20190408000000Z\"", expression.ToString());
     }
 
-    /// <summary>
-    /// Like codesign, write the lowest CodeDirectory version that holds the fields that are set: code that names its platform gets the executable segment and
-    /// version 0x20400, and code that does not, like a 32-bit file without a deployment target, gets 0x20200 with a team and 0x20100 without.
-    /// </summary>
-    [Theory]
-    [InlineData(true, null, 0x20400u)]
-    [InlineData(false, null, 0x20100u)]
-    [InlineData(false, "TEAMID1234", 0x20200u)]
-    public void CodeDirectoryVersionFollowsItsFields(bool namesPlatform, string? teamId, uint version)
+    [Fact]
+    public void TimestampMatchUsesRawInt64()
     {
-        byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"));
+        // certificate leaf[timestamp.1.2.840.113635.100.6.1.33] < timestamp "20190408000000Z"
+        Expr expression = Expr.And(Expr.CertFieldDate(0, "1.2.840.113635.100.6.1.33", MatchOperation.Before, new DateTime(2019, 4, 8, 0, 0, 0, DateTimeKind.Utc)), Expr.Ident("a"));
+        byte[] buffer = new byte[expression.Size];
 
-        if (!namesPlatform)
-        {
-            // The platform of LC_BUILD_VERSION (0x32) is at offset 8 of the command
-            int offset = 32;
-            uint commands = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(16));
-            for (int i = 0; i < commands && BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(offset)) != 0x32; i++)
-                offset += (int)BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(offset + 4));
+        expression.Write(buffer);
 
-            Assert.Equal(0x32u, BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(offset)));
-            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(offset + 8), 0);
-        }
+        // opAnd, (opCertFieldDate, slot, OID length), OID padded to 12, (matchBefore, int64 seconds since 2001-01-01), then the identifier expression
+        Assert.Equal(4 + 12 + 12 + 12 + 12, buffer.Length);
+        Assert.Equal((uint)ExprOp.CertFieldDate, BinaryPrimitives.ReadUInt32BigEndian(buffer.AsSpan(4)));
+        Assert.Equal((uint)MatchOperation.Before, BinaryPrimitives.ReadUInt32BigEndian(buffer.AsSpan(28)));
+        Assert.Equal(576374400L, BinaryPrimitives.ReadInt64BigEndian(buffer.AsSpan(32)));
 
-        MemoryAllocation allocation = new MemoryAllocation(data);
-        CodeSignProvider provider = CodeSignProvider.FromAllocation(allocation, new MachObjectFormatHandler());
-        using X509Certificate2 certificate = Constants.GetCert();
-        provider.WriteSignature(provider.CreateSignature(new SignOptions { Certificate = certificate }, new MachObjectFormatOptions { Identifier = "macho", TeamId = teamId }));
-
-        byte[] signed = allocation.GetSpan().ToArray();
-        Assert.Equal(version, BinaryPrimitives.ReadUInt32BigEndian(signed.AsSpan(FindBlob(signed, 0).Blob + 8)));
-        Assert.Equal(SignatureIntegrityStatus.Valid, CodeSignProvider.FromData(signed, new MachObjectFormatHandler()).VerifySignature().IntegrityStatus);
-    }
-
-    private static bool TryFindBlob(byte[] data, uint slot, out int blob)
-    {
-        try
-        {
-            blob = FindBlob(data, slot).Blob;
-            return true;
-        }
-        catch (InvalidOperationException)
-        {
-            blob = 0;
-            return false;
-        }
-    }
-
-    /// <summary>Returns the offsets of a blob's index entry and of the blob, in the embedded signature SuperBlob.</summary>
-    private static (int IndexEntry, int Blob) FindBlob(byte[] data, uint slot)
-    {
-        int superBlob = data.AsSpan().IndexOf((ReadOnlySpan<byte>)[0xFA, 0xDE, 0x0C, 0xC0]);
-        Assert.True(superBlob > 0);
-
-        uint count = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(superBlob + 8));
-
-        for (int i = 0; i < count; i++)
-        {
-            int entry = superBlob + 12 + (i * 8);
-            if (BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(entry)) == slot)
-                return (entry, superBlob + (int)BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(entry + 4)));
-        }
-
-        throw new InvalidOperationException($"The signature has no blob in slot {slot}.");
+        Expr decoded = Expr.Decode(buffer, out int bytesConsumed);
+        Assert.Equal(buffer.Length, bytesConsumed);
+        Assert.Equal("certificate leaf[timestamp.1.2.840.113635.100.6.1.33] < timestamp \"20190408000000Z\" and identifier a", decoded.ToString());
     }
 }

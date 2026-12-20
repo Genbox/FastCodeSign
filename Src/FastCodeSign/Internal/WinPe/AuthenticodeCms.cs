@@ -108,6 +108,7 @@ internal static class AuthenticodeCms
                 signedData.ReadInteger();
                 writer.WriteInteger(1); // Docs/authenticode_pe.pdf, "version: This field must be set to 1"
                 AsnReader digestAlgorithms = signedData.ReadSetOf();
+
                 using (writer.PushSetOf())
                 {
                     while (digestAlgorithms.HasData)

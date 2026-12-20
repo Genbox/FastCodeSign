@@ -1,3 +1,4 @@
+using System.Text;
 using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace Genbox.FastCodeSign.Differential.Tests.Code;
@@ -42,6 +43,7 @@ internal sealed class PeLayout
 
         // The security directory only exists when NumberOfRvaAndSizes covers it
         uint numberOfRvaAndSizes = ReadUInt32LittleEndian(data[(dataDirectories - 4)..]);
+
         if (numberOfRvaAndSizes > 4)
         {
             certTableOffset = ReadUInt32LittleEndian(data[securityDirectoryOffset..]);
@@ -54,7 +56,7 @@ internal sealed class PeLayout
         for (int i = 0; i < numberOfSections; i++)
         {
             ReadOnlySpan<byte> header = data.Slice(sectionTable + (i * 40), 40);
-            string name = System.Text.Encoding.ASCII.GetString(header[..8]).TrimEnd('\0');
+            string name = Encoding.ASCII.GetString(header[..8]).TrimEnd('\0');
             sections[i] = (name, ReadUInt32LittleEndian(header[20..]), ReadUInt32LittleEndian(header[16..]));
         }
 

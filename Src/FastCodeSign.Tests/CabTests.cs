@@ -12,8 +12,6 @@ namespace Genbox.FastCodeSign.Tests;
 /// <summary>Cabinet files, signed as the Windows cabinet SIP signs them: a record in the per-cabinet reserved area points to the signature after the cabinet data.</summary>
 public sealed class CabTests : IDisposable
 {
-    private const string NestedSignatureOid = "1.3.6.1.4.1.311.2.4.1";
-
     private readonly X509Certificate2 _first = CreateCertificate("CN=First");
     private readonly X509Certificate2 _second = CreateCertificate("CN=Second");
 
@@ -23,148 +21,9 @@ public sealed class CabTests : IDisposable
         _second.Dispose();
     }
 
-    [Theory]
-    [InlineData(0, 1)]
-    [InlineData(0, 3)]
-    [InlineData(6144, 1)]
-    [InlineData(4, 2)]
-    public void SignsWithAuthenticodeRecord(int headerReserve, int folders)
-    {
-        byte[] cab = CreateCab(folders, headerReserve);
-        byte[] signed = Sign(cab, _first);
+    private const string NestedSignatureOid = "1.3.6.1.4.1.311.2.4.1";
 
-        // The reserved area becomes the 20-byte record, and cbCabinet ends where the signature starts
-        uint cabinetSize = ReadUInt32LittleEndian(signed.AsSpan(8));
-        Assert.Equal(cab.Length - (headerReserve == 0 ? 0 : 4 + headerReserve) + 24, (int)cabinetSize);
-        Assert.Equal(4, ReadUInt16LittleEndian(signed.AsSpan(30)) & 4);
-        Assert.Equal(20, ReadUInt16LittleEndian(signed.AsSpan(36)));
-        Assert.Equal(0x0010_0000u, ReadUInt32LittleEndian(signed.AsSpan(40)));
-        Assert.Equal(cabinetSize, ReadUInt32LittleEndian(signed.AsSpan(44)));
-        Assert.Equal(signed.Length - (int)cabinetSize, (int)ReadUInt32LittleEndian(signed.AsSpan(48)));
-        Assert.Equal(0, (signed.Length - (int)cabinetSize) % 8);
-
-        // The folder offsets move with the data
-        for (int i = 0; i < folders; i++)
-        {
-            int start = (int)ReadUInt32LittleEndian(signed.AsSpan(60 + (i * 8)));
-            Assert.Equal("Content"u8.ToArray(), signed.AsSpan(start + 8, 7).ToArray());
-        }
-
-        CodeSignVerificationResult result = Verify(signed);
-        Assert.True(result.Success, result.Diagnostic);
-        Assert.Equal(CertificateTrustStatus.Trusted, Assert.Single(result.Signers).TrustStatus);
-    }
-
-    [Fact]
-    public void DetectsCabinetByContent()
-    {
-        byte[] signed = CodeSign.SignData(CreateCab(1), new SignOptions { Certificate = _first }).ToArray();
-        Assert.True(CodeSignProvider.FromData(signed).HasSignature());
-    }
-
-    [Fact]
-    public void ReplacesSignature()
-    {
-        byte[] cab = CreateCab(2);
-        byte[] signed = Sign(Sign(cab, _first), _second);
-
-        Assert.Equal(Sign(cab, _second), signed);
-        CodeSignVerificationResult result = Verify(signed);
-        Assert.True(result.Success, result.Diagnostic);
-        Assert.Equal(_second.RawData, Assert.Single(result.Signers).Certificate!.RawData);
-    }
-
-    [Fact]
-    public void NestsSignature()
-    {
-        byte[] signed = Sign(Sign(CreateCab(2), _first), _second, ExistingSignatureBehavior.Append);
-
-        SignedCms cms = CodeSignProvider.FromData(signed, fileName: "file.cab").GetSignature()!;
-        Assert.Contains(cms.SignerInfos[0].UnsignedAttributes.Cast<CryptographicAttributeObject>(), x => x.Oid.Value == NestedSignatureOid);
-
-        Assert.True(Verify(signed, 1).Success);
-        Assert.Equal(2, Verify(signed).Signers.Count);
-    }
-
-    [Fact]
-    public void ChangedDataIsInvalid()
-    {
-        byte[] signed = Sign(CreateCab(1), _first);
-        int start = (int)ReadUInt32LittleEndian(signed.AsSpan(60));
-        signed[start + 8] ^= 1;
-
-        Assert.Equal(SignatureIntegrityStatus.Invalid, Verify(signed).IntegrityStatus);
-    }
-
-    // The signature also signs a hash of cbCabinet, so it does not fit another cabinet of the same content
-    [Fact]
-    public void SignatureOfOtherCabinetIsInvalid()
-    {
-        byte[] signed = Sign(CreateCab(1), _first);
-        byte[] other = Sign(CreateCab(1, content: "Other content of the cabinet member"), _first);
-
-        int size = (int)ReadUInt32LittleEndian(signed.AsSpan(8));
-        int otherSize = (int)ReadUInt32LittleEndian(other.AsSpan(8));
-        byte[] mixed = [.. signed.AsSpan(0, size), .. other.AsSpan(otherSize)];
-        WriteUInt32LittleEndian(mixed.AsSpan(48), (uint)(other.Length - otherSize));
-
-        Assert.Equal(SignatureIntegrityStatus.Invalid, Verify(mixed).IntegrityStatus);
-    }
-
-    [Theory]
-    [InlineData(0, 0)]
-    [InlineData(0, 8)]
-    public void RemovingSignatureRestoresUnsignedCabinet(int headerReserve, int folderReserve)
-    {
-        byte[] unsigned = CreateCab(2, headerReserve, folderReserve);
-        CodeSignProvider provider = CodeSignProvider.FromData(Sign(unsigned, _first), fileName: "file.cab");
-
-        Assert.True(provider.TryRemoveSignature(true));
-        Assert.Equal(unsigned, provider.Allocation.GetSpan().ToArray());
-        Assert.False(provider.HasSignature());
-    }
-
-    [Fact]
-    public void RemovesUnsignedAttributes()
-    {
-        byte[] cab = CreateCab(1);
-        byte[] nested = Sign(Sign(cab, _first), _second, ExistingSignatureBehavior.Append);
-
-        byte[] removed = CodeSign.RemoveSignatureParts(nested, SignatureParts.UnsignedAttributes, "file.cab").ToArray();
-
-        Assert.Equal(Sign(cab, _first), removed);
-    }
-
-    // Windows refuses reserved areas in data blocks, and a 20-byte per-cabinet one that is not a signature record
-    [Theory]
-    [InlineData(0, 4)]
-    [InlineData(20, 0)]
-    public void RefusesWhatWindowsRefuses(int headerReserve, int dataReserve)
-    {
-        byte[] cab = CreateCab(1, headerReserve, dataReserve: dataReserve);
-        Assert.Throws<InvalidDataException>(() => Sign(cab, _first));
-    }
-
-    [Fact]
-    public void RefusesDataAfterCabinet()
-    {
-        byte[] cab = [.. CreateCab(1), 0, 0, 0, 0];
-        Assert.ThrowsAny<Exception>(() => Sign(cab, _first));
-    }
-
-    // A cbCabinet smaller than the header must not send the set name scan out of range
-    [Fact]
-    public void RefusesCabinetSizeInsideHeader()
-    {
-        byte[] cab = CreateCab(1);
-        WriteUInt32LittleEndian(cab.AsSpan(8), 10);
-        WriteUInt16LittleEndian(cab.AsSpan(30), 1); // previous cabinet
-
-        Assert.Throws<InvalidFileException>(() => CodeSignProvider.FromData(cab, fileName: "file.cab").HasSignature());
-    }
-
-    private byte[] Sign(byte[] data, X509Certificate2 certificate, ExistingSignatureBehavior behavior = ExistingSignatureBehavior.Replace)
-        => CodeSign.SignData(data, new SignOptions { Certificate = certificate, ExistingSignatureBehavior = behavior }, "file.cab").ToArray();
+    private byte[] Sign(byte[] data, X509Certificate2 certificate, ExistingSignatureBehavior behavior = ExistingSignatureBehavior.Replace) => CodeSign.SignData(data, new SignOptions { Certificate = certificate, ExistingSignatureBehavior = behavior }, "file.cab").ToArray();
 
     private CodeSignVerificationResult Verify(byte[] data, int? index = null) => CodeSignProvider.FromData(data, fileName: "file.cab").VerifySignature(new CodeSignVerificationOptions
     {
@@ -232,5 +91,145 @@ public sealed class CabTests : IDisposable
         request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.3")], false));
         using X509Certificate2 certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
         return X509CertificateLoader.LoadPkcs12(certificate.Export(X509ContentType.Pfx), null);
+    }
+
+    [Fact]
+    public void ChangedDataIsInvalid()
+    {
+        byte[] signed = Sign(CreateCab(1), _first);
+        int start = (int)ReadUInt32LittleEndian(signed.AsSpan(60));
+        signed[start + 8] ^= 1;
+
+        Assert.Equal(SignatureIntegrityStatus.Invalid, Verify(signed).IntegrityStatus);
+    }
+
+    [Fact]
+    public void DetectsCabinetByContent()
+    {
+        byte[] signed = CodeSign.SignData(CreateCab(1), new SignOptions { Certificate = _first }).ToArray();
+        Assert.True(CodeSignProvider.FromData(signed).HasSignature());
+    }
+
+    [Fact]
+    public void NestsSignature()
+    {
+        byte[] signed = Sign(Sign(CreateCab(2), _first), _second, ExistingSignatureBehavior.Append);
+
+        SignedCms cms = CodeSignProvider.FromData(signed, fileName: "file.cab").GetSignature()!;
+        Assert.Contains(cms.SignerInfos[0].UnsignedAttributes.Cast<CryptographicAttributeObject>(), x => x.Oid.Value == NestedSignatureOid);
+
+        Assert.True(Verify(signed, 1).Success);
+        Assert.Equal(2, Verify(signed).Signers.Count);
+    }
+
+    // A cbCabinet smaller than the header must not send the set name scan out of range
+    [Fact]
+    public void RefusesCabinetSizeInsideHeader()
+    {
+        byte[] cab = CreateCab(1);
+        WriteUInt32LittleEndian(cab.AsSpan(8), 10);
+        WriteUInt16LittleEndian(cab.AsSpan(30), 1); // previous cabinet
+
+        Assert.Throws<InvalidFileException>(() => CodeSignProvider.FromData(cab, fileName: "file.cab").HasSignature());
+    }
+
+    [Fact]
+    public void RefusesDataAfterCabinet()
+    {
+        byte[] cab = [.. CreateCab(1), 0, 0, 0, 0];
+        Assert.ThrowsAny<Exception>(() => Sign(cab, _first));
+    }
+
+    // Windows refuses reserved areas in data blocks, and a 20-byte per-cabinet one that is not a signature record
+    [Theory]
+    [InlineData(0, 4)]
+    [InlineData(20, 0)]
+    public void RefusesWhatWindowsRefuses(int headerReserve, int dataReserve)
+    {
+        byte[] cab = CreateCab(1, headerReserve, dataReserve: dataReserve);
+        Assert.Throws<InvalidDataException>(() => Sign(cab, _first));
+    }
+
+    [Fact]
+    public void RemovesUnsignedAttributes()
+    {
+        byte[] cab = CreateCab(1);
+        byte[] nested = Sign(Sign(cab, _first), _second, ExistingSignatureBehavior.Append);
+
+        byte[] removed = CodeSign.RemoveSignatureParts(nested, SignatureParts.UnsignedAttributes, "file.cab").ToArray();
+
+        Assert.Equal(Sign(cab, _first), removed);
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(0, 8)]
+    public void RemovingSignatureRestoresUnsignedCabinet(int headerReserve, int folderReserve)
+    {
+        byte[] unsigned = CreateCab(2, headerReserve, folderReserve);
+        CodeSignProvider provider = CodeSignProvider.FromData(Sign(unsigned, _first), fileName: "file.cab");
+
+        Assert.True(provider.TryRemoveSignature(true));
+        Assert.Equal(unsigned, provider.Allocation.GetSpan().ToArray());
+        Assert.False(provider.HasSignature());
+    }
+
+    [Fact]
+    public void ReplacesSignature()
+    {
+        byte[] cab = CreateCab(2);
+        byte[] signed = Sign(Sign(cab, _first), _second);
+
+        Assert.Equal(Sign(cab, _second), signed);
+        CodeSignVerificationResult result = Verify(signed);
+        Assert.True(result.Success, result.Diagnostic);
+        Assert.Equal(_second.RawData, Assert.Single(result.Signers).Certificate!.RawData);
+    }
+
+    // The signature also signs a hash of cbCabinet, so it does not fit another cabinet of the same content
+    [Fact]
+    public void SignatureOfOtherCabinetIsInvalid()
+    {
+        byte[] signed = Sign(CreateCab(1), _first);
+        byte[] other = Sign(CreateCab(1, content: "Other content of the cabinet member"), _first);
+
+        int size = (int)ReadUInt32LittleEndian(signed.AsSpan(8));
+        int otherSize = (int)ReadUInt32LittleEndian(other.AsSpan(8));
+        byte[] mixed = [.. signed.AsSpan(0, size), .. other.AsSpan(otherSize)];
+        WriteUInt32LittleEndian(mixed.AsSpan(48), (uint)(other.Length - otherSize));
+
+        Assert.Equal(SignatureIntegrityStatus.Invalid, Verify(mixed).IntegrityStatus);
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(0, 3)]
+    [InlineData(6144, 1)]
+    [InlineData(4, 2)]
+    public void SignsWithAuthenticodeRecord(int headerReserve, int folders)
+    {
+        byte[] cab = CreateCab(folders, headerReserve);
+        byte[] signed = Sign(cab, _first);
+
+        // The reserved area becomes the 20-byte record, and cbCabinet ends where the signature starts
+        uint cabinetSize = ReadUInt32LittleEndian(signed.AsSpan(8));
+        Assert.Equal((cab.Length - (headerReserve == 0 ? 0 : 4 + headerReserve)) + 24, (int)cabinetSize);
+        Assert.Equal(4, ReadUInt16LittleEndian(signed.AsSpan(30)) & 4);
+        Assert.Equal(20, ReadUInt16LittleEndian(signed.AsSpan(36)));
+        Assert.Equal(0x0010_0000u, ReadUInt32LittleEndian(signed.AsSpan(40)));
+        Assert.Equal(cabinetSize, ReadUInt32LittleEndian(signed.AsSpan(44)));
+        Assert.Equal(signed.Length - (int)cabinetSize, (int)ReadUInt32LittleEndian(signed.AsSpan(48)));
+        Assert.Equal(0, (signed.Length - (int)cabinetSize) % 8);
+
+        // The folder offsets move with the data
+        for (int i = 0; i < folders; i++)
+        {
+            int start = (int)ReadUInt32LittleEndian(signed.AsSpan(60 + (i * 8)));
+            Assert.Equal("Content"u8.ToArray(), signed.AsSpan(start + 8, 7).ToArray());
+        }
+
+        CodeSignVerificationResult result = Verify(signed);
+        Assert.True(result.Success, result.Diagnostic);
+        Assert.Equal(CertificateTrustStatus.Trusted, Assert.Single(result.Signers).TrustStatus);
     }
 }

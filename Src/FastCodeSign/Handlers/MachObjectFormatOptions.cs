@@ -56,6 +56,7 @@ public class MachObjectFormatOptions : IFormatOptions
     /// Unset, the SDK version of each Mach-O file is used.
     /// </summary>
     public Version? RuntimeVersion { get; set; }
+
     /// <summary>The constraint on this code when it is launched, as codesign --launch-constraint-self takes it.</summary>
     public LaunchConstraint? LaunchConstraintSelf { get; set; }
 
@@ -67,13 +68,16 @@ public class MachObjectFormatOptions : IFormatOptions
 
     /// <summary>The constraint on the libraries this code loads, as codesign --library-constraint takes it.</summary>
     public LaunchConstraint? LibraryConstraint { get; set; }
+
     /// <summary>
     /// The size of the code pages that are hashed, as codesign --pagesize takes it: a power of two, or 0 for one hash of all of the code. codesign and FastCodeSign
     /// use 4096 by default.
     /// </summary>
     public int PageSize { get; set; } = 4096;
+
     /// <summary>Embeds the entitlements in libraries and other code that is not an executable, as codesign --force-library-entitlements does.</summary>
     public bool ForceLibraryEntitlements { get; set; }
+
     /// <summary>What to keep from the signature that is replaced, as codesign --preserve-metadata does. Options that are set explicitly take precedence.</summary>
     public MachObjectPreserveMetadata PreserveMetadata { get; set; }
 

@@ -6,7 +6,6 @@ using Genbox.FastCodeSign.Helpers;
 using Genbox.FastCodeSign.Internal.MachObject;
 using Genbox.FastCodeSign.Internal.MachObject.Headers.Enums;
 using Genbox.FastCodeSign.MachObjects;
-using static Genbox.FastCodeSign.Internal.MachObject.MachBinaryPrimitives;
 
 namespace Genbox.FastCodeSign.Internal.Bundles;
 
@@ -93,6 +92,5 @@ internal static class NestedCodeSeal
     }
 
     /// <summary>The designated requirement the code was signed with, or null when it has none and its requirement is implicit.</summary>
-    internal static string? ExplicitRequirement(MachOContext context, ReadOnlySpan<byte> slice)
-        => MachObjectFormatHandler.TryExtractSpecialSlot(context, slice, CsSlot.Requirements, out ReadOnlySpan<byte> requirements) ? Requirements.TryGetDesignatedRequirementText(requirements) : null;
+    internal static string? ExplicitRequirement(MachOContext context, ReadOnlySpan<byte> slice) => MachObjectFormatHandler.TryExtractSpecialSlot(context, slice, CsSlot.Requirements, out ReadOnlySpan<byte> requirements) ? Requirements.TryGetDesignatedRequirementText(requirements) : null;
 }

@@ -38,6 +38,7 @@ public static class MsiWriter
                 ExecuteWithStream(database, "INSERT INTO `_Storages` (`Name`, `Data`) VALUES (?, ?)", name, file);
 
             Check(MsiGetSummaryInformation(database, null, 8, out IntPtr summary), "MsiGetSummaryInformation");
+
             try
             {
                 Check(MsiSummaryInfoSetProperty(summary, 7, VT_LPSTR, 0, IntPtr.Zero, "Intel;1033"), "MsiSummaryInfoSetProperty"); // PID_TEMPLATE
@@ -66,6 +67,7 @@ public static class MsiWriter
     private static void Execute(IntPtr database, string query, IntPtr record)
     {
         Check(MsiDatabaseOpenView(database, query, out IntPtr view), "MsiDatabaseOpenView");
+
         try
         {
             Check(MsiViewExecute(view, record), "MsiViewExecute");
@@ -79,6 +81,7 @@ public static class MsiWriter
     private static void ExecuteWithStream(IntPtr database, string query, string name, string file)
     {
         IntPtr record = MsiCreateRecord(2);
+
         try
         {
             Check(MsiRecordSetString(record, 1, name), "MsiRecordSetString");

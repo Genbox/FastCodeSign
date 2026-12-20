@@ -3,7 +3,6 @@ using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using Genbox.FastCodeSign.Abstracts;
-using Genbox.FastCodeSign.Internal;
 using Genbox.FastCodeSign.Internal.Cabinet;
 using Genbox.FastCodeSign.Internal.Helpers;
 using Genbox.FastCodeSign.Internal.WinPe;
@@ -54,7 +53,7 @@ public sealed class CabFormatHandler : IFormatHandler
         using IncrementalHash hasher = IncrementalHash.CreateHash(hashAlgorithm);
         hasher.AppendData(prepared.AsSpan(0, 4));
         hasher.AppendData(prepared.AsSpan(8, CabContext.HeaderSize - 8));
-        hasher.AppendData(prepared.AsSpan(CabContext.SignatureRecordOffset + CabContext.SignatureReserveSize - 2));
+        hasher.AppendData(prepared.AsSpan((CabContext.SignatureRecordOffset + CabContext.SignatureReserveSize) - 2));
         return hasher.GetHashAndReset();
     }
 
@@ -124,13 +123,13 @@ public sealed class CabFormatHandler : IFormatHandler
             throw new CryptographicException("The cabinet size hash does not match the file.");
     }
 
-    bool IFormatHandler.ExtractHashFromSignedCms(SignedCms signedCms, [NotNullWhen(true)]out byte[]? digest, out HashAlgorithmName algo)
-        => SpcIndirectDataContent.TryGetDigest(signedCms, out digest, out algo);
+    bool IFormatHandler.ExtractHashFromSignedCms(SignedCms signedCms, [NotNullWhen(true)]out byte[]? digest, out HashAlgorithmName algo) => SpcIndirectDataContent.TryGetDigest(signedCms, out digest, out algo);
 
     // SET { SEQUENCE { type, SET { OCTET STRING hash } } }, as page hashes are serialized
     private static byte[] EncodeCabinetSizeHash(byte[] hash)
     {
         AsnWriter writer = new AsnWriter(AsnEncodingRules.DER);
+
         using (writer.PushSetOf())
         using (writer.PushSequence())
         {
