@@ -45,8 +45,9 @@ internal static class CodeIdentifier
         ReadOnlySpan<byte> data = HostSlice(file);
         MachOContext context = MachOContext.Create(data);
 
-        if (context.UuidCommand is (int offset, uint size))
+        if (context.UuidCommand is {} uuidCommand)
         {
+            (int offset, uint size) = uuidCommand;
             if (size != 24)
                 throw new InvalidDataException("The LC_UUID load command has an invalid size.");
 

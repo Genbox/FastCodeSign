@@ -442,7 +442,7 @@ public sealed class MachObjectFormatHandler : IFormatHandler
             return options.Identifier;
 
         // A kept identifier is used as it is, like an explicit one
-        if (options.Preserved?.FirstOrDefault(static x => x?.Identifier != null)?.Identifier is string preserved)
+        if (options.Preserved?.FirstOrDefault(static x => x?.Identifier != null)?.Identifier is {} preserved)
             return preserved;
 
         ReadOnlySpan<byte> slice = CodeIdentifier.HostSlice(file);
@@ -498,9 +498,10 @@ public sealed class MachObjectFormatHandler : IFormatHandler
     /// <summary>codesign binds the Info.plist that command line tools embed in __TEXT,__info_plist, when there is no bundle Info.plist (MachORep::infoPlist in Security).</summary>
     private static byte[]? GetEmbeddedInfoPlist(MachOContext context, ReadOnlySpan<byte> data)
     {
-        if (context.InfoPlist is not (ulong offset, ulong size))
+        if (context.InfoPlist is not {} infoPlist)
             return null;
 
+        (ulong offset, ulong size) = infoPlist;
         if (offset > (ulong)data.Length || size > (ulong)data.Length - offset)
             throw new InvalidDataException("The __info_plist section is outside the Mach Object file.");
 

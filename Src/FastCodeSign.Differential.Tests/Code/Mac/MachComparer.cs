@@ -564,7 +564,7 @@ internal static class MachComparer
         {
             using MemoryStream inner = new MemoryStream();
 
-            if (length is int definite)
+            if (length is {} definite)
             {
                 ReadOnlySpan<byte> children = data.Slice(position, definite);
                 while (!children.IsEmpty)

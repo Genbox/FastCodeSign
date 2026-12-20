@@ -20,7 +20,7 @@ internal static class TimestampComparer
 
     internal static void Compare(List<string> diffs, string name, byte[]? windowsAttributes, byte[] windowsSignature, byte[]? ourAttributes, byte[] ourSignature, HashAlgorithmName? timestampHash, string reference = "Windows", string attributeOid = Rfc3161CounterSignOid)
     {
-        if (timestampHash is not HashAlgorithmName hash)
+        if (timestampHash is not {} hash)
         {
             if (windowsAttributes != null || ourAttributes != null)
                 diffs.Add($"{name} has unsigned attributes although no timestamp was requested: {reference} {(windowsAttributes == null ? "none" : "some")}, FastCodeSign {(ourAttributes == null ? "none" : "some")}");

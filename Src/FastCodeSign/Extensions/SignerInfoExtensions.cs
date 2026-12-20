@@ -188,7 +188,7 @@ public static class SignerInfoExtensions
         else if (!string.Equals(mediaType, "application/timestamp-reply", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException($"The timestamp authority response has an invalid Content-Type: {mediaType}.");
 
-        if (resp.Content.Headers.ContentLength is long contentLength && contentLength > maximumResponseSizeBytes)
+        if (resp.Content.Headers.ContentLength is {} contentLength && contentLength > maximumResponseSizeBytes)
             throw new InvalidOperationException("The timestamp authority response exceeds the configured maximum size.");
 
         Stream stream = await resp.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);

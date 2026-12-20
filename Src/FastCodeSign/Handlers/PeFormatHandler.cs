@@ -223,7 +223,7 @@ public sealed class PeFormatHandler : IFormatHandler
             throw new InvalidDataException("The SpcPeImageData is malformed.", ex);
         }
 
-        if (link.Moniker is not SpcSerializedObject moniker || !PageHashes.TryRead(moniker, OidHelper.OidToHashAlgorithm(content.DigestAlgorithm.Value!), out byte[] table, out HashAlgorithmName hash))
+        if (link.Moniker is not {} moniker || !PageHashes.TryRead(moniker, OidHelper.OidToHashAlgorithm(content.DigestAlgorithm.Value!), out byte[] table, out HashAlgorithmName hash))
             return;
 
         if (!table.AsSpan().SequenceEqual(PageHashes.Compute((WinPeContext)context, data, hash)))

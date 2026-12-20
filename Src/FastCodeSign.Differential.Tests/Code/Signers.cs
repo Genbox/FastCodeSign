@@ -29,7 +29,7 @@ internal static class Signers
 
         try
         {
-            TimeStampConfiguration? timestamp = timestampHash is HashAlgorithmName th ? new TimeStampConfiguration(TimestampAuthority.Instance.Url, th, timestampType) : null;
+            TimeStampConfiguration? timestamp = timestampHash is {} th ? new TimeStampConfiguration(TimestampAuthority.Instance.Url, th, timestampType) : null;
             ScriptHost.Run(extension, () =>
             {
                 AuthenticodeSigner.SignFile(path, certificate, key, hash, timestamp, intermediates is { Count: > 0 } ? intermediates : null, append, description, descriptionUrl, pageHashes);
@@ -60,7 +60,7 @@ internal static class Signers
             ExistingSignatureBehavior = append ? ExistingSignatureBehavior.Append : ExistingSignatureBehavior.Replace,
 
             // Windows sends its timestamp request without a nonce, so send the same request
-            Timestamp = timestampHash is HashAlgorithmName th ? new TimestampOptions { TimestampAuthorityUri = TimestampAuthority.Instance.Url, HashAlgorithm = th, UseNonce = false } : null
+            Timestamp = timestampHash is {} th ? new TimestampOptions { TimestampAuthorityUri = TimestampAuthority.Instance.Url, HashAlgorithm = th, UseNonce = false } : null
         };
 
         return pageHashes

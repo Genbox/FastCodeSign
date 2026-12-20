@@ -131,7 +131,7 @@ internal static class MacTampering
         int index = IndexOf(slot);
         uint blobOffset = ReadUInt32BigEndian(superBlob[(16 + (index * 8))..]);
 
-        if (replacing is uint target)
+        if (replacing is {} target)
         {
             int replaced = IndexOf(target);
             WriteUInt32BigEndian(superBlob[(16 + (replaced * 8))..], blobOffset);

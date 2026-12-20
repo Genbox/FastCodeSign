@@ -108,7 +108,7 @@ public sealed class CabFormatHandler : IFormatHandler
         try
         {
             SpcIndirectDataContent content = SpcIndirectDataContent.Decode(signedCms.ContentInfo.Content);
-            if (content.DataType.Value != SpcLinkOid || content.Data == null || SpcLink.Decode(content.Data).Moniker is not SpcSerializedObject moniker || moniker.ClassId != PageHashes.ClassId)
+            if (content.DataType.Value != SpcLinkOid || content.Data == null || SpcLink.Decode(content.Data).Moniker is not {} moniker || moniker.ClassId != PageHashes.ClassId)
                 return;
 
             expected = DecodeCabinetSizeHash(moniker.SerializedData);

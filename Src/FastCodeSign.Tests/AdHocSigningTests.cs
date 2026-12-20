@@ -21,8 +21,17 @@ public class AdHocSigningTests
     private static int Count(byte[] data, byte[] value)
     {
         int count = 0;
-        for (int i = data.AsSpan().IndexOf(value); i >= 0; i = data.AsSpan(i + 1).IndexOf(value) is int next and >= 0 ? i + 1 + next : -1)
+        ReadOnlySpan<byte> remaining = data;
+
+        while (!remaining.IsEmpty)
+        {
+            int index = remaining.IndexOf(value);
+            if (index < 0)
+                break;
+
             count++;
+            remaining = remaining[(index + 1)..];
+        }
 
         return count;
     }

@@ -82,7 +82,7 @@ public static class SignatureExtensions
 
     private static Task<AsnEncodedData> GetTimestampAttributeAsync(SignerInfo signerInfo, string attributeOid, TimestampOptions timestampOptions, HttpClient client, CancellationToken cancellationToken)
     {
-        if (timestampOptions.Timeout is not TimeSpan timeout)
+        if (timestampOptions.Timeout is not {} timeout)
             return signerInfo.GetTimestampAttributeAsync(timestampOptions.TimestampAuthorityUri, timestampOptions.HashAlgorithm, client, timestampOptions.MaximumResponseSizeBytes, timestampOptions.RequireResponseContentType, timestampOptions.UseNonce, attributeOid, cancellationToken);
 
         return GetTimestampAttributeWithTimeoutAsync(signerInfo, attributeOid, timestampOptions.TimestampAuthorityUri, timestampOptions.HashAlgorithm, client, timestampOptions.MaximumResponseSizeBytes, timestampOptions.RequireResponseContentType, timestampOptions.UseNonce, timeout, cancellationToken);
@@ -97,7 +97,7 @@ public static class SignatureExtensions
 
     private static void ValidateTimeout(TimeSpan? timeout)
     {
-        if (timeout is not TimeSpan value)
+        if (timeout is not {} value)
             return;
 
         if (value < TimeSpan.Zero || value > TimeSpan.FromMilliseconds(uint.MaxValue - 1))

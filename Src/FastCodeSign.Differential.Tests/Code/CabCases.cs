@@ -43,7 +43,7 @@ internal static class CabCases
 
             foreach ((string Name, string Content)? file in files)
             {
-                if (file is not (string name, string content))
+                if (file is not ({} name, {} content))
                 {
                     text.AppendLine(".New Folder");
                     continue;

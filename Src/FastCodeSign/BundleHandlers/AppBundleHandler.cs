@@ -321,7 +321,7 @@ public sealed class AppBundleHandler : IBundleHandler
 
         foreach (SealEntry entry in entries)
         {
-            if (entry.NestedCode is not NestedCode nested)
+            if (entry.NestedCode is not {} nested)
                 continue;
 
             if (!PathHelper.IsPhysicalPathWithin(nested.ExecutablePath, context.BundlePath))
@@ -431,7 +431,7 @@ public sealed class AppBundleHandler : IBundleHandler
 
         for (int i = 0; i < objects.Length; i++)
         {
-            MachSigningInputs sliceInputs = i < preserved.Length && preserved[i] is PreservedMetadata kept
+            MachSigningInputs sliceInputs = i < preserved.Length && preserved[i] is {} kept
                 ? kept.Apply(inputs, bundleOptions.Entitlements != null, bundleOptions.Requirements != null, bundleOptions.SigningFlags != MachObjectSigningFlags.None, bundleOptions.RuntimeVersion != null)
                 : inputs;
 

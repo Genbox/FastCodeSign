@@ -85,7 +85,7 @@ internal sealed class SignatureVerification(IFormatHandler handler, IContext con
             if (options.UseTimestampTime)
             {
                 TimestampVerificationResult? timestamp = timestamps.FirstOrDefault(static result => result.Status == TimestampVerificationStatus.Trusted);
-                if (timestamp?.Timestamp is DateTimeOffset timestampTime)
+                if (timestamp?.Timestamp is {} timestampTime)
                     verificationTime = timestampTime.UtcDateTime;
             }
 
@@ -162,7 +162,7 @@ internal sealed class SignatureVerification(IFormatHandler handler, IContext con
                         // .NET also refuses tokens that Windows accepts, such as those whose authority certificate has a non-critical timestamping EKU
                         string? error = WindowsTimestamps.CheckRfc3161Token(value.RawData, signerInfo, out SignedCms? cms, out DateTimeOffset? time, out certificate);
 
-                        if (error != null || cms == null || time is not DateTimeOffset checkedTime || certificate == null)
+                        if (error != null || cms == null || time is not {} checkedTime || certificate == null)
                         {
                             results.Add(new TimestampVerificationResult(TimestampVerificationStatus.Invalid, time, certificate, [], error ?? "The RFC3161 timestamp token is invalid."));
                             continue;
@@ -221,7 +221,7 @@ internal sealed class SignatureVerification(IFormatHandler handler, IContext con
         if (certificate == null)
             return new TimestampVerificationResult(TimestampVerificationStatus.Invalid, signingTime, null, [], "The counter-signature certificate is not present in the CMS.");
 
-        if (signingTime is not DateTimeOffset timestamp)
+        if (signingTime is not {} timestamp)
             return new TimestampVerificationResult(TimestampVerificationStatus.Invalid, null, certificate, [], "The counter-signature does not contain a signing time.");
 
         try

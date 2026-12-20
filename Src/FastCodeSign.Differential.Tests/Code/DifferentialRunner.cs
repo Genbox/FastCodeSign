@@ -30,11 +30,11 @@ internal static class DifferentialRunner
 
         try
         {
-            if (tc.RemoveParts is SignatureParts windowsParts)
+            if (tc.RemoveParts is {} windowsParts)
                 windows = Signers.RemovePartsWithWindows(input, tc.Extension, windowsParts);
             else
             {
-                windows = tc.TimestampIndex is int windowsIndex
+                windows = tc.TimestampIndex is {} windowsIndex
                     ? Signers.TimestampWithWindows(input, tc.Extension, tc.TimestampHash!.Value, windowsIndex)
                     : Signers.SignWithWindows(input, tc.Extension, certificate, tc.Hash, tc.TimestampHash, SigningKeys.GetAdditionalCertificates(tc.Key), append: tc.Append, description: tc.Description, descriptionUrl: tc.DescriptionUrl, pageHashes: tc.PageHashes);
             }
@@ -46,11 +46,11 @@ internal static class DifferentialRunner
 
         try
         {
-            if (tc.RemoveParts is SignatureParts oursParts)
+            if (tc.RemoveParts is {} oursParts)
                 ours = CodeSign.RemoveSignatureParts(input.ToArray(), oursParts, "file" + tc.Extension).ToArray();
             else
             {
-                ours = tc.TimestampIndex is int oursIndex
+                ours = tc.TimestampIndex is {} oursIndex
                     ? Signers.TimestampWithFastCodeSign(input, tc.Extension, tc.TimestampHash!.Value, oursIndex)
                     : Signers.SignWithFastCodeSign(input, tc.Extension, certificate, tc.Hash, tc.TimestampHash, SigningKeys.GetAdditionalCertificates(tc.Key), tc.Append, tc.Description, tc.DescriptionUrl, tc.PageHashes);
             }
@@ -303,7 +303,7 @@ internal static class DifferentialRunner
 
         // Removing the certificates other than the signer's takes away the intermediates, so the chain cannot be built, though with a
         // nested signature WinVerifyTrust still reports the untrusted test root
-        bool chainRemoved = tc.RemoveParts is SignatureParts parts && (parts & SignatureParts.Certificates) != SignatureParts.None && SigningKeys.GetIntermediates(tc.Key).Length > 0;
+        bool chainRemoved = tc.RemoveParts is {} parts && (parts & SignatureParts.Certificates) != SignatureParts.None && SigningKeys.GetIntermediates(tc.Key).Length > 0;
         if (chainRemoved && !tc.Id.Contains("/nested", StringComparison.Ordinal))
             expectedWindows = WinVerifyTrustResult.CERT_E_CHAINING;
 
@@ -349,13 +349,13 @@ internal static class DifferentialRunner
         {
             bool accepted = Signers.WindowsAcceptsIntegrity(data, tc.Extension, out WinVerifyTrustResult result);
 
-            if (expectedResult is WinVerifyTrustResult expected ? result != expected : !accepted)
+            if (expectedResult is {} expected ? result != expected : !accepted)
                 failures.Add($"WinVerifyTrust returns {result} for {what}; expected {expectedResult?.ToString() ?? "SUCCESS or CERT_E_UNTRUSTEDROOT"}.");
         }
 
         bool HasTrustedTimestamp(CodeSignVerificationResult result)
         {
-            if (tc.TimestampIndex is int index)
+            if (tc.TimestampIndex is {} index)
                 return index == 0 ? result.Signers is [{ TimestampStatus: TimestampVerificationStatus.Trusted }, ..] : result.Signers.Skip(1).Any(static x => x.TimestampStatus == TimestampVerificationStatus.Trusted);
 
             return tc.Append ? result.Signers is [.., { TimestampStatus: TimestampVerificationStatus.Trusted }] : result.Signers is [{ TimestampStatus: TimestampVerificationStatus.Trusted }];

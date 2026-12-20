@@ -82,10 +82,10 @@ internal sealed record PreservedMetadata(string? Identifier, byte[]? Entitlement
 
         CdFlags adHoc = inputs.DirectoryFlags & CdFlags.Adhoc;
 
-        if (!flagsGiven && Flags is CdFlags flags)
+        if (!flagsGiven && Flags is {} flags)
             inputs = inputs with { DirectoryFlags = flags | adHoc };
 
-        if (RuntimeVersion is uint runtimeVersion)
+        if (RuntimeVersion is {} runtimeVersion)
         {
             if (!runtimeVersionGiven && runtimeVersion != 0)
                 inputs = inputs with { RuntimeVersion = runtimeVersion };
