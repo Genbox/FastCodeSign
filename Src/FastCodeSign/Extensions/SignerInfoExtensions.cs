@@ -172,7 +172,8 @@ public static class SignerInfoExtensions
 
     private static async Task<byte[]> SendRequestAsync(HttpClient client, Uri timestampAuthorityUri, ByteArrayContent content, int maximumResponseSizeBytes, bool requireResponseContentType, CancellationToken cancellationToken)
     {
-        using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, timestampAuthorityUri) { Content = content };
+        using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, timestampAuthorityUri);
+        request.Content = content;
         using HttpResponseMessage resp = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
 
         if (!resp.IsSuccessStatusCode)

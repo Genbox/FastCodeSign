@@ -151,7 +151,7 @@ internal sealed class SignatureVerification(IFormatHandler handler, IContext con
                         timestampCms = token.AsSignedCms();
                         timestamp = token.TokenInfo.Timestamp;
 
-                        if (!token.VerifySignatureForSignerInfo(signerInfo, out certificate, timestampCms.Certificates) || certificate == null)
+                        if (!token.VerifySignatureForSignerInfo(signerInfo, out certificate, timestampCms.Certificates))
                         {
                             results.Add(new TimestampVerificationResult(TimestampVerificationStatus.Invalid, timestamp, certificate, [], "The RFC3161 timestamp does not match the signer."));
                             continue;

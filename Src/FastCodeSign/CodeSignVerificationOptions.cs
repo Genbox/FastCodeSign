@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography.X509Certificates;
 
 namespace Genbox.FastCodeSign;
@@ -17,6 +18,7 @@ public sealed class CodeSignVerificationOptions
     public X509ChainTrustMode TrustMode { get; init; } = X509ChainTrustMode.System;
 
     /// <summary>Gets or sets the custom roots used when <see cref="TrustMode" /> is <see cref="X509ChainTrustMode.CustomRootTrust" />.</summary>
+    [AllowNull]
     public IEnumerable<X509Certificate2> CustomTrustRoots
     {
         get => _customTrustRoots;
@@ -24,6 +26,7 @@ public sealed class CodeSignVerificationOptions
     }
 
     /// <summary>Gets or sets EKU OIDs required on signing certificates. Defaults to code signing.</summary>
+    [AllowNull]
     public IEnumerable<string> ApplicationPolicyOids
     {
         get => _applicationPolicyOids;
