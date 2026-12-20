@@ -1,10 +1,12 @@
+#nullable enable
+
 using Microsoft.Win32.SafeHandles;
 
-namespace Genbox.FastCodeSign.Internal.Native;
+namespace Genbox.FastCodeSign.Native.Authenticode.Internal.Native;
 
 internal sealed class SafeCatalogHandle() : SafeHandleZeroOrMinusOneIsInvalid(true)
 {
-    internal SafeContextHandle ContextHandle { get; set; }
+    internal SafeContextHandle? ContextHandle { get; set; }
 
     protected override bool ReleaseHandle()
     {

@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Genbox.FastCodeSign.Internal.Native.Structs;
+namespace Genbox.FastCodeSign.Native.Authenticode.Internal.Native.Structs;
 
 //https://learn.microsoft.com/en-us/windows/win32/api/wintrust/ns-wintrust-wintrust_signature_settings
 [StructLayout(LayoutKind.Sequential)]

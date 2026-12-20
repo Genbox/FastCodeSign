@@ -3,12 +3,12 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using Genbox.FastCodeSign.Internal.Native;
-using Genbox.FastCodeSign.Internal.Native.Enums;
-using Genbox.FastCodeSign.Internal.Native.Structs;
-using Genbox.FastCodeSign.Internal.Native.Unions;
 using Genbox.FastCodeSign.Native.Authenticode.Internal;
 using Genbox.FastCodeSign.Native.Authenticode.Internal.Enums;
+using Genbox.FastCodeSign.Native.Authenticode.Internal.Native;
+using Genbox.FastCodeSign.Native.Authenticode.Internal.Native.Enums;
+using Genbox.FastCodeSign.Native.Authenticode.Internal.Native.Structs;
+using Genbox.FastCodeSign.Native.Authenticode.Internal.Native.Unions;
 
 namespace Genbox.FastCodeSign.Native.Authenticode;
 
@@ -120,7 +120,7 @@ public static class AuthenticodeSigner
                 SIGNER_DIGEST_SIGN_INFO signCallbackInfo = new SIGNER_DIGEST_SIGN_INFO(callbackPtr, (IntPtr)gch);
 
                 SipKind sipKind = GetSipKind(path);
-                APPX_SIP_CLIENT_DATA appxClientData = default;
+                APPX_SIP_CLIENT_DATA appxClientData;
                 void* sipData = null;
                 Exception? cleanupException = null;
 

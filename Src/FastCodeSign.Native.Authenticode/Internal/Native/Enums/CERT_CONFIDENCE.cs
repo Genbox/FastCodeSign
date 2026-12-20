@@ -1,4 +1,4 @@
-namespace Genbox.FastCodeSign.Internal.Native.Enums;
+namespace Genbox.FastCodeSign.Native.Authenticode.Internal.Native.Enums;
 
 //https://learn.microsoft.com/en-us/windows/win32/api/wintrust/ns-wintrust-crypt_provider_cert
 [Flags]

@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
-using Genbox.FastCodeSign.Internal.Native.Structs;
+using Genbox.FastCodeSign.Native.Authenticode.Internal.Native.Structs;
 
-namespace Genbox.FastCodeSign.Internal.Native;
+namespace Genbox.FastCodeSign.Native.Authenticode.Internal.Native;
 
 [UnmanagedFunctionPointer(CallingConvention.Winapi)]
 internal delegate uint SignCallback([MarshalAs(UnmanagedType.SysInt)]IntPtr pCertContext,

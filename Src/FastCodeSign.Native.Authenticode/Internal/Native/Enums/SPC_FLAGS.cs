@@ -1,4 +1,4 @@
-namespace Genbox.FastCodeSign.Internal.Native.Enums;
+namespace Genbox.FastCodeSign.Native.Authenticode.Internal.Native.Enums;
 
 //https://learn.microsoft.com/en-us/windows/win32/seccrypto/signersignex2
 internal enum SPC_FLAGS : uint

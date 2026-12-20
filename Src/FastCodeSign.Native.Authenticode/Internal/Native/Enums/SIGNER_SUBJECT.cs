@@ -1,4 +1,4 @@
-namespace Genbox.FastCodeSign.Internal.Native.Enums;
+namespace Genbox.FastCodeSign.Native.Authenticode.Internal.Native.Enums;
 
 //https://learn.microsoft.com/en-us/windows/win32/seccrypto/signer-subject-info
 internal enum SIGNER_SUBJECT : uint

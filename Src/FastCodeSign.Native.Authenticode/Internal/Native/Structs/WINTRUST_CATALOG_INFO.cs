@@ -1,6 +1,8 @@
+#nullable enable
+
 using System.Runtime.InteropServices;
 
-namespace Genbox.FastCodeSign.Internal.Native.Structs;
+namespace Genbox.FastCodeSign.Native.Authenticode.Internal.Native.Structs;
 
 //https://learn.microsoft.com/en-us/windows/win32/api/Wintrust/ns-wintrust-wintrust_catalog_info
 [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Pack = 8)]

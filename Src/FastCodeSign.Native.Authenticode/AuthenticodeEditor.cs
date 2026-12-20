@@ -1,8 +1,8 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
-using Genbox.FastCodeSign.Internal.Native;
-using Genbox.FastCodeSign.Internal.Native.Structs;
+using Genbox.FastCodeSign.Native.Authenticode.Internal.Native;
+using Genbox.FastCodeSign.Native.Authenticode.Internal.Native.Structs;
 using Microsoft.Win32.SafeHandles;
 
 namespace Genbox.FastCodeSign.Native.Authenticode;

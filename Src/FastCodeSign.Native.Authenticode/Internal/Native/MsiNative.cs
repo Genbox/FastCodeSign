@@ -1,6 +1,8 @@
+#nullable enable
+
 using System.Runtime.InteropServices;
 
-namespace Genbox.FastCodeSign.Internal.Native;
+namespace Genbox.FastCodeSign.Native.Authenticode.Internal.Native;
 
 internal static partial class MsiNative
 {

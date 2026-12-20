@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Runtime.Versioning;
-using static Genbox.FastCodeSign.Internal.Native.MsiNative;
+using static Genbox.FastCodeSign.Native.Authenticode.Internal.Native.MsiNative;
 
 namespace Genbox.FastCodeSign.Native.Authenticode;
 

@@ -1,6 +1,6 @@
 using Microsoft.Win32.SafeHandles;
 
-namespace Genbox.FastCodeSign.Internal.Native;
+namespace Genbox.FastCodeSign.Native.Authenticode.Internal.Native;
 
 internal sealed class SafeContextHandle() : SafeHandleZeroOrMinusOneIsInvalid(true)
 {

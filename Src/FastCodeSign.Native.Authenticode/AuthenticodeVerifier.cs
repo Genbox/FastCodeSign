@@ -1,11 +1,11 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using Genbox.FastCodeSign.Internal.Native;
-using Genbox.FastCodeSign.Internal.Native.Enums;
-using Genbox.FastCodeSign.Internal.Native.Structs;
+using Genbox.FastCodeSign.Native.Authenticode.Internal.Native;
+using Genbox.FastCodeSign.Native.Authenticode.Internal.Native.Enums;
+using Genbox.FastCodeSign.Native.Authenticode.Internal.Native.Structs;
 using Microsoft.Win32.SafeHandles;
-using static Genbox.FastCodeSign.Internal.Native.Win32Native;
+using static Genbox.FastCodeSign.Native.Authenticode.Internal.Native.Win32Native;
 
 namespace Genbox.FastCodeSign.Native.Authenticode;
 

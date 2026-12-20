@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
-using Genbox.FastCodeSign.Internal.Native.Enums;
+using Genbox.FastCodeSign.Native.Authenticode.Internal.Native.Enums;
 
-namespace Genbox.FastCodeSign.Internal.Native.Structs;
+namespace Genbox.FastCodeSign.Native.Authenticode.Internal.Native.Structs;
 
 //https://learn.microsoft.com/en-us/windows/win32/api/wintrust/ns-wintrust-wintrust_data
 [StructLayout(LayoutKind.Sequential)]

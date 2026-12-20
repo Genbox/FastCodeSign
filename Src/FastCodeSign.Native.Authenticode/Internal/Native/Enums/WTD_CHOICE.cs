@@ -1,4 +1,4 @@
-namespace Genbox.FastCodeSign.Internal.Native.Enums;
+namespace Genbox.FastCodeSign.Native.Authenticode.Internal.Native.Enums;
 
 //https://learn.microsoft.com/en-us/windows/win32/api/wintrust/ns-wintrust-wintrust_data
 internal enum WTD_CHOICE : uint

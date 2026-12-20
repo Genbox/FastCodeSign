@@ -1,8 +1,8 @@
 using System.Runtime.InteropServices;
-using Genbox.FastCodeSign.Internal.Native.Enums;
-using Genbox.FastCodeSign.Internal.Native.Unions;
+using Genbox.FastCodeSign.Native.Authenticode.Internal.Native.Enums;
+using Genbox.FastCodeSign.Native.Authenticode.Internal.Native.Unions;
 
-namespace Genbox.FastCodeSign.Internal.Native.Structs;
+namespace Genbox.FastCodeSign.Native.Authenticode.Internal.Native.Structs;
 
 //https://learn.microsoft.com/en-us/windows/win32/seccrypto/signer-signature-info
 [StructLayout(LayoutKind.Sequential)]

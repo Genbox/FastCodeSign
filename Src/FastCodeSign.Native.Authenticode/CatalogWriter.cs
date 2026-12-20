@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
-using Genbox.FastCodeSign.Internal.Native;
+using Genbox.FastCodeSign.Native.Authenticode.Internal.Native;
 
 namespace Genbox.FastCodeSign.Native.Authenticode;
 

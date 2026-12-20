@@ -1,10 +1,11 @@
+#nullable enable
+
 using System.Runtime.InteropServices;
-using Genbox.FastCodeSign.Internal.Native.Enums;
-using Genbox.FastCodeSign.Internal.Native.Structs;
-using Genbox.FastCodeSign.Native.Authenticode;
+using Genbox.FastCodeSign.Native.Authenticode.Internal.Native.Enums;
+using Genbox.FastCodeSign.Native.Authenticode.Internal.Native.Structs;
 using Microsoft.Win32.SafeHandles;
 
-namespace Genbox.FastCodeSign.Internal.Native;
+namespace Genbox.FastCodeSign.Native.Authenticode.Internal.Native;
 
 internal static partial class Win32Native
 {
@@ -148,22 +149,6 @@ internal static partial class Win32Native
                                                           IntPtr pCryptoPolicy,
                                                           IntPtr pReserved);
 
-    [DllImport("Mssign32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern int SignerSignEx2(SPC_FLAGS dwFlags, // DWORD
-                                            IntPtr pSubjectInfo, // SIGNER_SUBJECT_INFO
-                                            IntPtr pSignerCert, // SIGNER_CERT
-                                            IntPtr pSignatureInfo, // SIGNER_SIGNATURE_INFO
-                                            IntPtr pProviderInfo, // SIGNER_PROVIDER_INFO
-                                            uint dwTimestampFlags, // DWORD
-                                            string? pszTimestampAlgOid, // PCSTR
-                                            string? pwszHttpTimeStamp, // LPCWSTR
-                                            IntPtr psRequest, // PCRYPT_ATTRIBUTES
-                                            IntPtr pSipData, // LPVOID
-                                            out SIGNER_CONTEXT ppSignerContext, // SIGNER_CONTEXT
-                                            IntPtr PCSTR, // PCERT_STRONG_SIGN_PARA
-                                            IntPtr pReserved // PVOID
-    );
-
     [LibraryImport(Crypt32, SetLastError = true)]
     internal static partial IntPtr CertOpenStore(IntPtr lpszStoreProvider, uint dwEncodingType, IntPtr hCryptProv, uint dwFlags, IntPtr pvPara);
 
@@ -183,12 +168,4 @@ internal static partial class Win32Native
 
     [LibraryImport(Kernel32, SetLastError = true)]
     internal static partial IntPtr LocalFree(IntPtr hMem);
-
-    [StructLayoutAttribute(LayoutKind.Sequential)]
-    private struct SIGNER_CONTEXT
-    {
-        public uint cbSize;
-        public uint cbBlob;
-        public IntPtr pbBlob;
-    }
 }

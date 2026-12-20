@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
-using Genbox.FastCodeSign.Internal.Native.Enums;
+using Genbox.FastCodeSign.Native.Authenticode.Internal.Native.Enums;
 
-namespace Genbox.FastCodeSign.Internal.Native.Structs;
+namespace Genbox.FastCodeSign.Native.Authenticode.Internal.Native.Structs;
 
 [StructLayout(LayoutKind.Sequential)]
 internal unsafe struct SIGNER_SIGN_EX3_PARAMS
