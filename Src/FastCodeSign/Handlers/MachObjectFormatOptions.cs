@@ -27,6 +27,7 @@ public class MachObjectFormatOptions : IFormatOptions
     /// </summary>
     public Entitlements? Entitlements { get; set; }
 
+    // ReSharper disable once UnusedAutoPropertyAccessor.Global // Public API
     /// <summary>
     /// The resource seal to embed into the signature.
     /// </summary>
@@ -34,6 +35,7 @@ public class MachObjectFormatOptions : IFormatOptions
     [SuppressMessage("Design", "MA0016:Prefer using collection abstraction instead of implementation", Justification = "The plist serializer and the rules evaluation handle nested values only as Dictionary<string, object>.")]
     public Dictionary<string, object>? ResourcesPropertyList { get; set; }
 
+    // ReSharper disable once UnusedAutoPropertyAccessor.Global // Public API
     /// <summary>
     /// The property list to embed into the signature.
     /// </summary>

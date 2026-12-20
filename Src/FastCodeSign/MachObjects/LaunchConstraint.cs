@@ -25,6 +25,7 @@ public sealed class LaunchConstraint
         Blob = blob;
     }
 
+    // ReSharper disable once UnusedAutoPropertyAccessor.Global // Public API
     public IReadOnlyDictionary<string, object> Requirements { get; }
 
     /// <summary>The embedded blob: magic, length and the CoreEntitlements DER document.</summary>

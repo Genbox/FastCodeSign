@@ -22,6 +22,7 @@ public sealed class TimestampOptions
     /// <summary>The maximum permitted timestamp response size in bytes.</summary>
     public int MaximumResponseSizeBytes { get; set; } = DefaultMaximumResponseSizeBytes;
 
+    // ReSharper disable once UnusedAutoPropertyAccessor.Global // Public API
     /// <summary>Gets or sets whether timestamp responses must include a Content-Type header.</summary>
     public bool RequireResponseContentType { get; set; }
 

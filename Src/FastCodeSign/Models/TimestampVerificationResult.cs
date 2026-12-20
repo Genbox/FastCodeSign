@@ -15,7 +15,11 @@ public sealed class TimestampVerificationResult
 
     public TimestampVerificationStatus Status { get; }
     public DateTimeOffset? Timestamp { get; }
+
+    // ReSharper disable once UnusedAutoPropertyAccessor.Global // Public API
     public X509Certificate2? Certificate { get; }
+
+    // ReSharper disable once UnusedAutoPropertyAccessor.Global // Public API
     public IReadOnlyList<X509ChainStatus> ChainStatuses { get; }
     public string? Diagnostic { get; }
 }

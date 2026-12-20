@@ -15,6 +15,7 @@ public class AppBundleOptions : IBundleOptions
     /// <summary>Put before a derived identifier that has no dot, as codesign --prefix does, in the bundle and in its nested code.</summary>
     public string? IdentifierPrefix { get; set; }
 
+    // ReSharper disable once UnusedAutoPropertyAccessor.Global // Public API
     /// <summary>
     /// The requirements to embed into the signature. Set to null to use macOS defaults.
     /// </summary>
@@ -73,6 +74,7 @@ public class AppBundleOptions : IBundleOptions
     /// </summary>
     public int PageSize { get; set; } = 4096;
 
+    // ReSharper disable once UnusedAutoPropertyAccessor.Global // Public API
     /// <summary>Embeds the entitlements in libraries and other code that is not an executable, as codesign --force-library-entitlements does.</summary>
     public bool ForceLibraryEntitlements { get; set; }
 

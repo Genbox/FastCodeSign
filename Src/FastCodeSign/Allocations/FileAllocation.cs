@@ -32,6 +32,7 @@ public sealed class FileAllocation : IAllocation, IDisposable
         CreateProvider();
     }
 
+    // ReSharper disable once UnusedAutoPropertyAccessor.Global // Public API
     public string FilePath { get; }
 
     public unsafe ReadOnlySpan<byte> GetReadOnlySpan() => new ReadOnlySpan<byte>(_ptr, checked((int)(_view?.Capacity ?? 0)));

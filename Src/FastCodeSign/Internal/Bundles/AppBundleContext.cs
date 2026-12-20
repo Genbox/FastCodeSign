@@ -11,6 +11,8 @@ namespace Genbox.FastCodeSign.Internal.Bundles;
 public class AppBundleContext : IContext
 {
     public required string Identifier { get; init; }
+
+    // ReSharper disable once UnusedAutoPropertyAccessor.Global // Public API
     public required bool HasResources { get; init; }
     public required string BundlePath { get; init; }
     public required string BundleExecutablePath { get; init; }

@@ -14,6 +14,7 @@ public sealed class SignOptions
     /// </summary>
     public required X509Certificate2? Certificate { get; set; }
 
+    // ReSharper disable once UnusedAutoPropertyAccessor.Global // Public API
     /// <summary>The private key to use. You need to set this if you want to provide a custom private key implementation, such as using a HSM.</summary>
     public AsymmetricAlgorithm? PrivateKey { get; set; }
 
