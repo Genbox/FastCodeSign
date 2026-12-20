@@ -1,2 +1,5 @@
 [**.cs]
 generated_code = true
+
+# The compiler requires explicit nullable directives in generated code.
+resharper_redundant_nullable_directive_highlighting = none
