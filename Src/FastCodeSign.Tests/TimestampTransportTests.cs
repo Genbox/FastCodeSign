@@ -290,6 +290,9 @@ public class TimestampTransportTests
 
         // No certificate signs outside its validity period, so the signature is made with a valid one and the callback puts in the expired one, as if it were old
         using X509Certificate2 current = CreateCertificate();
+
+        // CreateSignature invokes the callback synchronously.
+        // ReSharper disable once AccessToDisposedClosure
         Signature signature = provider.CreateSignature(new SignOptions { Certificate = current }, null, signer => signer.Certificate = certificate);
         CmsSigner counterSigner = new CmsSigner(SubjectIdentifierType.IssuerAndSerialNumber, tsaCertificate);
         counterSigner.SignedAttributes.Add(new Pkcs9SigningTime(signingTime));

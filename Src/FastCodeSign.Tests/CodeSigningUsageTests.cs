@@ -53,11 +53,15 @@ public class CodeSigningUsageTests
         CodeSignProvider provider = CodeSignProvider.FromAllocation(allocation, new MachObjectFormatHandler());
 
         // The signer refuses the certificate, so it signs with one that has the usage and the callback swaps in the certificate under test
+        // CreateSignature invokes the callback synchronously.
+        // ReSharper disable AccessToDisposedClosure
         Signature signature = provider.CreateSignature(new SignOptions { Certificate = signing }, new MachObjectFormatOptions { Identifier = "a" }, signer =>
         {
             signer.Certificate = certificate;
             signer.Certificates.Add(certificate);
         });
+
+        // ReSharper restore AccessToDisposedClosure
 
         provider.WriteSignature(signature);
 

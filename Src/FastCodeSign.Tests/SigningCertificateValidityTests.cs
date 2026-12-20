@@ -42,12 +42,17 @@ public class SigningCertificateValidityTests
 
         // A certificate outside its validity period does not sign, so sign with a valid one and embed the expired one, which has the same key
         CodeSignProvider provider = CodeSignProvider.FromData(File.ReadAllBytes(Path.Combine(Constants.FilesDir, file)), null, fileName, true);
+
+        // CreateSignature invokes the callback synchronously.
+        // ReSharper disable AccessToDisposedClosure
         provider.WriteSignature(provider.CreateSignature(new SignOptions { Certificate = valid }, null, signer =>
         {
             signer.Certificate = expired;
             signer.Certificates.Clear();
             signer.Certificates.Add(expired);
         }));
+
+        // ReSharper restore AccessToDisposedClosure
 
         CodeSignVerificationResult result = provider.VerifySignature(new CodeSignVerificationOptions
         {
