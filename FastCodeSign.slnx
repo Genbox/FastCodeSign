@@ -15,7 +15,6 @@
     <File Path="Build.cs" />
     <File Path="FastCodeSign.sln.DotSettings" />
     <File Path="global.json" />
-    <File Path="nuget.config" />
   </Folder>
   <Folder Name="/Scripts/">
     <File Path="Scripts/CreatePfx.ps1" />

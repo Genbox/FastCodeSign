@@ -102,7 +102,7 @@ public sealed class WindowsTimestampTests : IDisposable
         using (attributes.PushSetOf())
         {
             WriteAttribute(attributes, "1.2.840.113549.1.9.3", w => w.WriteObjectIdentifier("1.2.840.113549.1.7.1"));
-            WriteAttribute(attributes, "1.2.840.113549.1.9.5", w => w.WriteUtcTime(signingTime));
+            WriteAttribute(attributes, "1.2.840.113549.1.9.5", w => w.WriteUtcTime(new DateTimeOffset(signingTime)));
             WriteAttribute(attributes, "1.2.840.113549.1.9.4", w => w.WriteOctetString(SHA256.HashData(parentSignature)));
         }
 

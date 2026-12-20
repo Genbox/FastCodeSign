@@ -1,9 +1,5 @@
 <Project Sdk="Genbox.Sdk.Example">
 
-  <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-  </PropertyGroup>
-
   <ItemGroup>
     <Content Include="../../Files/FastCodeSign.pfx" Link="FastCodeSign.pfx" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

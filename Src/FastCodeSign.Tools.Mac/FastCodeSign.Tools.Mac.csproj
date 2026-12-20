@@ -1,10 +1,6 @@
 <Project Sdk="Genbox.Sdk.Console">
 
   <!-- Creates the signed macOS fixtures in Files/ with the native codesign tool. Not published. -->
-  <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-  </PropertyGroup>
-
   <ItemGroup>
     <ProjectReference Include="../FastCodeSign.Native.MacCodeSign/FastCodeSign.Native.MacCodeSign.csproj" />
   </ItemGroup>

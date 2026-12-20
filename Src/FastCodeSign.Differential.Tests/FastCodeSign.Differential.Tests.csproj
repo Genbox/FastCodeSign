@@ -2,10 +2,6 @@
 
   <!-- Differential tests: signs the same inputs with FastCodeSign and with the Windows signing APIs and compares the results.
        Windows only, and not part of the default test run in Build.cs. -->
-  <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-  </PropertyGroup>
-
   <ItemGroup>
     <ProjectReference Include="..\FastCodeSign\FastCodeSign.csproj" />
     <ProjectReference Include="..\FastCodeSign.Native.Authenticode\FastCodeSign.Native.Authenticode.csproj" />

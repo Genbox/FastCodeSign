@@ -3,20 +3,10 @@
 // global.json pins Genbox.Sdk.Build, the SDK that references Builder.
 #:sdk Genbox.Sdk.Build
 
-return BuilderHost.Run(args, new BuildSettings
-{
-    PackagePolicy = new PackagePolicy
-    {
-        RequireSymbols = true,
-        ValidationRules = [.. PackagePolicy.DefaultValidationRules, "Symbols"],
-        Packages = [new Package("Genbox.FastCodeSign")]
-    },
-    Actions =
-    [
-        new Test("Src/FastCodeSign.Tests/FastCodeSign.Tests.csproj"),
-        new Test("Src/FastCodeSign.Native.Authenticode.Tests/FastCodeSign.Native.Authenticode.Tests.csproj"),
-        new Pack("Src/FastCodeSign/FastCodeSign.csproj"),
-        new Benchmark("Src/FastCodeSign.Benchmarks/FastCodeSign.Benchmarks.csproj"),
-        new Build("FastCodeSign.slnx")
-    ]
-});
+return BuilderHost.Run(args,
+[
+    new Solution("FastCodeSign.slnx", Package.Library("Genbox.FastCodeSign")),
+    new Test("FastCodeSign.Tests"),
+    new Test("FastCodeSign.Native.Authenticode.Tests"),
+    new Benchmark("FastCodeSign.Benchmarks")
+]);

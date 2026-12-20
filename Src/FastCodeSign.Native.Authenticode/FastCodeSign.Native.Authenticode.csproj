@@ -4,7 +4,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <EnablePackaging>false</EnablePackaging>
+    <IsPackable>false</IsPackable>
   </PropertyGroup>
 
 </Project>
