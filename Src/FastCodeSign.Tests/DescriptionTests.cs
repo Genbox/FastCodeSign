@@ -29,7 +29,7 @@ public class DescriptionTests
     public void WritesEmptySequenceWithoutEither()
     {
         byte[] data = Sign("Unsigned/WinPe/exe_unsigned.dat", "file.exe", null, null);
-        Assert.Equal([0x30, 0x00], GetOpusInfo(data));
+        Assert.Equal("0\0"u8.ToArray(), GetOpusInfo(data));
     }
 
     [Theory]

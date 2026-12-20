@@ -179,11 +179,13 @@ public class MachObjectSecurityTests
         else
         {
             AsnWriter writer = new AsnWriter(AsnEncodingRules.DER);
+
             using (writer.PushSequence())
             {
                 writer.WriteObjectIdentifier(digestAlgorithm);
                 writer.WriteOctetString(new byte[32]);
             }
+
             value = writer.Encode();
         }
 
@@ -212,6 +214,7 @@ public class MachObjectSecurityTests
         // Retype the CodeDirectory entry in the superblob index to an unused slot
         Span<byte> superBlob = data.AsSpan((int)context.CodeSignature!.DataOffset);
         uint count = BinaryPrimitives.ReadUInt32BigEndian(superBlob[8..]);
+
         for (int i = 0; i < count; i++)
         {
             Span<byte> type = superBlob.Slice(12 + (i * 8), 4);
@@ -232,7 +235,8 @@ public class MachObjectSecurityTests
     public void NonSequenceScriptSignatureIsInvalid()
     {
         // The signature block decodes to an empty OCTET STRING (04 00)
-        byte[] data = Encoding.UTF8.GetBytes("Write-Output 1\r\n# SIG # Begin signature block\r\n# BAA=\r\n# SIG # End signature block\r\n");
+        // Note: we cannot use raw string here, as we must use windows line endings.
+        byte[] data = "Write-Output 1\r\n# SIG # Begin signature block\r\n# BAA=\r\n# SIG # End signature block\r\n"u8.ToArray();
         CodeSignProvider provider = CodeSignProvider.FromData(data, new PowerShellScriptFormatHandler(Encoding.UTF8));
 
         Assert.True(provider.HasSignature());
@@ -387,8 +391,8 @@ public class MachObjectSecurityTests
         WriteSegment(data, 32, "__TEXT", 0, 2048);
         BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(36), 152);
         BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(32 + 64), 1); // nsects
-        Encoding.ASCII.GetBytes("__info_plist").CopyTo(data.AsSpan(104));
-        Encoding.ASCII.GetBytes("__TEXT").CopyTo(data.AsSpan(120));
+        "__info_plist"u8.ToArray().CopyTo(data.AsSpan(104));
+        "__TEXT"u8.ToArray().CopyTo(data.AsSpan(120));
         BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(104 + 40), (ulong)plist.Length);
         BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(104 + 48), 1024);
         plist.CopyTo(data, 1024);
@@ -473,8 +477,7 @@ public class MachObjectSecurityTests
     private static byte[] DualSigned() => File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Signed/MachO/macho_dual_signed.dat"));
 
     [Fact]
-    public void DualCodeDirectoriesAreValid()
-        => Assert.Equal(SignatureIntegrityStatus.Valid, CodeSignProvider.FromData(DualSigned(), new MachObjectFormatHandler()).VerifySignature().IntegrityStatus);
+    public void DualCodeDirectoriesAreValid() => Assert.Equal(SignatureIntegrityStatus.Valid, CodeSignProvider.FromData(DualSigned(), new MachObjectFormatHandler()).VerifySignature().IntegrityStatus);
 
     /// <summary>The CMS signs the first CodeDirectory only, so a change to the alternate must be caught through the signed list of CodeDirectory hashes.</summary>
     [Theory]
@@ -529,6 +532,7 @@ public class MachObjectSecurityTests
 
         // The hash type is at offset 37 of a CodeDirectory: the primary is in slot 0, the alternates from slot 0x1000
         List<int> written = [];
+
         foreach (uint slot in (uint[])[0, 0x1000, 0x1001])
         {
             if (TryFindBlob(signed, slot, out int directory))
@@ -550,6 +554,7 @@ public class MachObjectSecurityTests
     public void CodeDirectoryVersionFollowsItsFields(bool namesPlatform, string? teamId, uint version)
     {
         byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"));
+
         if (!namesPlatform)
         {
             // The platform of LC_BUILD_VERSION (0x32) is at offset 8 of the command
@@ -593,6 +598,7 @@ public class MachObjectSecurityTests
         Assert.True(superBlob > 0);
 
         uint count = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(superBlob + 8));
+
         for (int i = 0; i < count; i++)
         {
             int entry = superBlob + 12 + (i * 8);

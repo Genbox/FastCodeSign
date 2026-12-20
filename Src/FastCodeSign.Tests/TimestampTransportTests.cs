@@ -203,7 +203,7 @@ public class TimestampTransportTests
         using X509Certificate2 tsaCertificate = CreateTimestampCertificate();
         using HttpClient client = new HttpClient(new TimestampAuthorityHandler(tsaCertificate));
 
-        CodeSignProvider other = CodeSignProvider.FromData(Encoding.UTF8.GetBytes("Write-Output 'another script'\r\n"), new PowerShellScriptFormatHandler(Encoding.UTF8));
+        CodeSignProvider other = CodeSignProvider.FromData("Write-Output 'another script'\r\n"u8.ToArray(), new PowerShellScriptFormatHandler(Encoding.UTF8));
         await other.SignAsync(CreateOptions(certificate, client), cancellationToken: TestContext.Current.CancellationToken);
         AsnEncodedData token = other.GetSignature()!.SignerInfos[0].UnsignedAttributes[0].Values[0];
 
@@ -225,7 +225,7 @@ public class TimestampTransportTests
         Assert.Equal(TimestampVerificationStatus.Invalid, Assert.Single(result.Signers[0].Timestamps).Status);
     }
 
-    private static CodeSignProvider CreateProvider() => CodeSignProvider.FromData(Encoding.UTF8.GetBytes("Write-Output 'timestamp transport test'\r\n"), new PowerShellScriptFormatHandler(Encoding.UTF8));
+    private static CodeSignProvider CreateProvider() => CodeSignProvider.FromData("Write-Output 'timestamp transport test'\r\n"u8.ToArray(), new PowerShellScriptFormatHandler(Encoding.UTF8));
 
     private static SignOptions CreateOptions(X509Certificate2 certificate, HttpClient client) => new SignOptions
     {

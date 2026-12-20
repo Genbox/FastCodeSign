@@ -180,7 +180,7 @@ public sealed class WindowsTimestampTests : IDisposable
         RevocationMode = X509RevocationMode.NoCheck
     });
 
-    private static CodeSignProvider CreateProvider() => CodeSignProvider.FromData(Encoding.UTF8.GetBytes("Write-Output 'Windows timestamp test'\r\n"), new PowerShellScriptFormatHandler(Encoding.UTF8));
+    private static CodeSignProvider CreateProvider() => CodeSignProvider.FromData("Write-Output 'Windows timestamp test'\r\n"u8.ToArray(), new PowerShellScriptFormatHandler(Encoding.UTF8));
 
     private static X509Certificate2 CreateCodeSigningCertificate()
     {

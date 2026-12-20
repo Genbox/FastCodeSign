@@ -20,7 +20,7 @@ public class SigningBenchmarks
         File.ReadAllBytes(typeof(SigningBenchmarks).Assembly.Location).CopyTo(_image, 0);
         using RSA key = RSA.Create(2048);
         CertificateRequest request = new CertificateRequest("CN=Signing benchmark", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        _certificate?.Dispose();
+        _certificate.Dispose();
         _certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
     }
 

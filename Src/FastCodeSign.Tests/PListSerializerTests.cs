@@ -100,23 +100,23 @@ public class PListSerializerTests
     public void DeserializeEmptyElements()
     {
         // CFPropertyList, plutil and Xcode write empty values as self-closing elements
-        byte[] data = Encoding.UTF8.GetBytes("""
-                                             <?xml version="1.0" encoding="UTF-8"?>
-                                             <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-                                             <plist version="1.0">
-                                             <dict>
-                                             	<key>array</key><array/>
-                                             	<key>data</key><data/>
-                                             	<key>dict</key><dict/>
-                                             	<key>string</key><string/>
-                                             	<key>true</key><true></true>
-                                             	<key>false</key><false></false>
-                                             	<key>nested</key><array><array/><data/><dict/><string/></array>
-                                             	<key>dataLast</key><data></data>
-                                             	<key>arrayLast</key><array/>
-                                             </dict>
-                                             </plist>
-                                             """);
+        byte[] data = """
+                      <?xml version="1.0" encoding="UTF-8"?>
+                      <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+                      <plist version="1.0">
+                      <dict>
+                      	<key>array</key><array/>
+                      	<key>data</key><data/>
+                      	<key>dict</key><dict/>
+                      	<key>string</key><string/>
+                      	<key>true</key><true></true>
+                      	<key>false</key><false></false>
+                      	<key>nested</key><array><array/><data/><dict/><string/></array>
+                      	<key>dataLast</key><data></data>
+                      	<key>arrayLast</key><array/>
+                      </dict>
+                      </plist>
+                      """u8.ToArray();
 
         Dictionary<string, object> dict = PListSerializer.Deserialize(data);
 
