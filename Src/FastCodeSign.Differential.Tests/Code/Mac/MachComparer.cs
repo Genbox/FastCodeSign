@@ -667,7 +667,7 @@ internal static class MachComparer
     private sealed record CodeDirectoryContext(HashSet<int> PatchedOffsets);
 
     /// <summary>The fields of a CodeDirectory, by the version that adds each one (cs_blobs.h).</summary>
-    private sealed record CodeDirectory((string Name, object Value)[] Fields, string Identifier, string? TeamId, byte[][] SpecialSlots, byte[][] CodeSlots, uint Version, uint Flags, byte HashSize, byte HashType, byte PageSizeLog2)
+    private sealed record CodeDirectory((string Name, object Value)[] Fields, string Identifier, string? TeamId, byte[][] SpecialSlots, byte[][] CodeSlots, byte PageSizeLog2)
     {
         internal object? Get(string name) => Fields.Where(x => x.Name == name).Select(x => x.Value).FirstOrDefault();
 
@@ -726,7 +726,7 @@ internal static class MachComparer
             for (int i = 0; i < nCode; i++)
                 code[i] = d.Slice((int)hashOffset + (i * hashSize), hashSize).ToArray();
 
-            return new CodeDirectory([.. fields], identifier, teamId, special, code, version, flags, hashSize, d[37], d[39]);
+            return new CodeDirectory([.. fields], identifier, teamId, special, code, d[39]);
         }
 
         private static string ReadString(ReadOnlySpan<byte> d, uint offset)

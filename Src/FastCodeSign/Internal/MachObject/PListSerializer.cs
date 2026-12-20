@@ -109,10 +109,9 @@ internal static class PListSerializer
         bool isEmpty = reader.IsEmptyElement;
         reader.ReadStartElement("dict");
 
-        if (isEmpty)
-            return [];
-
         Dictionary<string, object> dict = new Dictionary<string, object>(StringComparer.Ordinal);
+        if (isEmpty)
+            return dict;
 
         // Dict is a sequence of key/value pairs
         while (!(reader.NodeType == XmlNodeType.EndElement && reader.LocalName == "dict"))
@@ -211,10 +210,6 @@ internal static class PListSerializer
                 sb.Append("<data>\n");
                 AppendBase64(sb, byteArrVal, indent);
                 sb.Append('\t', indent).Append("</data>\n");
-                break;
-
-            case string[] strArrVal:
-                WriteArray(sb, strArrVal, indent);
                 break;
 
             case object[] objArrVal:

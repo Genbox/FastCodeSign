@@ -244,26 +244,6 @@ public abstract class Expr
             throw new InvalidDataException("Truncated requirement expression.");
     }
 
-    private static ReadOnlySpan<byte> GetData(ReadOnlySpan<byte> expr)
-    {
-        if (expr.Length < 8)
-            throw new InvalidDataException("Truncated expression.");
-
-        int length = ReadInt32BigEndian(expr[4..]);
-        if (length < 0 || expr.Length < 8 + length)
-            throw new InvalidDataException("Invalid expression length.");
-
-        return expr.Slice(8, length);
-    }
-
-    private static ReadOnlySpan<byte> GetMatchData(ReadOnlySpan<byte> expr, MatchOperation matchOperation)
-    {
-        if (matchOperation != MatchOperation.Exists && matchOperation != MatchOperation.Absent)
-            return GetData(expr);
-
-        return ReadOnlySpan<byte>.Empty;
-    }
-
     private static ReadOnlySpan<byte> GetOidBytes(string oid)
     {
         AsnWriter asnWriter = new AsnWriter(AsnEncodingRules.DER);

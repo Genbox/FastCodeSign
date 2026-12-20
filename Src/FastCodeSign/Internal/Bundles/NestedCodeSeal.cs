@@ -64,7 +64,6 @@ internal static class NestedCodeSeal
         List<byte[]> all = [];
         byte[]? hostCdHash = null;
         string? requirement = null;
-        bool adHoc = false;
 
         foreach (int index in SliceOrder(data))
         {
@@ -81,7 +80,7 @@ internal static class NestedCodeSeal
                 continue;
 
             hostCdHash = MachObjectFormatHandler.BestCdHash(hashes);
-            adHoc = MachObjectFormatHandler.IsAdHoc(context, slice);
+            bool adHoc = MachObjectFormatHandler.IsAdHoc(context, slice);
             requirement = ExplicitRequirement(context, slice);
 
             if (!adHoc && requirement == null)

@@ -214,6 +214,10 @@ resharper_xmldoc_keep_user_linebreaks = true
 resharper_xmldoc_wrap_lines = false
 resharper_xmldoc_wrap_tags_and_pi = false
 
+# Preserve the CPU subtype expressions from Apple's machine.h.
+[Src/FastCodeSign/Enums/I386CpuSubType.cs]
+resharper_shift_expression_zero_left_operand_highlighting = none
+
 # Verify snapshots. Verify's convention check reads these sections by position: the first must list
 # every text snapshot extension, and the second sets the indentation of JSON and XML snapshots.
 [*.{received,verified}.{json,txt,xml}]
