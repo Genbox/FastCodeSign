@@ -126,7 +126,6 @@ public class PeVerifyTests
         return copy;
     }
 
-    /// <summary>Requires WinVerifyTrust's result to be one of <paramref name="windows" />, FastCodeSign's integrity to be valid, and its trust to be as given.</summary>
     /// <summary>
     /// <see cref="CodeSignVerificationOptions.SignatureIndex" /> verifies one signature alone, as signtool verify /ds and WinVerifyTrust with WSS_VERIFY_SPECIFIC
     /// do: the same signer at each index, the same verdict when another signature is broken, and no signature past the last.

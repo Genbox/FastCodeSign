@@ -170,7 +170,7 @@ internal static class ScriptCases
 
         foreach ((string ext, (string[] lines, string comment)) in templates)
         {
-            string Text(bool nonAscii, string newline, bool finalNewline)
+            string TemplateText(bool nonAscii, string newline, bool finalNewline)
             {
                 string text = string.Join(newline, nonAscii ? [comment + NonAscii, .. lines] : lines);
                 return finalNewline ? text + newline : text;
@@ -182,13 +182,13 @@ internal static class ScriptCases
                 {
                     foreach (bool finalNewline in new[] { true, false })
                     {
-                        string text = Text(nonAscii, newline, finalNewline);
+                        string text = TemplateText(nonAscii, newline, finalNewline);
                         yield return new SigningCase($"{ext[1..]}/{name}/{nlName}{(finalNewline ? "" : "-no-final-newline")}", ext, () => encode(text), KeyKind.Rsa2048, HashAlgorithmName.SHA256, refuses);
                     }
                 }
             }
 
-            string plain = Text(false, "\r\n", true);
+            string plain = TemplateText(false, "\r\n", true);
             byte[] Plain() => Encoding.ASCII.GetBytes(plain);
             static byte[] WindowsSigned(byte[] input, string extension, HashAlgorithmName? timestampHash = null) => Signers.SignWithWindows(input, extension, SigningKeys.Get(KeyKind.Rsa3072), HashAlgorithmName.SHA384, timestampHash);
 
