@@ -40,7 +40,7 @@ internal static class MacKeychain
 
     private static string[]? OriginalSearchList;
 
-    private static readonly ConcurrentBag<string> TrustedFiles = new ConcurrentBag<string>();
+    private static readonly List<string> TrustedFiles = new List<string>();
 
     private static readonly Lazy<bool> TimestampTrust = new Lazy<bool>(() =>
     {
@@ -128,7 +128,11 @@ internal static class MacKeychain
 
     private static void Cleanup(string keychain)
     {
-        foreach (string pem in TrustedFiles)
+        string[] files;
+        lock (TrustLock)
+            files = TrustedFiles.ToArray();
+
+        foreach (string pem in files)
         {
             MacTools.Run(MacTools.Sudo, "-n", MacTools.Security, "remove-trusted-cert", "-d", pem);
             File.Delete(pem);

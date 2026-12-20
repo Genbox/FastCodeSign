@@ -25,13 +25,12 @@ internal static class Signers
         string path = Workspace.NewFile(extension);
         File.WriteAllBytes(path, input);
 
-        using AsymmetricAlgorithm key = SigningKeys.GetPrivateKey(certificate);
-
         try
         {
             TimeStampConfiguration? timestamp = timestampHash is {} th ? new TimeStampConfiguration(TimestampAuthority.Instance.Url, th, timestampType) : null;
             ScriptHost.Run(extension, () =>
             {
+                using AsymmetricAlgorithm key = SigningKeys.GetPrivateKey(certificate);
                 AuthenticodeSigner.SignFile(path, certificate, key, hash, timestamp, intermediates is { Count: > 0 } ? intermediates : null, append, description, descriptionUrl, pageHashes);
                 return 0;
             });
