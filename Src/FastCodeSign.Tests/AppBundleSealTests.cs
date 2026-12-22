@@ -586,4 +586,22 @@ public class AppBundleSealTests
             Directory.Delete(bundle, true);
         }
     }
+
+    [Fact]
+    public void NonStringBundleIdentifierIsRejected()
+    {
+        string bundle = CreateBundle();
+
+        try
+        {
+            string plist = Path.Combine(bundle, "Contents", "Info.plist");
+            File.WriteAllText(plist, File.ReadAllText(plist).Replace("<string>com.fastcodesign.seal-test</string>", "<integer>1</integer>", StringComparison.Ordinal));
+
+            Assert.Throws<InvalidDataException>(() => CodeSignProvider.FromBundle(bundle).HasValidSignature());
+        }
+        finally
+        {
+            Directory.Delete(bundle, true);
+        }
+    }
 }

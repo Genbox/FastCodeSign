@@ -279,7 +279,10 @@ public class AppBundleContext : IContext
         if (!pList.TryGetValue("CFBundleIdentifier", out object? bundleIdent))
             throw new InvalidDataException("CFBundleIdentifier was not found");
 
-        return ((string)bundleExec, (string)bundleIdent);
+        if (bundleExec is not string executable || bundleIdent is not string identifier)
+            throw new InvalidDataException("CFBundleExecutable and CFBundleIdentifier must be strings");
+
+        return (executable, identifier);
     }
 
     private static bool IsSimpleFileName(string value) => value.Length != 0 && !Path.IsPathRooted(value) && value.IndexOf('/', StringComparison.Ordinal) < 0 && value.IndexOf('\\', StringComparison.Ordinal) < 0 && value != "." && value != "..";
