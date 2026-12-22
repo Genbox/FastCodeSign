@@ -609,6 +609,36 @@ public class MachObjectSecurityTests
         Assert.Equal("certificate leaf[timestamp.1.2.840.113635.100.6.1.33] < timestamp \"20190408000000Z\" and identifier a", decoded.ToString());
     }
 
+    /// <summary>A signed slot whose blob is hidden must not pass on the hash in the CodeDirectory, or a file with its entitlements removed would be valid.</summary>
+    [Theory]
+    [InlineData(false, 2u)]
+    [InlineData(false, 5u)]
+    [InlineData(false, 7u)]
+    [InlineData(true, 5u)]
+    [InlineData(true, 7u)]
+    public void HiddenSpecialSlotIsInvalid(bool adHoc, uint slot)
+    {
+        using X509Certificate2 certificate = Constants.GetCert();
+        MachObjectFormatOptions options = new MachObjectFormatOptions
+        {
+            Identifier = "macho_unsigned",
+            Entitlements = new Entitlements()
+        };
+
+        options.Entitlements.Add("com.apple.security.app-sandbox", true);
+
+        byte[] unsigned = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"));
+        MemoryAllocation allocation = new MemoryAllocation(unsigned);
+        CodeSignProvider provider = CodeSignProvider.FromAllocation(allocation, new MachObjectFormatHandler());
+        provider.WriteSignature(provider.CreateSignature(new SignOptions { Certificate = adHoc ? null : certificate }, options));
+        byte[] data = allocation.GetSpan().ToArray();
+        Assert.Equal(SignatureIntegrityStatus.Valid, CodeSignProvider.FromData(data, new MachObjectFormatHandler()).VerifySignature().IntegrityStatus);
+
+        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(FindBlob(data, slot).IndexEntry), 0x2000);
+
+        Assert.Equal(SignatureIntegrityStatus.Invalid, CodeSignProvider.FromData(data, new MachObjectFormatHandler()).VerifySignature().IntegrityStatus);
+    }
+
     // Without a limit, the recursion ends the process
     [Fact]
     public void DeeplyNestedRequirementIsRejected()

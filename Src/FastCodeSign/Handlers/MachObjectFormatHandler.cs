@@ -394,16 +394,17 @@ public sealed class MachObjectFormatHandler : IFormatHandler
         //Then we go through the blobs, find special slots, and hash the content, then add the hash to cdHasher
         for (int i = checked((int)nSpecial); i > 0; i--)
         {
-            ReadOnlySpan<byte> blobSpan;
-            int specialIndex = (int)(nSpecial - i);
+            CsSlot slot = (CsSlot)i;
+            ReadOnlySpan<byte> storedHash = cdSpan.Slice(specialHashOffset + ((int)(nSpecial - i) * hashSize), hashSize);
 
-            try
+            if (!TryExtractSpecialSlot(obj, data, slot, out ReadOnlySpan<byte> blobSpan))
             {
-                blobSpan = GetEmbeddedBlob(obj, data, (CsSlot)i);
-            }
-            catch (InvalidOperationException)
-            {
-                cdHasher.AppendData(cdSpan.Slice(specialHashOffset + (specialIndex * hashSize), hashSize));
+                // Like SecStaticCode::component, a slot with a hash must have its content. Only the Info.plist and the resource seal, which are files of a bundle, are left
+                // to the bundle verification.
+                if (slot is not (CsSlot.Info or CsSlot.ResourceDir) && storedHash.ContainsAnyExcept((byte)0))
+                    throw new InvalidDataException($"The signature has no content for the signed slot {slot}.");
+
+                cdHasher.AppendData(storedHash);
                 continue;
             }
 
