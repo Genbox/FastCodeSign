@@ -39,6 +39,15 @@ public static class CodeSign
         await ModifyFileAsync(filePath, skipExtCheck, provider => provider.SignStagedAsync(signOptions, formatOptions, cancellationToken), cancellationToken).ConfigureAwait(false);
     }
 
+    public static Task RemoveSignatureFileAsync(string filePath, bool skipExtCheck = false, CancellationToken cancellationToken = default) =>
+        ModifyFileAsync(filePath, skipExtCheck, static provider =>
+        {
+            if (!provider.TryRemoveSignature(true))
+                throw new InvalidOperationException("The file is not signed.");
+
+            return Task.CompletedTask;
+        }, cancellationToken);
+
     public static void TimestampFile(string filePath, TimestampOptions timestampOptions, int signatureIndex = 0, bool skipExtCheck = false) => WaitForCompletion(TimestampFileAsync(filePath, timestampOptions, signatureIndex, skipExtCheck, CancellationToken.None));
 
     /// <summary>
