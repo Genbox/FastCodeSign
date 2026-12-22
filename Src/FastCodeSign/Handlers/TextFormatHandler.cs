@@ -416,7 +416,7 @@ public abstract class TextFormatHandler : IFormatHandler
         //There is no byte -> byte conversion in .NET, so we need to do it ourselves.
 
         if ((utf16Bytes.Length & 1) != 0)
-            throw new FormatException("UTF-16 payload must have an even byte length.");
+            throw new InvalidDataException("UTF-16 payload must have an even byte length.");
 
         int charCount = utf16Bytes.Length / 2;
 

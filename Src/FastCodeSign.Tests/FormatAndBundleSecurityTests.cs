@@ -5,6 +5,7 @@ using System.Text;
 using Genbox.FastCodeSign.Allocations;
 using Genbox.FastCodeSign.BundleHandlers;
 using Genbox.FastCodeSign.Handlers;
+using Genbox.FastCodeSign.Models;
 using Genbox.FastCodeSign.Tests.Code;
 
 namespace Genbox.FastCodeSign.Tests;
@@ -275,5 +276,20 @@ public class FormatAndBundleSecurityTests
         {
             File.Delete(path);
         }
+    }
+
+    [Fact]
+    public void OddLengthUtf16SignatureBlockIsInvalid()
+    {
+        CodeSignProvider signer = CodeSignProvider.FromAllocation(new MemoryAllocation((byte[])[.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes("Write-Output 1\r\n")]), fileName: "script.ps1");
+        using X509Certificate2 certificate = Constants.GetCert();
+        signer.WriteSignature(signer.CreateSignature(new SignOptions { Certificate = certificate }));
+        byte[] data = signer.Allocation.GetReadOnlySpan().ToArray();
+        int footer = data.AsSpan().IndexOf(Encoding.Unicode.GetBytes("\r\n# SIG # End"));
+
+        CodeSignProvider provider = CodeSignProvider.FromData([.. data[..footer], 0x41, .. data[footer..]], fileName: "script.ps1");
+
+        Assert.Throws<InvalidDataException>(() => provider.GetSignature());
+        Assert.Equal(SignatureIntegrityStatus.Invalid, provider.VerifySignature().IntegrityStatus);
     }
 }

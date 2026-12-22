@@ -143,7 +143,7 @@ public class CodeSignProvider
             _handler.CheckSignedContent(context, span, signedCms);
             return true;
         }
-        catch (Exception ex) when (ex is CryptographicException or InvalidDataException or ArgumentException)
+        catch (Exception ex) when (SignatureErrors.IsInvalidSignature(ex))
         {
             return false;
         }
@@ -162,13 +162,13 @@ public class CodeSignProvider
         if (!context.IsSigned)
             return new CodeSignVerificationResult(SignatureIntegrityStatus.NotSigned, CertificateTrustStatus.NotChecked, [], "The file is not signed.");
 
-        if (_handler.IsAdHocSigned(context, data))
-            return VerifyAdHoc(context, data, options);
-
         SignatureVerification verification = new SignatureVerification(_handler, context, options);
 
         try
         {
+            if (_handler.IsAdHocSigned(context, data))
+                return VerifyAdHoc(context, data, options);
+
             IReadOnlyList<byte[]> signatureBytes = _handler.ExtractSignatures(context, data);
             if (signatureBytes.Count == 0 || signatureBytes.Any(static signature => signature.Length == 0))
                 return new CodeSignVerificationResult(SignatureIntegrityStatus.Invalid, CertificateTrustStatus.NotChecked, [], "The signature is empty.");
@@ -202,7 +202,7 @@ public class CodeSignProvider
                 verification.VerifyCms(data, selected, i, 0, true);
             }
         }
-        catch (Exception ex) when (ex is CryptographicException or InvalidDataException or ArgumentException)
+        catch (Exception ex) when (SignatureErrors.IsInvalidSignature(ex))
         {
             return new CodeSignVerificationResult(SignatureIntegrityStatus.Invalid, CertificateTrustStatus.NotChecked, [], ex.Message);
         }
@@ -227,15 +227,7 @@ public class CodeSignProvider
         if (options.SignatureIndex is > 0)
             return new CodeSignVerificationResult(SignatureIntegrityStatus.NotSigned, CertificateTrustStatus.NotChecked, [], $"The file has no signature at index {options.SignatureIndex}.");
 
-        try
-        {
-            _handler.CheckAdHocSignature(context, data);
-        }
-        catch (Exception ex) when (ex is CryptographicException or InvalidDataException or ArgumentException or NotSupportedException)
-        {
-            return new CodeSignVerificationResult(SignatureIntegrityStatus.Invalid, CertificateTrustStatus.NotChecked, [], ex.Message);
-        }
-
+        _handler.CheckAdHocSignature(context, data);
         return new CodeSignVerificationResult(SignatureIntegrityStatus.Valid, CertificateTrustStatus.NoCertificate, [], "The signature is ad hoc: it has no certificate.");
     }
 
