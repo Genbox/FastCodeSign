@@ -7,6 +7,9 @@ namespace Genbox.FastCodeSign.Internal.MachObject;
 
 internal static class PListSerializer
 {
+    // Containers are read recursively, so deeper nesting could overflow the stack
+    private const int MaximumDepth = 128;
+
     internal static byte[] Serialize(IDictionary<string, object> values)
     {
         using MemoryStream stream = new MemoryStream();
@@ -60,15 +63,18 @@ internal static class PListSerializer
             reader.MoveToContent();
             reader.ReadStartElement("plist");
 
-            Dictionary<string, object> root = ReadDict(reader);
+            Dictionary<string, object> root = ReadDict(reader, 0);
 
             reader.ReadEndElement(); // </plist>
             return root;
         }
     }
 
-    private static object ReadValue(XmlReader reader)
+    private static object ReadValue(XmlReader reader, int depth)
     {
+        if (depth > MaximumDepth)
+            throw new InvalidDataException("The property list is nested too deeply.");
+
         switch (reader.LocalName)
         {
             case "string":
@@ -86,13 +92,13 @@ internal static class PListSerializer
                 return false;
 
             case "array":
-                return ReadArray(reader);
+                return ReadArray(reader, depth);
 
             case "data":
                 return ReadData(reader);
 
             case "dict":
-                return ReadDict(reader);
+                return ReadDict(reader, depth);
 
             case "real":
                 // XML plist real → IEEE-754; parse as double
@@ -104,7 +110,7 @@ internal static class PListSerializer
         }
     }
 
-    private static Dictionary<string, object> ReadDict(XmlReader reader)
+    private static Dictionary<string, object> ReadDict(XmlReader reader, int depth)
     {
         bool isEmpty = reader.IsEmptyElement;
         reader.ReadStartElement("dict");
@@ -124,7 +130,7 @@ internal static class PListSerializer
             if (reader.NodeType != XmlNodeType.Element)
                 throw new InvalidDataException("Invalid XML: Value element was not found");
 
-            dict[key] = ReadValue(reader);
+            dict[key] = ReadValue(reader, depth + 1);
         }
 
         reader.ReadEndElement(); // </dict>
@@ -169,7 +175,7 @@ internal static class PListSerializer
         return result;
     }
 
-    private static object[] ReadArray(XmlReader reader)
+    private static object[] ReadArray(XmlReader reader, int depth)
     {
         bool isEmpty = reader.IsEmptyElement;
         reader.ReadStartElement("array");
@@ -180,7 +186,7 @@ internal static class PListSerializer
         List<object> list = new List<object>();
 
         while (reader.NodeType == XmlNodeType.Element)
-            list.Add(ReadValue(reader));
+            list.Add(ReadValue(reader, depth + 1));
 
         reader.ReadEndElement(); // </array>
         return list.Count == 0 ? [] : list.ToArray();

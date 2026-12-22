@@ -130,4 +130,17 @@ public class PListSerializerTests
               .UseDirectory("Verify/" + nameof(PListSerializerTests))
               .DisableDiff();
     }
+
+    // Without a limit, the recursion ends the process
+    [Theory]
+    [InlineData("<dict><key>a</key>", "</dict>", "<dict/>")]
+    [InlineData("<array>", "</array>", "<array/>")]
+    public void DeeplyNestedValuesAreRejected(string open, string close, string inner)
+    {
+        Dictionary<string, object> values = PListSerializer.Deserialize(Nest(100));
+        Assert.Single(values);
+        Assert.Throws<InvalidDataException>(() => PListSerializer.Deserialize(Nest(1000)));
+
+        byte[] Nest(int depth) => System.Text.Encoding.UTF8.GetBytes("<plist version=\"1.0\"><dict><key>a</key>" + string.Concat(Enumerable.Repeat(open, depth)) + inner + string.Concat(Enumerable.Repeat(close, depth)) + "</dict></plist>");
+    }
 }

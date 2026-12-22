@@ -9,6 +9,9 @@ namespace Genbox.FastCodeSign.MachObjects;
 // Maker: https://github.com/apple-oss-distributions/Security/blob/3dab46a11f45f2ffdbd70e2127cc5a8ce4a1f222/OSX/libsecurity_codesigning/lib/reqmaker.cpp
 public abstract class Expr
 {
+    // Expressions are read recursively, so deeper nesting could overflow the stack
+    private const int MaximumDepth = 256;
+
     private static readonly DateTime Epoc = new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
     public abstract int Size { get; }
@@ -97,8 +100,13 @@ public abstract class Expr
     public static Expr NamedCode(string code) => new NamedExpr(ExprOp.NamedCode, Encoding.ASCII.GetBytes(code));
     public static Expr Platform(MachPlatform platform) => new PlatformExpr(platform);
 
-    internal static Expr Decode(ReadOnlySpan<byte> buffer, out int bytesConsumed)
+    internal static Expr Decode(ReadOnlySpan<byte> buffer, out int bytesConsumed) => Decode(buffer, 0, out bytesConsumed);
+
+    private static Expr Decode(ReadOnlySpan<byte> buffer, int depth, out int bytesConsumed)
     {
+        if (depth > MaximumDepth)
+            throw new InvalidDataException("The requirement expression is nested too deeply.");
+
         if (buffer.Length < 4)
             throw new InvalidDataException("Truncated requirement expression.");
 
@@ -124,14 +132,14 @@ public abstract class Expr
             case ExprOp.And:
             case ExprOp.Or:
             {
-                Expr left = Decode(buffer[4..], out int leftSize);
-                Expr right = Decode(buffer[(4 + leftSize)..], out int rightSize);
+                Expr left = Decode(buffer[4..], depth + 1, out int leftSize);
+                Expr right = Decode(buffer[(4 + leftSize)..], depth + 1, out int rightSize);
                 bytesConsumed = 4 + leftSize + rightSize;
                 return new BinaryOperatorExpr(op, left, right);
             }
             case ExprOp.Not:
             {
-                Expr inner = Decode(buffer[4..], out int innerSize);
+                Expr inner = Decode(buffer[4..], depth + 1, out int innerSize);
                 bytesConsumed = 4 + innerSize;
                 return new UnaryOperatorExpr(op, inner);
             }

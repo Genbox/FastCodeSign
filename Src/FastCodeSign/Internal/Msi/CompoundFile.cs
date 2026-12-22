@@ -14,6 +14,9 @@ internal static class CompoundFile
     private const int MiniSectorSize = 64;
     private const uint MiniStreamCutoff = 4096;
 
+    // Storages are read recursively, so deeper nesting could overflow the stack. Installer files nest a few levels at most.
+    private const int MaximumDepth = 128;
+
     private const uint MaxRegularSector = 0xFFFF_FFFA;
     private const uint DifatSector = 0xFFFF_FFFC;
     private const uint FatSector = 0xFFFF_FFFD;
@@ -103,7 +106,7 @@ internal static class CompoundFile
         long miniStreamSize = StreamSize(rootEntry, major);
         reader.MiniStream = miniStreamSize == 0 ? [] : reader.ReadChain(ReadUInt32LittleEndian(rootEntry[116..]), miniStreamSize);
 
-        return reader.ReadEntry(0);
+        return reader.ReadEntry(0, 0);
     }
 
     internal static byte[] Write(CfbEntry root, ushort majorVersion)
@@ -455,13 +458,16 @@ internal static class CompoundFile
             return result;
         }
 
-        internal CfbEntry ReadEntry(uint id)
+        internal CfbEntry ReadEntry(uint id, int depth)
         {
             if (id >= Directory.Length / DirectoryEntrySize || !_seen.Add(id))
                 throw new InvalidFileException("The compound file directory is invalid.");
 
             ReadOnlySpan<byte> entry = Directory.AsSpan((int)id * DirectoryEntrySize, DirectoryEntrySize);
             int nameLength = ReadUInt16LittleEndian(entry[64..]);
+            if (depth > MaximumDepth)
+                throw new InvalidFileException("The compound file storages are nested too deeply.");
+
             if (nameLength is < 2 or > 64 || nameLength % 2 != 0)
                 throw new InvalidFileException("A compound file entry name is invalid.");
 
@@ -494,13 +500,13 @@ internal static class CompoundFile
                     result.Data = size < MiniStreamCutoff ? ReadMiniChain(start, size) : ReadChain(start, size);
             }
             else
-                AddChildren(result, ReadUInt32LittleEndian(entry[76..]));
+                AddChildren(result, ReadUInt32LittleEndian(entry[76..]), depth);
 
             return result;
         }
 
         // The children of a storage form a binary tree through their left and right siblings
-        private void AddChildren(CfbEntry storage, uint id)
+        private void AddChildren(CfbEntry storage, uint id, int depth)
         {
             // In order, without recursion, as some writers chain all siblings through their right sibling
             Stack<uint> pending = new Stack<uint>();
@@ -519,7 +525,7 @@ internal static class CompoundFile
                 }
 
                 uint next = pending.Pop();
-                storage.Children.Add(ReadEntry(next));
+                storage.Children.Add(ReadEntry(next, depth + 1));
                 current = ReadUInt32LittleEndian(Directory.AsSpan(((int)next * DirectoryEntrySize) + 72));
             }
         }

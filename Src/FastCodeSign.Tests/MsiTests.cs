@@ -355,4 +355,22 @@ public sealed class MsiTests : IDisposable
         Assert.True(result.Success, result.Diagnostic);
         Assert.Equal(TimestampVerificationStatus.Trusted, Assert.Single(result.Signers).TimestampStatus);
     }
+
+    // Without a limit, the recursion ends the process
+    [Fact]
+    public void DeeplyNestedStoragesAreRejected()
+    {
+        CfbEntry root = CreateRoot();
+        CfbEntry current = root;
+
+        for (int i = 0; i < 200; i++)
+        {
+            CfbEntry child = new CfbEntry { Name = "S", Type = CfbEntry.StorageType };
+            current.Children.Add(child);
+            current = child;
+        }
+
+        byte[] data = CompoundFile.Write(root, 3);
+        Assert.Throws<InvalidFileException>(() => CompoundFile.Read(data));
+    }
 }

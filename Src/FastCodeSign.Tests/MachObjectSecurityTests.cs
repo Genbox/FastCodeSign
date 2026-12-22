@@ -608,4 +608,19 @@ public class MachObjectSecurityTests
         Assert.Equal(buffer.Length, bytesConsumed);
         Assert.Equal("certificate leaf[timestamp.1.2.840.113635.100.6.1.33] < timestamp \"20190408000000Z\" and identifier a", decoded.ToString());
     }
+
+    // Without a limit, the recursion ends the process
+    [Fact]
+    public void DeeplyNestedRequirementIsRejected()
+    {
+        byte[] data = new byte[4004];
+        for (int i = 0; i < 1000; i++)
+            BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(i * 4), 9); // opNot
+
+        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(4000), 1); // opTrue
+
+        Assert.Throws<InvalidDataException>(() => Expr.Decode(data, out _));
+        Expr.Decode(data.AsSpan(4000 - (100 * 4)), out int bytesConsumed);
+        Assert.Equal(404, bytesConsumed);
+    }
 }
