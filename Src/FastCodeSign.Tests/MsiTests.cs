@@ -356,6 +356,30 @@ public sealed class MsiTests : IDisposable
         Assert.Equal(TimestampVerificationStatus.Trusted, Assert.Single(result.Signers).TimestampStatus);
     }
 
+    // Only a stream holds a signature, so a storage with its name is content that the digest must cover
+    [Fact]
+    public void AddedStorageWithSignatureNameIsInvalid()
+    {
+        CfbEntry root = CompoundFile.Read(CreateLegacySigned(CreateInstaller(3)));
+        Assert.Equal(SignatureIntegrityStatus.Valid, Verify(CompoundFile.Write(root, 3)).IntegrityStatus);
+
+        CfbEntry storage = new CfbEntry { Name = DigitalSignatureEx, Type = CfbEntry.StorageType };
+        storage.Children.Add(new CfbEntry { Name = "Payload", Type = CfbEntry.StreamType, Data = [1, 2, 3] });
+        root.Children.Add(storage);
+
+        Assert.Equal(SignatureIntegrityStatus.Invalid, Verify(CompoundFile.Write(root, 3)).IntegrityStatus);
+    }
+
+    [Fact]
+    public void DuplicateNamesAreRejected()
+    {
+        CfbEntry root = CompoundFile.Read(Sign(CreateInstaller(3), _first));
+        root.Children.Add(new CfbEntry { Name = DigitalSignature, Type = CfbEntry.StorageType });
+        byte[] data = CompoundFile.Write(root, 3);
+
+        Assert.Throws<InvalidFileException>(() => CompoundFile.Read(data));
+    }
+
     // Without a limit, the recursion ends the process
     [Fact]
     public void DeeplyNestedStoragesAreRejected()

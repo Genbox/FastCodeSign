@@ -465,14 +465,14 @@ internal static class CompoundFile
 
         internal CfbEntry ReadEntry(uint id, int depth)
         {
+            if (depth > MaximumDepth)
+                throw new InvalidFileException("The compound file storages are nested too deeply.");
+
             if (id >= Directory.Length / DirectoryEntrySize || !_seen.Add(id))
                 throw new InvalidFileException("The compound file directory is invalid.");
 
             ReadOnlySpan<byte> entry = Directory.AsSpan((int)id * DirectoryEntrySize, DirectoryEntrySize);
             int nameLength = ReadUInt16LittleEndian(entry[64..]);
-            if (depth > MaximumDepth)
-                throw new InvalidFileException("The compound file storages are nested too deeply.");
-
             if (nameLength is < 2 or > 64 || nameLength % 2 != 0)
                 throw new InvalidFileException("A compound file entry name is invalid.");
 
@@ -522,6 +522,7 @@ internal static class CompoundFile
             Stack<uint> pending = new Stack<uint>();
             uint current = id;
             int entries = Directory.Length / DirectoryEntrySize;
+            HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);
 
             while (current != NoStream || pending.Count > 0)
             {
@@ -535,7 +536,13 @@ internal static class CompoundFile
                 }
 
                 uint next = pending.Pop();
-                storage.Children.Add(ReadEntry(next, depth + 1));
+                CfbEntry child = ReadEntry(next, depth + 1);
+
+                // Readers would disagree on which of the entries the name refers to
+                if (!names.Add(child.Name))
+                    throw new InvalidFileException("A compound file storage has two entries with the same name.");
+
+                storage.Children.Add(child);
                 current = ReadUInt32LittleEndian(Directory.AsSpan(((int)next * DirectoryEntrySize) + 72));
             }
         }

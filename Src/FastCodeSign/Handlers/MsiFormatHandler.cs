@@ -44,7 +44,7 @@ public sealed class MsiFormatHandler : IFormatHandler
     byte[] IFormatHandler.ComputeHash(IContext context, ReadOnlySpan<byte> data, HashAlgorithmName hashAlgorithm)
     {
         MsiContext obj = (MsiContext)context;
-        return ComputeDigest(obj.Root, hashAlgorithm, !obj.IsSigned || obj.Root.Children.Exists(x => x.Name == MsiContext.DigitalSignatureEx));
+        return ComputeDigest(obj.Root, hashAlgorithm, !obj.IsSigned || obj.Root.Children.Exists(x => x.Type == CfbEntry.StreamType && x.Name == MsiContext.DigitalSignatureEx));
     }
 
     long IFormatHandler.RemoveSignature(IContext context, Span<byte> data)
@@ -136,7 +136,7 @@ public sealed class MsiFormatHandler : IFormatHandler
 
         foreach (CfbEntry child in storage.Children.Order(HashOrder.Instance))
         {
-            if (root && child.Name is MsiContext.DigitalSignature or MsiContext.DigitalSignatureEx)
+            if (root && MsiContext.IsSignatureStream(child))
                 continue;
 
             if (child.Type == CfbEntry.StreamType)
@@ -182,7 +182,7 @@ public sealed class MsiFormatHandler : IFormatHandler
     {
         foreach (CfbEntry child in storage.Children.Order(HashOrder.Instance))
         {
-            if (root && child.Name is MsiContext.DigitalSignature or MsiContext.DigitalSignatureEx)
+            if (root && MsiContext.IsSignatureStream(child))
                 continue;
 
             if (child.Type == CfbEntry.StreamType)

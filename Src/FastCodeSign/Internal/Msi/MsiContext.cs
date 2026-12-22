@@ -22,6 +22,9 @@ internal sealed class MsiContext : IContext
     internal CfbEntry? Signature => Root.Children.Find(x => x.Type == CfbEntry.StreamType && x.Name == DigitalSignature);
     public bool IsSigned => Signature != null;
 
+    // Only a stream holds a signature. A storage with one of the names is content, which the digest must cover, or it could be added to a signed file.
+    internal static bool IsSignatureStream(CfbEntry entry) => entry.Type == CfbEntry.StreamType && entry.Name is (DigitalSignature or DigitalSignatureEx);
+
     internal static MsiContext Create(ReadOnlySpan<byte> data) => new MsiContext { Root = CompoundFile.Read(data), MajorVersion = CompoundFile.GetMajorVersion(data) };
 
     /// <summary>Whether the data is a compound file with the root class of an installer database, patch or transform.</summary>
@@ -52,7 +55,10 @@ internal sealed class MsiContext : IContext
     /// <summary>The file with the signature streams, or without them when <paramref name="signature" /> is null, laid out anew.</summary>
     internal byte[] WriteWithSignature(byte[]? signature, byte[]? metadataHash = null)
     {
-        Root.Children.RemoveAll(x => x.Name is DigitalSignature or DigitalSignatureEx);
+        Root.Children.RemoveAll(IsSignatureStream);
+
+        if (signature != null && Root.Children.Exists(x => x.Name is DigitalSignature or DigitalSignatureEx))
+            throw new InvalidFileException("The installer file has a storage with the name of a signature stream.");
 
         if (signature != null)
             Root.Children.Add(new CfbEntry { Name = DigitalSignature, Type = CfbEntry.StreamType, Data = signature });
