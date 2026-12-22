@@ -5,7 +5,6 @@
   </Folder>
   <Folder Name="/GitHub/">
     <File Path=".github/workflows/ci.yml" />
-    <File Path=".github/workflows/codeql.yml" />
     <File Path=".github/workflows/nuget-publish.yml" />
   </Folder>
   <Folder Name="/Configuration/">

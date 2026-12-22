@@ -1,0 +1,3 @@
+# Preserve the CPU subtype expressions from Apple's machine.h.
+[I386CpuSubType.cs]
+resharper_shift_expression_zero_left_operand_highlighting = none
