@@ -239,6 +239,7 @@ public static class AuthenticodeSigner
     }
 
     [SuppressMessage("Security", "S5542:Encryption algorithms should be used with secure mode and padding scheme", Justification = "Authenticode RSA signatures use PKCS#1 v1.5 padding by specification.")]
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Exceptions cannot cross the native caller. SignFile throws it again.")]
     private static uint SignCallback(IntPtr pCertContext, IntPtr pvExtra, uint algId, byte[] pDigestToSign, uint dwDigestToSign, ref CRYPT_BLOB_ARRAY blob)
     {
         GCHandle handle = GCHandle.FromIntPtr(pvExtra);
@@ -273,8 +274,9 @@ public static class AuthenticodeSigner
             blob.cbData = (uint)signature.Length;
             return 0;
         }
-        catch (Exception ex) when (ex is CryptographicException or InvalidOperationException or NotSupportedException or ObjectDisposedException)
+        catch (Exception ex)
         {
+            // No exception may pass through the native caller, and a custom key can throw anything, such as the network errors of a remote key
             ctx.SignException = ex;
             return E_FAIL;
         }
