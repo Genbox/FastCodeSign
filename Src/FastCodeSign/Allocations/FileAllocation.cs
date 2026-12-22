@@ -14,20 +14,27 @@ public sealed class FileAllocation : IAllocation, IDisposable
     private unsafe byte* _ptr;
     private MemoryMappedViewAccessor? _view;
 
-    public FileAllocation(string filePath)
+    /// <summary>Opens a file for reading and writing, or only for reading when it is write-protected or in use, such as a running executable.</summary>
+    public FileAllocation(string filePath) : this(filePath, false) {}
+
+    internal FileAllocation(string filePath, bool readOnly)
     {
         FilePath = filePath;
 
-        try
+        if (!readOnly)
         {
-            _fileStream = new FileStream(filePath, FileMode.Open, FileAccess.ReadWrite);
-            _canWrite = true;
+            try
+            {
+                _fileStream = new FileStream(filePath, FileMode.Open, FileAccess.ReadWrite);
+                _canWrite = true;
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+            {
+                // Opening it again for reading throws when the file cannot be read either
+            }
         }
-        catch (UnauthorizedAccessException)
-        {
-            _fileStream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            _canWrite = false;
-        }
+
+        _fileStream ??= new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 
         CreateProvider();
     }
@@ -40,7 +47,7 @@ public sealed class FileAllocation : IAllocation, IDisposable
     public unsafe Span<byte> GetSpan()
     {
         if (!_canWrite)
-            throw new UnauthorizedAccessException("The file was opened read-only.");
+            throw new UnauthorizedAccessException("The file was opened read-only, as it is write-protected or in use.");
 
         if (_view == null)
             return Span<byte>.Empty;
@@ -52,7 +59,7 @@ public sealed class FileAllocation : IAllocation, IDisposable
     public void SetLength(uint length)
     {
         if (!_canWrite)
-            throw new UnauthorizedAccessException("The file was opened read-only and cannot be resized.");
+            throw new UnauthorizedAccessException("The file was opened read-only, as it is write-protected or in use, and cannot be resized.");
 
         Dispose(false);
 

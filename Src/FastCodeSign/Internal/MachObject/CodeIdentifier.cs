@@ -30,7 +30,7 @@ internal static class CodeIdentifier
         if (!adHoc || identifier.Contains('.', StringComparison.Ordinal) || prefix?.Contains('.', StringComparison.Ordinal) == true)
             return Implicit(identifier, prefix, false, []);
 
-        using FileAllocation file = new FileAllocation(path);
+        using FileAllocation file = new FileAllocation(path, true);
         return Implicit(identifier, prefix, true, file.GetReadOnlySpan());
     }
 

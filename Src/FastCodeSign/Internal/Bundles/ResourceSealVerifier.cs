@@ -162,7 +162,7 @@ internal static class ResourceSealVerifier
     {
         IFormatHandler formatHandler = new MachObjectFormatHandler();
 
-        using FileAllocation allocation = new FileAllocation(executablePath);
+        using FileAllocation allocation = new FileAllocation(executablePath, true);
         ReadOnlySpan<byte> span = allocation.GetReadOnlySpan();
 
         Models.MachObject[] objs = MachObjectHelper.GetMachObjects(span);
@@ -273,7 +273,7 @@ internal static class ResourceSealVerifier
     private static bool VerifySpecialSlots(AppBundleContext context, byte[] codeResources, byte[] infoPlist)
     {
         IFormatHandler handler = new MachObjectFormatHandler();
-        using FileAllocation allocation = new FileAllocation(context.BundleExecutablePath);
+        using FileAllocation allocation = new FileAllocation(context.BundleExecutablePath, true);
         ReadOnlySpan<byte> data = allocation.GetReadOnlySpan();
 
         foreach (Models.MachObject machObject in MachObjectHelper.GetMachObjects(data))

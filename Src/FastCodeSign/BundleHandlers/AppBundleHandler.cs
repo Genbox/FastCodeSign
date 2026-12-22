@@ -107,7 +107,7 @@ public sealed class AppBundleHandler : IBundleHandler
         // Check if the signature in the mach object is valid
         IFormatHandler handler = new MachObjectFormatHandler();
 
-        using (FileAllocation allocation = new FileAllocation(obj.BundleExecutablePath))
+        using (FileAllocation allocation = new FileAllocation(obj.BundleExecutablePath, true))
         {
             ReadOnlySpan<byte> span = allocation.GetReadOnlySpan();
 
@@ -378,7 +378,7 @@ public sealed class AppBundleHandler : IBundleHandler
 
     private static HashAlgorithmName[] GetHashAlgorithms(string path, SignOptions options)
     {
-        using FileAllocation file = new FileAllocation(path);
+        using FileAllocation file = new FileAllocation(path, true);
         ReadOnlySpan<byte> data = file.GetReadOnlySpan();
         MachObject[] objects = MachObjectHelper.GetMachObjects(data);
         MachOContext[] contexts = new MachOContext[objects.Length];
@@ -394,7 +394,7 @@ public sealed class AppBundleHandler : IBundleHandler
         if (what == MachObjectPreserveMetadata.None)
             return [];
 
-        using FileAllocation file = new FileAllocation(path);
+        using FileAllocation file = new FileAllocation(path, true);
         ReadOnlySpan<byte> data = file.GetReadOnlySpan();
         MachObject[] objects = MachObjectHelper.GetMachObjects(data);
         PreservedMetadata?[] preserved = new PreservedMetadata?[objects.Length];
@@ -408,7 +408,7 @@ public sealed class AppBundleHandler : IBundleHandler
 
     private static Signature[] PrepareSlices(string path, SignOptions options, MachSigningInputs inputs, AppBundleOptions bundleOptions, PreservedMetadata?[] preserved)
     {
-        using FileAllocation file = new FileAllocation(path);
+        using FileAllocation file = new FileAllocation(path, true);
         ReadOnlySpan<byte> data = file.GetReadOnlySpan();
         MachObject[] objects = MachObjectHelper.GetMachObjects(data);
 
@@ -479,7 +479,7 @@ public sealed class AppBundleHandler : IBundleHandler
     private static (byte[] CdHash, string Requirement) Seal(string path, Signature[] slices, SignOptions signOptions, string identifier)
     {
         int[] order;
-        using (FileAllocation file = new FileAllocation(path))
+        using (FileAllocation file = new FileAllocation(path, true))
             order = NestedCodeSeal.SliceOrder(file.GetReadOnlySpan());
 
         CodeDirectoryBuilder.MachObjectInfo[] infos = [.. order.Select(i => (CodeDirectoryBuilder.MachObjectInfo)slices[i].SignatureInfo!)];

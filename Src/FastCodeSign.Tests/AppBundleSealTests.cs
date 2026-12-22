@@ -499,4 +499,22 @@ public class AppBundleSealTests
             Directory.Delete(bundle, true);
         }
     }
+
+    [Fact]
+    public void BundleInUseCanBeVerified()
+    {
+        string bundle = CreateBundle();
+
+        try
+        {
+            SignBundle(bundle);
+            using FileStream reader = new FileStream(Path.Combine(bundle, "Contents", "MacOS", "App"), FileMode.Open, FileAccess.Read, FileShare.Read);
+
+            Assert.True(CodeSignProvider.FromBundle(bundle).HasValidSignature());
+        }
+        finally
+        {
+            Directory.Delete(bundle, true);
+        }
+    }
 }

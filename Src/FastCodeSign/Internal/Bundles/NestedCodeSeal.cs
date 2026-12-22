@@ -57,7 +57,7 @@ internal static class NestedCodeSeal
     /// </summary>
     internal static (byte[] CdHash, string Requirement) Read(string path)
     {
-        using FileAllocation file = new FileAllocation(path);
+        using FileAllocation file = new FileAllocation(path, true);
         ReadOnlySpan<byte> data = file.GetReadOnlySpan();
         Models.MachObject[] objects = MachObjectHelper.GetMachObjects(data);
 

@@ -254,4 +254,26 @@ public class FormatAndBundleSecurityTests
         Assert.Throws<InvalidDataException>(() => CodeSignProvider.FromData(data, fileName: "script.ps1").ComputeHash());
         Assert.Throws<InvalidDataException>(() => CodeSignProvider.FromData(data, new PowerShellScriptFormatHandler(Encoding.BigEndianUnicode)).ComputeHash());
     }
+
+    [Fact]
+    public void FileInUseCanBeReadButNotWritten()
+    {
+        string path = Path.GetTempFileName();
+
+        try
+        {
+            File.WriteAllBytes(path, [1, 2, 3]);
+            using FileStream reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using FileAllocation allocation = new FileAllocation(path);
+
+            Assert.Equal([1, 2, 3], allocation.GetReadOnlySpan().ToArray());
+
+            if (OperatingSystem.IsWindows())
+                Assert.Throws<UnauthorizedAccessException>(() => { allocation.GetSpan(); });
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

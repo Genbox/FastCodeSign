@@ -61,7 +61,7 @@ public class AppBundleContext : IContext
 
         bool isSigned = File.Exists(Path.Combine(contents, "_CodeSignature", "CodeResources")) || File.Exists(Path.Combine(contents, "CodeResources"));
 
-        using (FileAllocation file = new FileAllocation(bundleExecutablePath))
+        using (FileAllocation file = new FileAllocation(bundleExecutablePath, true))
         {
             ReadOnlySpan<byte> span = file.GetReadOnlySpan();
             Models.MachObject[] objs = MachObjectHelper.GetMachObjects(span);
