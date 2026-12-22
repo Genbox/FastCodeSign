@@ -38,9 +38,9 @@ internal static class Asn1Helper
             contentLength = (contentLength << 8) | data[2 + i];
 
         int headerLength = 2 + lengthOctets;
-        uint totalLength = (uint)headerLength + contentLength;
+        ulong totalLength = (ulong)headerLength + contentLength; // 64 bits, as the sum can pass uint.MaxValue
 
-        if (totalLength > (uint)data.Length)
+        if (totalLength > (ulong)data.Length)
             throw new InvalidDataException("The ASN.1 structure is invalid.");
 
         return (int)totalLength;
