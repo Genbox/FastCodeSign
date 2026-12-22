@@ -295,7 +295,7 @@ public class CodeSignProvider
 
     /// <summary>
     /// Timestamps the signature of a signed file, as signtool timestamp does: the timestamp the signature has, RFC 3161 or legacy Authenticode, is replaced. The
-    /// change is staged in memory, as <see cref="SignAsync" /> stages it. Only Authenticode signatures (PE files, scripts and catalogs) can be timestamped after signing.
+    /// change is staged in memory, as <see cref="SignAsync" /> stages it. Only Authenticode signatures (PE, CAB, MSI and catalog files, and scripts) can be timestamped after signing.
     /// </summary>
     /// <param name="timestampOptions">The timestamp authority to ask.</param>
     /// <param name="signatureIndex">The signature to timestamp, as signtool timestamp /tp takes it: 0 is the primary signature, and 1 and up its nested signatures, the most recently appended first.</param>
@@ -318,7 +318,7 @@ public class CodeSignProvider
     /// <summary>
     /// Removes parts of the signature of a signed file, as signtool remove /u and /c do: the unsigned attributes of the signer, which hold its timestamp and nested
     /// signatures, and the certificates other than the signer's. The change is staged in memory, as <see cref="SignAsync" /> stages it. Only Authenticode signatures
-    /// (PE files, scripts and catalogs) can be edited.
+    /// (PE, CAB, MSI and catalog files, and scripts) can be edited.
     /// </summary>
     public void RemoveSignatureParts(SignatureParts parts)
     {
