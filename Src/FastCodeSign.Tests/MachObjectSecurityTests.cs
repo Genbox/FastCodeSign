@@ -639,6 +639,18 @@ public class MachObjectSecurityTests
         Assert.Equal(SignatureIntegrityStatus.Invalid, CodeSignProvider.FromData(data, new MachObjectFormatHandler()).VerifySignature().IntegrityStatus);
     }
 
+    [Fact]
+    public void SignatureBlobShorterThanItsHeaderIsInvalid()
+    {
+        byte[] data = File.ReadAllBytes(Path.Combine(Constants.FilesDir, "Signed/MachO/macho_signed.dat"));
+        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(FindBlob(data, 0x10000).Blob + 4), 4);
+
+        CodeSignProvider provider = CodeSignProvider.FromData(data, new MachObjectFormatHandler());
+
+        Assert.Equal(SignatureIntegrityStatus.Invalid, provider.VerifySignature().IntegrityStatus);
+        Assert.Throws<InvalidDataException>(() => provider.GetSignature());
+    }
+
     // Without a limit, the recursion ends the process
     [Fact]
     public void DeeplyNestedRequirementIsRejected()

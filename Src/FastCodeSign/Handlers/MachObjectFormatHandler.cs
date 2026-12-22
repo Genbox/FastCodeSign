@@ -96,7 +96,7 @@ public sealed class MachObjectFormatHandler : IFormatHandler
             if (bh.Type != CsMagic.BlobWrapper) //Guard against corrupt files
                 return ReadOnlySpan<byte>.Empty;
 
-            if (bh.Length > blobSpan.Length)
+            if (bh.Length < BlobWrapper.StructSize || bh.Length > blobSpan.Length)
                 throw new InvalidDataException("The code signature blob is truncated.");
 
             // The CMS ASN1 is the payload of the wrapper
