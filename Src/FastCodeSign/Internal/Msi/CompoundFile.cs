@@ -397,6 +397,9 @@ internal static class CompoundFile
         private readonly int _headerSpace = sectorSize == 4096 ? 4096 : HeaderSize;
         private readonly HashSet<uint> _seen = [];
 
+        // Streams do not share sectors, so together they fit in the file, whose last sector may be cut short
+        private long _remaining = data.Length + (long)sectorSize;
+
         internal uint[] Fat { get; set; } = [];
         internal uint[] MiniFat { get; set; } = [];
         internal byte[] MiniStream { get; set; } = [];
@@ -426,10 +429,12 @@ internal static class CompoundFile
         {
             List<uint> sectors = Follow(Fat, start, sectorCount);
             long available = (long)sectors.Count * sectorSize;
-            byte[] result = new byte[size ?? available];
 
-            if (available < result.Length)
+            // Before the allocation, as the size is not to be trusted
+            if (size > available)
                 throw new InvalidFileException("A compound file stream is shorter than its size.");
+
+            byte[] result = new byte[size ?? available];
 
             for (int i = 0; i < sectors.Count && (long)i * sectorSize < result.Length; i++)
             {
@@ -492,6 +497,11 @@ internal static class CompoundFile
             if (type == CfbEntry.StreamType)
             {
                 long size = StreamSize(entry, Major);
+                _remaining -= size;
+
+                if (_remaining < 0)
+                    throw new InvalidFileException("The compound file streams are larger than the file.");
+
                 uint start = ReadUInt32LittleEndian(entry[116..]);
 
                 if (size == 0)

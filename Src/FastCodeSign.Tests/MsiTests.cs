@@ -373,4 +373,40 @@ public sealed class MsiTests : IDisposable
         byte[] data = CompoundFile.Write(root, 3);
         Assert.Throws<InvalidFileException>(() => CompoundFile.Read(data));
     }
+
+    [Theory]
+    [InlineData(int.MaxValue)]
+    [InlineData(2_000_000_000)]
+    public void StreamLargerThanTheFileIsRejectedBeforeAllocation(int size)
+    {
+        byte[] data = CreateInstaller(3);
+        int entry = data.AsSpan().IndexOf(System.Text.Encoding.Unicode.GetBytes("Binary.Data"));
+        WriteUInt32LittleEndian(data.AsSpan(entry + 120), (uint)size);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Throws<InvalidFileException>(() => CompoundFile.Read(data));
+        Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 10_000_000);
+    }
+
+    // Many streams on the same sectors would make a small file take gigabytes of memory
+    [Fact]
+    public void StreamsSharingSectorsAreRejected()
+    {
+        CfbEntry root = CreateRoot();
+        root.Children.Add(new CfbEntry { Name = "Shared", Type = CfbEntry.StreamType, Data = new byte[100_000] });
+
+        for (int i = 0; i < 4; i++)
+            root.Children.Add(new CfbEntry { Name = $"Alias{i}", Type = CfbEntry.StreamType, Data = new byte[4096] });
+
+        byte[] data = CompoundFile.Write(root, 3);
+        int shared = data.AsSpan().IndexOf(System.Text.Encoding.Unicode.GetBytes("Shared"));
+
+        for (int i = 0; i < 4; i++)
+        {
+            int alias = data.AsSpan().IndexOf(System.Text.Encoding.Unicode.GetBytes($"Alias{i}"));
+            data.AsSpan(shared + 116, 8).CopyTo(data.AsSpan(alias + 116));
+        }
+
+        Assert.Throws<InvalidFileException>(() => CompoundFile.Read(data));
+    }
 }
