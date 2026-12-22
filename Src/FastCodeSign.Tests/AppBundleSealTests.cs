@@ -6,6 +6,7 @@ using Genbox.FastCodeSign.Handlers;
 using Genbox.FastCodeSign.Internal.MachObject;
 using Genbox.FastCodeSign.Models;
 using Genbox.FastCodeSign.Tests.Code;
+using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace Genbox.FastCodeSign.Tests;
 
@@ -493,6 +494,74 @@ public class AppBundleSealTests
             File.Copy(Path.Combine(Constants.FilesDir, "Unsigned/MachO/macho_unsigned.dat"), Path.Combine(bundle, "Contents", "MacOS", "helper"));
             using X509Certificate2 certificate = Constants.GetCert();
             Assert.Throws<InvalidOperationException>(() => CodeSignProvider.FromBundle(bundle).CreateSignature(new SignOptions { Certificate = certificate }, new AppBundleOptions { SignNestedCode = false }));
+        }
+        finally
+        {
+            Directory.Delete(bundle, true);
+        }
+    }
+
+    private static void WrapInFat(string path)
+    {
+        byte[] slice = File.ReadAllBytes(path);
+        byte[] fat = new byte[16384 + slice.Length];
+        WriteUInt32BigEndian(fat, 0xcafebabe);
+        WriteUInt32BigEndian(fat.AsSpan(4), 1);
+        WriteUInt32BigEndian(fat.AsSpan(8), 0x01000007); // x86_64
+        WriteUInt32BigEndian(fat.AsSpan(12), 3);
+        WriteUInt32BigEndian(fat.AsSpan(16), 16384);
+        WriteUInt32BigEndian(fat.AsSpan(20), (uint)slice.Length);
+        WriteUInt32BigEndian(fat.AsSpan(24), 14);
+        slice.CopyTo(fat, 16384);
+        File.WriteAllBytes(path, fat);
+    }
+
+    /// <summary>No slice's signature covers data after the last one, in the main executable or in nested code.</summary>
+    [Theory]
+    [InlineData("App")]
+    [InlineData("helper")]
+    public void DataAfterLastFatSliceIsInvalid(string name)
+    {
+        string bundle = CreateBundle();
+
+        try
+        {
+            string directory = Path.Combine(bundle, "Contents", "MacOS");
+            File.Copy(Path.Combine(directory, "App"), Path.Combine(directory, "helper"));
+            WrapInFat(Path.Combine(directory, name));
+            SignBundle(bundle);
+            Assert.True(CodeSignProvider.FromBundle(bundle).HasValidSignature());
+
+            File.AppendAllText(Path.Combine(directory, name), "extra");
+
+            Assert.False(CodeSignProvider.FromBundle(bundle).HasValidSignature());
+        }
+        finally
+        {
+            Directory.Delete(bundle, true);
+        }
+    }
+
+    [Theory]
+    [InlineData("App")]
+    [InlineData("helper")]
+    public void CorruptedCmsIsInvalid(string name)
+    {
+        string bundle = CreateBundle();
+
+        try
+        {
+            string directory = Path.Combine(bundle, "Contents", "MacOS");
+            File.Copy(Path.Combine(directory, "App"), Path.Combine(directory, "helper"));
+            SignBundle(bundle);
+
+            string path = Path.Combine(directory, name);
+            byte[] data = File.ReadAllBytes(path);
+            int wrapper = data.AsSpan().LastIndexOf((ReadOnlySpan<byte>)[0xFA, 0xDE, 0x0B, 0x01]);
+            data.AsSpan(wrapper + 8, 16).Fill(0xFF);
+            File.WriteAllBytes(path, data);
+
+            Assert.False(CodeSignProvider.FromBundle(bundle).HasValidSignature());
         }
         finally
         {

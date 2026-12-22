@@ -1,13 +1,12 @@
-using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Formats.Asn1;
 using System.Security.Cryptography;
-using System.Security.Cryptography.Pkcs;
 using Genbox.FastCodeSign.Abstracts;
 using Genbox.FastCodeSign.Allocations;
 using Genbox.FastCodeSign.Enums;
 using Genbox.FastCodeSign.Handlers;
 using Genbox.FastCodeSign.Helpers;
+using Genbox.FastCodeSign.Internal;
 using Genbox.FastCodeSign.Internal.Bundles;
 using Genbox.FastCodeSign.Internal.Helpers;
 using Genbox.FastCodeSign.Internal.MachObject;
@@ -104,72 +103,31 @@ public sealed class AppBundleHandler : IBundleHandler
         if (!File.Exists(Path.Combine(obj.ContentsPath, "_CodeSignature", "CodeResources")))
             return false;
 
-        // Check if the signature in the mach object is valid
-        IFormatHandler handler = new MachObjectFormatHandler();
-
-        using (FileAllocation allocation = new FileAllocation(obj.BundleExecutablePath, true))
+        try
         {
-            ReadOnlySpan<byte> span = allocation.GetReadOnlySpan();
+            return HasValidExecutable(obj.BundleExecutablePath) && ResourceSealVerifier.Verify(obj);
+        }
+        catch (Exception ex) when (SignatureErrors.IsInvalidSignature(ex))
+        {
+            return false;
+        }
+    }
 
-            MachObject[] objs = MachObjectHelper.GetMachObjects(span);
+    private static bool HasValidExecutable(string path)
+    {
+        using FileAllocation allocation = new FileAllocation(path, true);
+        ReadOnlySpan<byte> data = allocation.GetReadOnlySpan();
+        MachObject[] slices = MachObjectHelper.GetMachObjects(data);
+        MachObjectHelper.EnsureNoTrailingData(slices, data);
 
-            foreach (MachObject machObject in objs)
-            {
-                ReadOnlySpan<byte> objSpan = machObject.GetSpan(span);
-                IContext objContext = handler.GetContext(objSpan);
-
-                if (!objContext.IsSigned)
-                    return false;
-
-                if (MachObjectFormatHandler.IsAdHoc((MachOContext)objContext, objSpan))
-                {
-                    try
-                    {
-                        MachObjectFormatHandler.VerifyAdHoc((MachOContext)objContext, objSpan);
-                        continue;
-                    }
-                    catch (Exception ex) when (ex is CryptographicException or InvalidDataException or NotSupportedException)
-                    {
-                        return false;
-                    }
-                }
-
-                ReadOnlySpan<byte> signatureBytes = handler.ExtractSignature(objContext, objSpan);
-                Debug.Assert(!signatureBytes.IsEmpty);
-
-                // Extra sanity checks before delegating decoding to SignedCms
-                if (AsnDecoder.TryReadEncodedValue(signatureBytes, AsnEncodingRules.BER, out Asn1Tag tag, out _, out _, out int bytesConsumed))
-                {
-                    if (!tag.HasSameClassAndValue(Asn1Tag.Sequence))
-                        throw new InvalidDataException("The ASN.1 structure is invalid");
-
-                    if (signatureBytes.Length != bytesConsumed)
-                        throw new InvalidDataException("There is trailing data after the ASN.1 structure");
-                }
-
-                SignedCms signedCms = new SignedCms();
-                signedCms.Decode(signatureBytes);
-
-                try
-                {
-                    // FCS-001: Each bundle architecture must verify its detached CMS over its embedded CodeDirectory.
-                    handler.CheckSignature(objContext, objSpan, signedCms);
-                }
-                catch (CryptographicException)
-                {
-                    return false;
-                }
-
-                if (!handler.ExtractHashFromSignedCms(signedCms, out byte[]? expectedDigest, out HashAlgorithmName hashAlgorithm))
-                    return false;
-
-                byte[] actualDigest = handler.ComputeHash(objContext, objSpan, hashAlgorithm);
-                if (!expectedDigest.SequenceEqual(actualDigest))
-                    return false;
-            }
+        foreach (MachObject machObject in slices)
+        {
+            ReadOnlySpan<byte> slice = machObject.GetSpan(data);
+            if (!SliceVerifier.Verify(MachOContext.Create(slice), slice, out _))
+                return false;
         }
 
-        return ResourceSealVerifier.Verify(obj);
+        return true;
     }
 
     private static BundlePlan PrepareBundle(AppBundleContext obj, SignOptions signOptions, AppBundleOptions opt)

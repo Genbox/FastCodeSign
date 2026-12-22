@@ -1,7 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Security.Cryptography;
-using System.Security.Cryptography.Pkcs;
 using Genbox.FastCodeSign.Abstracts;
 using Genbox.FastCodeSign.Allocations;
 using Genbox.FastCodeSign.Handlers;
@@ -160,22 +159,17 @@ internal static class ResourceSealVerifier
 
     private static bool ValidateExecutableCdHash(string executablePath, byte[] expectedCdHash, string expectedRequirementText)
     {
-        IFormatHandler formatHandler = new MachObjectFormatHandler();
-
         using FileAllocation allocation = new FileAllocation(executablePath, true);
         ReadOnlySpan<byte> span = allocation.GetReadOnlySpan();
 
         Models.MachObject[] objs = MachObjectHelper.GetMachObjects(span);
-
-        if (objs.Length == 0)
-            return ValidateNestedSlice(formatHandler, span, expectedCdHash, expectedRequirementText, out bool matchesCdHash) && matchesCdHash && MatchesAdHocRequirement(span, objs, expectedRequirementText);
+        MachObjectHelper.EnsureNoTrailingData(objs, span);
 
         bool anyCdHashMatch = false;
 
-        for (int i = 0; i < objs.Length; i++)
+        foreach (Models.MachObject obj in objs)
         {
-            ReadOnlySpan<byte> objSpan = objs[i].GetSpan(span);
-            if (!ValidateNestedSlice(formatHandler, objSpan, expectedCdHash, expectedRequirementText, out bool matchesCdHash))
+            if (!ValidateNestedSlice(obj.GetSpan(span), expectedCdHash, expectedRequirementText, out bool matchesCdHash))
                 return false;
 
             anyCdHashMatch |= matchesCdHash;
@@ -191,7 +185,7 @@ internal static class ResourceSealVerifier
 
         foreach (int index in NestedCodeSeal.SliceOrder(span))
         {
-            ReadOnlySpan<byte> slice = objs.Length == 0 ? span : objs[index].GetSpan(span);
+            ReadOnlySpan<byte> slice = objs[index].GetSpan(span);
             MachOContext context = MachOContext.Create(slice);
             if (!MachObjectFormatHandler.IsAdHoc(context, slice))
                 return true;
@@ -206,68 +200,23 @@ internal static class ResourceSealVerifier
         return string.Equals(NestedCodeSeal.AdHocRequirement(cdHashes), expectedRequirementText, StringComparison.Ordinal);
     }
 
-    private static bool ValidateNestedSlice(IFormatHandler handler, ReadOnlySpan<byte> objSpan, byte[] expectedCdHash, string expectedRequirementText, out bool matchesCdHash)
+    private static bool ValidateNestedSlice(ReadOnlySpan<byte> slice, byte[] expectedCdHash, string expectedRequirementText, out bool matchesCdHash)
     {
         matchesCdHash = false;
-        IContext machContext = handler.GetContext(objSpan);
-
-        if (!machContext.IsSigned)
-            return false;
-
-        if (MachObjectFormatHandler.IsAdHoc((MachOContext)machContext, objSpan))
-        {
-            // Ad hoc code is identified by its CDHash alone, which the seal names as its requirement
-            byte[] adHocCdHash;
-
-            try
-            {
-                adHocCdHash = MachObjectFormatHandler.VerifyAdHoc((MachOContext)machContext, objSpan);
-            }
-            catch (Exception ex) when (ex is CryptographicException or InvalidDataException or NotSupportedException)
-            {
-                return false;
-            }
-
-            // The requirement names the CDHashes of all slices, which ValidateExecutableCdHash checks
-            matchesCdHash = adHocCdHash.SequenceEqual(expectedCdHash);
-            return true;
-        }
-
-        ReadOnlySpan<byte> signatureBytes = handler.ExtractSignature(machContext, objSpan);
-        SignedCms signedCms = new SignedCms();
-        signedCms.Decode(signatureBytes);
-
-        try
-        {
-            handler.CheckSignature(machContext, objSpan, signedCms);
-        }
-        catch (CryptographicException)
-        {
-            return false;
-        }
-
-        if (!handler.ExtractHashFromSignedCms(signedCms, out byte[]? digest, out HashAlgorithmName algorithm) || !digest.SequenceEqual(handler.ComputeHash(machContext, objSpan, algorithm)))
-            return false;
-
-        if (!MachObjectFormatHandler.TryExtractSpecialSlot((MachOContext)machContext, objSpan, CsSlot.Requirements, out ReadOnlySpan<byte> requirements))
-            return false;
-
-        try
-        {
-            if (!string.Equals(Requirements.GetDesignatedRequirementText(requirements), expectedRequirementText, StringComparison.Ordinal))
-                return false;
-        }
-        catch (InvalidDataException)
-        {
-            return false;
-        }
+        MachOContext context = MachOContext.Create(slice);
 
         // The seal names nested code by the hash of its strongest CodeDirectory, which the signature check has bound to the CMS
-        if (!MachObjectFormatHandler.TryGetCdHash(signedCms, out byte[]? cdHash))
+        if (!SliceVerifier.Verify(context, slice, out byte[]? cdHash) || cdHash == null)
             return false;
 
         matchesCdHash = cdHash.SequenceEqual(expectedCdHash);
-        return true;
+
+        // Ad hoc code is identified by its CDHashes alone. The requirement names those of all slices, which ValidateExecutableCdHash checks.
+        if (MachObjectFormatHandler.IsAdHoc(context, slice))
+            return true;
+
+        return MachObjectFormatHandler.TryExtractSpecialSlot(context, slice, CsSlot.Requirements, out ReadOnlySpan<byte> requirements)
+               && string.Equals(Requirements.GetDesignatedRequirementText(requirements), expectedRequirementText, StringComparison.Ordinal);
     }
 
     private static bool VerifySpecialSlots(AppBundleContext context, byte[] codeResources, byte[] infoPlist)

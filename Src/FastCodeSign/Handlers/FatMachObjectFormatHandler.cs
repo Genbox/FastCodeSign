@@ -66,7 +66,7 @@ internal sealed class FatMachObjectFormatHandler : IFormatHandler
     {
         FatMachObjectContext fatContext = (FatMachObjectContext)context;
         fatContext.EnsureUniformSignatureState();
-        EnsureNoTrailingData(fatContext, data);
+        MachObjectHelper.EnsureNoTrailingData(fatContext.Slices, data);
         return SliceHandler.ComputeHash(fatContext.SliceContexts[0], fatContext.Slices[0].GetSpan(data), hashAlgorithm);
     }
 
@@ -74,7 +74,7 @@ internal sealed class FatMachObjectFormatHandler : IFormatHandler
     {
         FatMachObjectContext fatContext = (FatMachObjectContext)context;
         fatContext.EnsureUniformSignatureState();
-        EnsureNoTrailingData(fatContext, data);
+        MachObjectHelper.EnsureNoTrailingData(fatContext.Slices, data);
         return SliceHandler.ComputeHash(fatContext.SliceContexts[signatureIndex], fatContext.Slices[signatureIndex].GetSpan(data), hashAlgorithm);
     }
 
@@ -150,7 +150,7 @@ internal sealed class FatMachObjectFormatHandler : IFormatHandler
     {
         FatMachObjectContext fat = (FatMachObjectContext)context;
         fat.EnsureUniformSignatureState();
-        EnsureNoTrailingData(fat, data);
+        MachObjectHelper.EnsureNoTrailingData(fat.Slices, data);
         for (int i = 0; i < fat.Slices.Length; i++)
             SliceHandler.CheckAdHocSignature(fat.SliceContexts[i], fat.Slices[i].GetSpan(data));
     }
@@ -171,13 +171,6 @@ internal sealed class FatMachObjectFormatHandler : IFormatHandler
     }
 
     public bool ExtractHashFromSignedCms(SignedCms signedCms, [NotNullWhen(true)]out byte[]? digest, out HashAlgorithmName algo) => SliceHandler.ExtractHashFromSignedCms(signedCms, out digest, out algo);
-
-    // The last slice ends the file, and codesign rejects a file with data after it: that data is not covered by any slice's signature
-    private static void EnsureNoTrailingData(FatMachObjectContext context, ReadOnlySpan<byte> data)
-    {
-        if (context.Slices.Max(static slice => slice.Offset + slice.Size) != (ulong)data.Length)
-            throw new InvalidDataException("The universal Mach-O file has data after its last slice.");
-    }
 
     private sealed class FatMachObjectContext(MachObject[] slices, IContext[] sliceContexts, bool isSigned, bool hasMixedSignatureState) : IContext
     {

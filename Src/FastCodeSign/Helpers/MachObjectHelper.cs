@@ -127,6 +127,13 @@ public static class MachObjectHelper
         }
     }
 
+    // The last slice ends the file, and codesign rejects a file with data after it: that data is not covered by any slice's signature
+    internal static void EnsureNoTrailingData(MachObject[] slices, ReadOnlySpan<byte> data)
+    {
+        if (slices.Max(static slice => slice.Offset + slice.Size) != (ulong)data.Length)
+            throw new InvalidDataException("The universal Mach-O file has data after its last slice.");
+    }
+
     private static Enum CpuSubTypeToEnum(CpuType cpuTypeEnum, uint cpuSubType) => cpuTypeEnum switch
     {
         CpuType.X86 => (I386CpuSubType)cpuSubType,
